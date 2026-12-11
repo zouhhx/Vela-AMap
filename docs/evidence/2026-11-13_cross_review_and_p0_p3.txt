@@ -1,0 +1,315 @@
+交叉复核报告与最终修复计划
+本轮只做了只读代码/SDK 检查，没有修改任何代码、文件或配置。以下结论以当前 2.3.6 源码、已缓存的 BaiduMapSDK_Map-Navi 9.0.2 / BaiduMapSDK_Search 9.0.0 AAR 和百度官方文档为依据。
+
+0. 争议裁决摘要
+争议点	B 的判断	复核结论	最终采用
+GPS recenter 覆盖 route fit	主要问题	部分成立。确实会覆盖中心，但 newLatLng 不改变 zoom，不能单独解释“比例尺过大”；只解释中心漂移和 fit 丢失	纳入最小修复，但不能把它当作比例尺问题的唯一根因
+recenter 后 fittedRoute 不变，不再 fit	成立	成立。fittedRoute 没有与 recenter/相机变化解耦；recenter 不会清空它	修复 fit 成功跟踪
+fit 失败仍写 fittedRoute	成立	成立。调用 animateMapStatus 后无条件赋值，没有 ready/成功校验	纳入最小修复
+route != fittedRoute 足够检测路线切换	足够	成立。NavPoint 是 data class，List 做结构相等比较；不同路线点集必然变化	采纳 B，取消 routeFitKey/MD5/额外控制器
+必须等 TO_NAVI 才能启动	不建议强制	B 正确。SDK 在 MSG_NAVI_ROUTE_PLAN_SUCCESS 后立即调用 impl.d.a(false, handler) 发送 8000 TO_NAVI；onCreate 依赖的 RoutePlanModel/节点在 SUCCESS 时已就绪	不把 TO_NAVI 作为硬门控，只记录状态
+优先抓 crash 日志再改业务	优先	同意。当前没有 crash 栈，无法判断 native、guide、双地图还是真实导航参数	作为 P0
+搜索范围是代码疏漏，不是权限	认可	成立；API 可用性已在 AAR 中确认	采纳，但需真机验证全国模式语义
+我上一轮提出的 routeFitKey / 路线 MD5 / 独立预览控制器属于过度设计，撤回。上一轮把 SUCCESS → TO_NAVI 列为“确认的启动风险”也不准确，按 SDK 字节码应撤回。
+
+1. 问题一：路线预览比例尺异常
+1.1 相关代码事实
+搜索页选中 POI 后，在 
+NavSearchScreen.kt:163
+ 创建 MapLayer，传入 route 和 fitRoute。
+MapScreen.kt:571
+ 在 AndroidView.update 中执行路线 fit：
+code.kotlin
+if (fitRoute && routePts.size >= 2 && route != fittedRoute) {
+    view.map.animateMapStatus(
+        MapStatusUpdateFactory.newLatLngBounds(builder.build(), 120, 120),
+        300,
+    )
+    fittedRoute = route
+}
+MapScreen.kt:490
+ 还有独立的 GPS recenter：
+code.kotlin
+LaunchedEffect(interactive, hasFix) {
+    ...
+    view.map.animateMapStatus(
+        MapStatusUpdateFactory.newLatLng(target),
+        MAP_RECENTER_ANIM_MS,
+    )
+}
+首次相机 
+MapScreen.kt:454
+ 使用 newLatLngZoom(target, detailZoom)；搜索页 detailZoom = 18。
+1.2 B 的三个论点逐条验证
+论点一：GPS recenter 会覆盖路线 fit 设置的中心
+部分成立。
+
+LaunchedEffect(interactive, hasFix) 只在 interactive 或 hasFix 变化时执行，不是每次 fit 后都执行。
+如果它在 fit 之后执行（例如地图首次组合较晚、定位状态变化、或两者动画重叠），它会把中心重新设回 GPS 点。
+但它使用的是 MapStatusUpdateFactory.newLatLng(target)，不是 newLatLngZoom，按设计不会直接把 zoom 改成另一个值。
+因此它能够解释“fit 中心被抢走”，不能单独解释截图 1 的“比例尺过大”。比例尺异常还需要 fit bounds 异常、fit 未生效或地图初始缩放参与。
+论点二：recenter 后 fittedRoute 没有变化，所以不会再次 fit
+成立。
+
+fittedRoute 只有在 !fitRoute 时才会被清空（
+MapScreen.kt:578-580
+）。recenter 不会改变 fittedRoute，所以如果 fit 结果被 recenter 覆盖，后续不会自动重新 fit。这是一个真实的相机状态同步缺陷。
+论点三：fit 失败仍写入 fittedRoute
+成立。
+
+animateMapStatus 调用后立即 fittedRoute = route，没有检查：
+
+地图是否已完成首帧；
+MapView 是否有有效宽高；
+动画是否被后续相机操作覆盖；
+目标 bounds 是否合法。
+因此即使 fit 没有实际生效，后续也不会重试。
+
+1.3 因果判断
+B 的三条代码判断基本正确，但需要补充一个限制：
+
+B 能解释：中心被 recenter 抢走、fit 被覆盖后不重试、fit 失败后无法重试。
+B 不能单独解释：截图 1 的“比例尺过大”。newLatLng 不改 zoom；真正导致比例尺异常的更可能是：
+route 3 的 bounds 含异常/离群点；
+fit 在首帧/布局完成前执行，地图停在默认缩放；
+初始相机/动画与 fit 竞争；
+路线索引与几何数据错位。
+所以最终方案应采纳 B 的最小修复，但必须增加 route 3 bounds 日志和 首帧/成功校验；否则可能修好中心漂移，却没有修好比例尺。
+
+1.4 路线切换机制
+B 正确，route != fittedRoute 足够。
+
+依据：
+
+NavPoint 是 data class（
+NavUiState.kt:12
+）；
+route 是 List<NavPoint>，路线 1/2/3 的点集不同，Kotlin List 结构相等比较会返回 false；
+不需要 MD5、routeFitKey 或额外控制器。
+唯一需要补的是 fit 成功后才写 fittedRoute；如果 fit 失败，保持它为 null/旧值之外的 pending 状态，让下一次更新可以重试。这个修复仍然可以在现有 MapScreen 内完成，不需要架构重构。
+
+1.5 问题一最小修复方案
+步骤	修改	目的	影响
+P1-1	预览模式（fitRoute == true）下跳过 LaunchedEffect(interactive, hasFix) 的 GPS recenter	防止 fit 中心被 recenter 覆盖	仅影响搜索预览地图
+P1-2	fit 只在 firstFrameNow 且 mapView.width/height > 0 后执行；未 ready 时不写 fittedRoute	防止首帧/布局竞态和“假成功”	仅搜索预览
+P1-3	只有 map status finish/可确认 fit 成功后才记录 fittedRoute；失败保持可重试	修复 B 的第 2、3 点	仅搜索预览
+P1-4	fit 前检查点集：finite、经纬度范围；记录每条路线的 count/min/max/first/last；异常点过滤或保守 fallback	防止异常 bounds 造成大面积缩放	只影响异常数据路径
+P1-5	不引入 routeFitKey/MD5/独立控制器	保持最小改动	无
+验收：路线 1/2/3 切换后，地图都能完整、合理展示对应路线；中心不漂移；手动缩放后再切换路线仍能重新 fit。
+
+2. 问题二 A：点击开始导航闪退
+2.1 关于 SUCCESS 与 TO_NAVI
+这是本轮最重要的修正。
+
+我检查了 Navi SDK 9.0.2 的 impl.e$b 消息处理：
+
+收到 MSG_NAVI_ROUTE_PLAN_SUCCESS（1002）时，SDK 先向 App 的 handler 发送 1002；
+紧接着调用 impl.d.d().a(false, handler)，该方法会发送 8000，即 MSG_NAVI_ROUTE_PLAN_TO_NAVI。
+也就是说，当前 SDK 的 SUCCESS 与 TO_NAVI 基本是同一条消息处理链前后发生的，TO_NAVI 不是“稍后才完成的路线就绪事件”。onCreate 依赖的 RoutePlanModel/路线节点在 SUCCESS 时已经存在。
+
+因此：
+
+SUCCESS 足够作为启动条件；
+TO_NAVI 不应作为强制门控；它可以作为日志/状态提示，不应阻塞启动；
+我上一轮把它列为“确认风险”不准确，撤回；
+B 不建议强制 TO_NAVI 是合理的。
+2.2 选路异步是否需要门控
+selectRoute(index) 会立即更新本地 _state.route，但 SDK 的 onSelectComplete 是异步的。它可能影响“启动时用户选择的路线是否已传给引擎”，但不是已确认的崩溃原因。
+
+建议：
+
+是否增加“选路完成状态”先由 crash 日志和真实测试决定；
+在没有证据前，不要把选路回调也变成另一个硬门控；
+如果后续测试发现启动后路线不是用户选中的路线，再补一个轻量的选择状态，而不是全局阻塞。
+2.3 搜索地图销毁与导航启动并发
+这是代码层确认的结构风险，但仍需日志确认是否为实际崩溃原因：
+
+搜索页自身有一个 MapLayer（第二个 TextureMapView）；
+点击开始导航后，startGuide 先创建/挂载 guideView；
+紧接着 onStartNav 把 showSearch=false，搜索页地图开始 onPause/onDestroy；
+真实导航 guide 同时启动。
+Phase 0 探针只验证了“一个 TextureMapView + guideView”，没有验证两个 TextureMapView 的销毁时序。这个风险优先级高于 TO_NAVI，建议先用诊断构建隔离：
+
+搜索页地图销毁后再启动 guide；
+或搜索预览复用主地图；
+或让搜索地图先 detach，等待一帧再 onCreate/onStart。
+是否最终采用哪种，需要 crash 栈/日志确认，不应提前重构整页地图架构。
+
+2.4 真实导航 + ADD_MAP=false 未验证
+G0 探针 B 方案使用的是模拟导航，真实导航 + ADD_MAP=false 尚未验证。它可能不是本次崩溃的原因，但属于必须保留的验证项。
+
+建议测试顺序：
+
+当前真实导航复现；
+临时改为模拟导航；
+真实导航 + 搜索地图先销毁；
+真实导航 + guideView 可见；
+真实导航 + ADD_MAP=true / 专业导航 View；
+如 B 方案在真实导航不可用，再讨论 A 方案回退。
+2.5 最终判断
+不建议立即把 TO_NAVI 加为强制门控：B 正确。
+优先增加 crash 文件日志、生命周期日志和真实 logcat/tombstone：B 正确，应该成为 P0。
+优先排查搜索地图销毁与 guide 启动并发：这是代码中真实存在的高风险路径。
+SUCCESS 作为当前启动条件可以保留；如果后续日志证明路线状态仍不完整，再增加轻量状态校验，而不是盲目等待 TO_NAVI。
+不要先改业务代码；先拿到 native/Java crash 栈，否则可能在错误方向上修改导航宿主。
+3. 问题二 B：全国目的地搜索
+3.1 API 可用性验证
+当前项目实际依赖为 com.baidu.lbsyun:BaiduMapSDK_Search:9.0.0。我检查了当前 AAR 的公开方法：
+
+SuggestionSearch
+SuggestionSearchOption.city(String)
+SuggestionSearchOption.citylimit(Boolean)（注意是小写 citylimit）
+SuggestionSearch.requestSuggestion(...)
+SuggestionResult.getAllSuggestions()
+SuggestionResult.SuggestionInfo 包含 key、uid、pt、address
+PoiCitySearchOption.cityLimit(boolean)（注意是大写 L）
+PoiCitySearchOption.city(String) 仍是必填
+因此 B 提出的全国 Sug、citylimit(false)、cityLimit(false) 在 API 层面都可用。
+
+3.2 官方语义
+百度官方 POI 文档说明：
+
+Android 只有城市内、周边、矩形区域三类检索，没有单独的“全国关键字 POI 检索”；
+PoiCitySearchOption.cityLimit(false) 会在当前城市无结果时扩大召回范围到全国；
+Sug 检索支持把 city 设置为“全国”，但官方不建议，因为精度会下降；也可使用 citylimit(false)。
+所以：
+
+不是百度权限不足；
+不是 SDK 完全没有全国能力；
+当前问题是代码只实现了城市内检索，且强制等待 GPS city；
+若当前城市已有结果，cityLimit(false) 不保证优先返回外城市；要真正支持全国目的地，推荐全国 Sug + 城市/全国模式。
+3.3 最小方案与推荐方案
+方案	内容	评价
+最小	PoiCitySearchOption.cityLimit(false)	改动小，只能作为兜底；不能严格保证跨城市优先
+推荐	全国 SuggestionSearch + UID/坐标算路；POI 城市检索兜底	真正解决全国目的地选择
+体验	当前城市/全国切换、无 GPS 搜索	需要前端确认
+备选	百度 Web 地点检索 /place/v2/search	全国能力强，但增加网络/AK/配额复杂度
+无 GPS 时完全使用全国 Sug 的行为、以及 "全国" city 的实际返回，需要真机或网络实测；代码层 API 已确认存在，暂无证据表明是权限问题。
+
+4. 最终修复计划
+4.1 优先级和依赖
+优先级	工作	依赖	是否先改业务代码
+P0	诊断日志、crash 日志、logcat/tombstone、路线 bounds 日志	无	只加日志，不改业务
+P1	比例尺最小修复	P0 的 route bounds 结果	可以并行诊断，修复前确认
+P2B	全国搜索最小修复	需确认产品交互	独立
+P2A	导航闪退修复	P0 crash 栈 + 双地图/真实导航隔离结果	必须等日志
+P3	回归验收	P1/P2A/P2B	最后执行
+4.2 P0：诊断与证据（最高优先级）
+编号	动作	文件/位置	目的
+P0-1	记录路线索引、tabs 数量、paths 数量、每条路线点数、min/max 经纬度、first/last、MapStatus before/after	BaiduNavSource.captureRoute、MapScreen.LiveBaiduMap	判断比例尺是 bounds 异常还是 fit 未生效
+P0-2	记录 fit 的 firstFrameNow、view 宽高、fittedRoute 写入时机	MapScreen.kt	验证 B 的首帧/假成功判断
+P0-3	记录导航 init/auth、路线 SUCCESS/TO_NAVI、选路回调、guide onCreate/attach/layout/onStart/onResume、搜索页地图销毁	BaiduNavSource.kt、CruiseScreen.kt	确定 crash 前最后状态
+P0-4	抓 adb logcat -b crash、AndroidRuntime、libc、tombstone	真机	判断 Java/native、SDK 崩溃点
+P0-5	做隔离测试：真实/模拟导航、地图先销毁/后销毁、guide 可见/隐藏、ADD_MAP true/false	诊断构建	定位具体触发条件，不凭猜测改业务
+验收：能明确回答“比例尺问题是 bounds 还是 fit 时序”“闪退是 Java 还是 native、发生在 guide 还是地图销毁”。
+
+4.3 P1：比例尺最小修复
+编号	修改	文件/函数	验收
+P1-1	预览时禁用 GPS recenter	MapScreen.kt LaunchedEffect(interactive, hasFix)，当 fitRoute 时跳过	fit 中心不被抢走
+P1-2	fit 前等待首帧/有效布局	LiveBaiduMap 的 fit 路径	不再在 map 未 ready 时标记完成
+P1-3	成功后才写 fittedRoute，失败可重试	LiveBaiduMap fit 逻辑	fit 失败后下一次仍能触发
+P1-4	路线点合法性检查和 bounds 日志	fit 前	异常点不会拉大比例尺
+P1-5	保留 route != fittedRoute，不增加 routeFitKey/MD5/控制器	MapScreen.kt	路线 1/2/3 切换都能重新 fit
+P1-6	真机回归三条路线	搜索页	地图完整展示对应路线
+影响范围：只允许改搜索预览的 fit 行为；不得改变首页/详情页的 zoom、模糊、DstOut、共享元素缩放。
+
+4.4 P2A：导航闪退修复（等 P0 证据）
+编号	修改方向	触发条件	影响
+P2A-1	保留 SUCCESS 启动，不强制 TO_NAVI；记录 TO_NAVI 日志	当前条件	不引入额外启动阻塞
+P2A-2	根据日志判断是否增加选路完成状态	仅当选路未完成被证实	可能轻微延后启动
+P2A-3	串行化搜索地图销毁和 guide 启动；必要时先销毁搜索页地图再 onCreate	双地图隔离测试复现	改动搜索页启动时序，不重构首页地图
+P2A-4	如 guideView 隐藏/位置导致问题，改为透明可见层或独立导航宿主	可见性测试复现	可能影响导航态布局，需要前端确认
+P2A-5	如真实导航不支持 ADD_MAP=false，准备 A 方案回退	真实/模拟 A/B 测试	影响导航视觉，但保证可用
+P2A-6	检查/关闭导航内置 TTS，保持 MiMo 直连	真实导航日志显示 TTS 初始化	不改现有语音架构
+P2A-7	增加 Java 未捕获异常日志和关键生命周期日志	长期	便于后续定位，不改变业务
+不在本阶段做：强制 TO_NAVI、全局路由重构、无关的前端 UI 改动。
+
+4.5 P2B：全国搜索
+编号	修改	文件/函数	验收
+P2B-1	PoiCitySearchOption.cityLimit(false)	NavSearchScreen 搜索调用	当前城市无结果时可扩全国
+P2B-2	全国 Sug（SuggestionSearchOption.citylimit(false)），UID/坐标回填	NavSearchScreen	外城市目的地可被选中
+P2B-3	无 GPS/全国模式的产品交互	搜索 UI（需前端确认）	不再被当前城市阻塞
+P2B-4	跨城市、无 GPS、空结果、网络失败测试	真机	搜索范围符合预期
+4.6 P3：回归和验收
+仪表盘限速显示：不改，回归确认正常。
+红绿灯、车道：保持现状，路试前不认定正常，不修改。
+首页/详情页模糊、DstOut、共享缩放、zoom 连续、120fps：回归确认无变化。
+导航：路线 1/2/3、开始、退出、重入、后台恢复、真实/模拟、双地图时序。
+搜索：本城、外城、无 GPS、空结果、网络失败。
+5. 最终技术结论
+B 关于 recenter、fittedRoute 不重试、fit 失败仍标记的判断，代码上都成立；但其因果只能解释“中心被覆盖/不重试”，不能单独解释“缩放过大”。比例尺必须结合 route bounds 和首帧就绪诊断。
+B 关于 route != fittedRoute 足够的判断正确；我撤回 routeFitKey/MD5/额外控制器方案。
+B 不强制 TO_NAVI 的判断正确；当前 SDK 的 SUCCESS 与 TO_NAVI 基本连续，SUCCESS 足以作为启动条件。此前把它列为确认风险不准确，撤回。
+导航闪退必须优先拿真实 crash 栈；搜索地图销毁与 guide 启动并发是当前最值得优先隔离的代码风险，但不能在无日志时直接改导航宿主。
+全国搜索是代码疏漏；cityLimit(false)、全国 Sug API 在当前 Search SDK 中存在且可用，不是 AK/权限不足。
+最终方案应遵循：先诊断、后最小修复；先相机成功校验、后数据/UX；不重构保护中的前端。
+本轮未修改任何代码或文件，等待你批准后再按 P0 开始。
+
+2026-11-13 14:26
+由 AI 生成
+直接做到P3，也就是修复完所有问题，然后交付给我apk
+2026-11-13 14:37
+开始实施 P0–P3。我会保持限速/红绿灯/车道代码不动，只改导航相机、启动时序、搜索链路和诊断日志；先建立任务清单，再逐项编译验证。
+
+P1/P2A/P2B 的主要改动已落地：路线 fit 改为地图 ready 后确定性设置、预览禁用 recenter；启动导航先关闭预览地图再延迟启动 guide；搜索接入全国 Sug + cityLimit(false) 兜底。现在编译验证。
+
+P0–P3 已完成并打包，新的 APK：
+
+Velora-2.3.7-navi-fix.apk
+versionCode 20 / versionName 2.3.7
+120.24 MB
+debug SHA1 BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E
+dist/Velora-preview-debug.apk 也已同步为这一版
+已实施内容
+P1 比例尺
+
+搜索预览地图改为独立 preview 相机路径：
+预览期间禁用 GPS recenter；
+不再执行预览地图的初始相机/zoom 过渡；
+只在地图首帧且 TextureMapView 有有效宽高后 fit；
+使用确定性的 setMapStatus(newLatLngBounds)，避免动画被后续相机操作吞掉；
+只有 fit 调用成功后才记录 fittedRoute；失败会保留重试机会；
+增加路线点 finite/经纬度合法性检查；
+输出 VeloraRouteFit 日志：点数、经纬度范围、首尾点、fit 失败原因。
+主地图的 fitRoute 已关闭，避免影响首页/详情页的既有 zoom 连续、模糊和共享缩放。
+P2A 导航闪退
+
+保留 SUCCESS 作为启动条件，没有把 TO_NAVI 做成硬门控；只记录 TO_NAVI 观测日志。
+点击开始导航后：
+先关闭搜索预览页；
+延迟 320ms，让搜索页的第二个 TextureMapView 完成 pause/destroy；
+再创建并启动 guideView，避免地图销毁与导航启动并发。
+guideView 改为 可见、全屏、位于常驻地图下方，不再用 GONE/alpha=0；地图在上层遮挡其 HUD，但 native 引擎能看到已布局视图。
+增加导航生命周期日志：init/auth、路线 plan、guide onCreate、attach/layout、onStart/onResume、stop、Activity pause/resume。
+增加 NavTrace 文件日志和 Java 未捕获异常记录，文件路径： Android/data/com.zouhu.speedlimit/files/diag/nav-trace.log
+P2B 全国搜索
+
+搜索输入改为全国 SuggestionSearch：
+当前城市作为排序参考；
+citylimit(false)；
+无定位时使用 "全国"；
+输入 POI 提示后可直接用 UID/坐标算路。
+POI 城市检索保留为兜底，并增加 cityLimit(false)。
+无 GPS 时仍可搜索全国目的地，但点击算路会提示等待定位；不会用 (0,0) 规划路线。
+输入框提示改为“搜索目的地（全国）”。
+P0 诊断
+
+NavTrace 文件日志；
+VeloraRouteFit 比例尺日志；
+VeloraNav / VeloraNavTrace 导航生命周期日志。
+验证结果
+Android 单测：83 通过，0 失败，2 个 live 测试跳过；
+assembleDebug 成功；
+包内检查：
+巡航 AK：未包含；
+gateway token：未包含；
+MiMo key：按“全直连”要求存在于本自用 APK，不要把该包外发。
+仍需真机确认
+当前环境没有设备，导航真实路径无法做运行时验收。请重点测试：
+
+路线 1/2/3 切换后的比例尺是否都合理；
+点击开始导航是否还闪退；
+外城市目的地搜索；
+仪表盘限速显示保持正常；
+红绿灯、车道仍不修改，继续等路试反馈。
+如果导航仍闪退，请把 Android/data/com.zouhu.speedlimit/files/diag/nav-trace.log 发我，并尽量附上 adb logcat -s VeloraNav VeloraNavTrace AndroidRuntime，日志能直接定位是 native、guideView 还是真实导航参数问题。

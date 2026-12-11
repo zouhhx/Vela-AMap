@@ -1,0 +1,522 @@
+<style>
+  .slm-app{
+    --bg:#000000; --surface:#1C1C1E; --surface2:#2C2C2E; --surface3:#3A3A3C;
+    --border:rgba(255,255,255,.08); --border2:rgba(255,255,255,.16);
+    --text:#FFFFFF; --muted:#98989D; --dim:#636366;
+    --mint:#0A84FF; --mint-dim:rgba(10,132,255,.16);
+    --amber:#FF9F0A; --amber-dim:rgba(255,159,10,.16);
+    --red:#FF453A; --red-strong:#FF453A; --red-dim:rgba(255,69,58,.16); --sign:#FF3B30; --blue:#64D2FF;
+    --green:#30D158; --green-dim:rgba(48,209,88,.16);
+    --track:rgba(255,255,255,.08); --fadeMid:rgba(0,0,0,.5);
+    --map-bg:#0A0A0C; --map-road:#2C2C2E; --map-road2:#232325; --map-park:#1C2A1E;
+    --shadow:0 40px 100px rgba(0,0,0,.6);
+    --dur:.62s; --ease:cubic-bezier(.22,1,.36,1); --pscale:.38;
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    background:radial-gradient(1200px 800px at 18% -12%,rgba(255,255,255,.04),transparent 60%),
+      radial-gradient(1000px 900px at 115% 118%,rgba(255,255,255,.03),transparent 55%),var(--bg);
+    color:var(--text); min-height:100vh; width:100%; display:flex; flex-direction:column;
+    align-items:center; padding:40px 18px 64px; position:relative; overflow-x:hidden;
+    transition:background .6s ease,color .6s ease; -webkit-font-smoothing:antialiased;
+  }
+  .slm-app.light{
+    --bg:#F2F2F7; --surface:#FFFFFF; --surface2:#F2F2F7; --surface3:#E5E5EA;
+    --border:rgba(0,0,0,.06); --border2:rgba(0,0,0,.12);
+    --text:#000000; --muted:#6E6E73; --dim:#AEAEB2;
+    --mint:#007AFF; --mint-dim:rgba(0,122,255,.10);
+    --amber:#FF9500; --amber-dim:rgba(255,149,0,.12);
+    --red:#FF3B30; --red-strong:#FF3B30; --red-dim:rgba(255,59,48,.12); --sign:#FF3B30; --blue:#32ADE6;
+    --green:#34C759; --green-dim:rgba(52,199,89,.12);
+    --track:rgba(0,0,0,.06); --fadeMid:rgba(242,242,247,.55);
+    --map-bg:#E8E8ED; --map-road:#C7C7CC; --map-road2:#D8D8DC; --map-park:#DCE8DC;
+    --shadow:0 40px 100px rgba(0,0,0,.12);
+    background:radial-gradient(1200px 800px at 18% -12%,rgba(0,0,0,.025),transparent 60%),
+      radial-gradient(1000px 900px at 115% 118%,rgba(0,0,0,.02),transparent 55%),var(--bg);
+  }
+  .slm-app *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  .slm-app .page-head{max-width:1040px;width:100%;text-align:center;margin-bottom:34px;position:relative;z-index:1;}
+  .slm-app .kicker{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;letter-spacing:.16em;color:var(--mint);
+    text-transform:uppercase;padding:6px 15px;border:1px solid var(--border2);border-radius:999px;background:var(--mint-dim);margin-bottom:18px;font-weight:600;}
+  .slm-app .page-head h1{font-size:32px;font-weight:700;letter-spacing:-.02em;margin-bottom:12px;}
+  .slm-app .page-head h1 span{color:var(--mint);}
+  .slm-app .page-head p{color:var(--muted);font-size:14.5px;line-height:1.75;max-width:700px;margin:0 auto;}
+  .slm-app .stage{display:flex;gap:44px;align-items:flex-start;justify-content:center;flex-wrap:wrap;position:relative;z-index:1;}
+
+  .slm-app .phone{width:384px;height:824px;border-radius:46px;padding:12px;flex:0 0 auto;
+    background:linear-gradient(155deg,#23262E,#0B0D11);border:1px solid var(--border2);box-shadow:var(--shadow);}
+  .slm-app.light .phone{background:linear-gradient(155deg,#DCE0E5,#B7BFC9);}
+  .slm-app .phone.land{width:824px;height:384px;border-radius:42px;}
+  .slm-app .screen{width:100%;height:100%;border-radius:35px;overflow:hidden;background:var(--bg);position:relative;transition:background .6s ease;}
+  .slm-app .phone.land .screen{border-radius:31px;}
+  .slm-app .punch{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:22px;height:22px;background:#000;border-radius:50%;z-index:70;box-shadow:inset 0 0 0 2px rgba(255,255,255,.04);}
+  .slm-app .phone.land .punch{left:18px;top:50%;transform:translateY(-50%);}
+  .slm-app .statusbar{position:absolute;top:0;left:0;right:0;height:44px;display:flex;align-items:center;justify-content:space-between;
+    padding:14px 30px 0;font-size:13px;font-weight:600;z-index:55;pointer-events:none;color:var(--text);letter-spacing:.02em;transition:opacity .4s;}
+  .slm-app .statusbar .right{display:flex;align-items:center;gap:7px;}
+  .slm-app .statusbar svg{display:block;}
+  .slm-app .statusbar .sig{fill:var(--text);} .slm-app .statusbar .bat{stroke:var(--text);}
+  .slm-app .phone.land .statusbar{opacity:0;}
+  .slm-app .screen.expanded .statusbar{opacity:0;}
+
+  .slm-app .map-layer{position:absolute;inset:0;z-index:1;overflow:hidden;transform-origin:100% 0%;transform:scale(var(--pscale));
+    transition:transform var(--dur) var(--ease),inset var(--dur) var(--ease);will-change:transform;}
+  .slm-app .screen.expanded .map-layer{transform:scale(1);inset:0;}
+  .slm-app .phone.land .map-layer{inset:0 0 0 50%;transform:none;transform-origin:100% 50%;}
+  .slm-app .phone.land .screen.expanded .map-layer{inset:0;transform:none;}
+  .slm-app .map-layer svg{width:100%;height:100%;display:block;}
+  .slm-app .map-blur{position:absolute;inset:0;pointer-events:none;filter:blur(7px);
+    -webkit-mask-image:linear-gradient(to top right,#000 0%,#000 14%,transparent 60%),linear-gradient(to right,#000 0%,#000 7%,transparent 48%);
+    mask-image:linear-gradient(to top right,#000 0%,#000 14%,transparent 60%),linear-gradient(to right,#000 0%,#000 7%,transparent 48%);transition:opacity var(--dur) var(--ease);}
+  .slm-app .map-blur svg{width:100%;height:100%;display:block;}
+  .slm-app .phone.land .map-blur{-webkit-mask-image:linear-gradient(to right,#000 0%,#000 8%,transparent 62%);mask-image:linear-gradient(to right,#000 0%,#000 8%,transparent 62%);}
+  .slm-app .screen.expanded .map-blur{opacity:0;}
+  .slm-app .map-fade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(to right,var(--bg) 0%,var(--fadeMid) 13%,rgba(0,0,0,0) 42%),linear-gradient(225deg,rgba(0,0,0,0) 24%,var(--fadeMid) 54%,var(--bg) 86%);opacity:1;transition:opacity var(--dur) var(--ease);}
+  .slm-app .phone.land .map-fade{background:linear-gradient(90deg,var(--bg) 0%,var(--fadeMid) 9%,rgba(0,0,0,0) 40%);}
+  .slm-app .screen.expanded .map-fade{opacity:0;}
+  .slm-app .m-bg{fill:var(--map-bg);} .slm-app .m-park{stroke:var(--map-park);}
+  .slm-app .m-road{stroke:var(--map-road);} .slm-app .m-road2{stroke:var(--map-road2);}
+  .slm-app .m-route,.slm-app .m-route-glow{stroke:var(--mint);} .slm-app .m-pos{fill:var(--mint);stroke:var(--map-bg);} .slm-app .m-pos-glow{fill:var(--mint);}
+  .slm-app .m-sign{fill:#fff;stroke:var(--sign);} .slm-app .m-sign-num{fill:#1A1C20;}
+  .slm-app .m-cam{fill:var(--surface);stroke:var(--red);} .slm-app .m-cam-dot{fill:var(--red);}
+  .slm-app .map-hit{position:absolute;top:44px;right:0;width:44%;height:38%;z-index:20;cursor:pointer;}
+  .slm-app .phone.land .map-hit{top:0;width:50%;height:100%;}
+  .slm-app .screen.expanded .map-hit{display:none;}
+
+  .slm-app .cruise{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;
+    transition:opacity calc(var(--dur)*.7) var(--ease),transform var(--dur) var(--ease);}
+  .slm-app .screen.expanded .cruise{opacity:0;transform:scale(.98);pointer-events:none;}
+  .slm-app .phone.land .cruise{right:50%;}
+  .slm-app .topbar{display:flex;align-items:center;justify-content:center;padding:54px 24px 0;}
+  .slm-app .phone.land .topbar{padding:18px 20px 0;}
+  .slm-app .road-name{display:none;}
+  .slm-app .gauge-area{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;position:relative;min-height:0;}
+  .slm-app .phone.land .gauge-area{flex-direction:row;gap:26px;}
+  .slm-app .gauge-wrap{position:relative;width:296px;height:296px;}
+  .slm-app .gauge-wrap>svg{width:100%;height:100%;}
+  .slm-app .g-track{stroke:var(--track);}
+  .slm-app .speed-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+  .slm-app .speed-num{font-size:108px;font-weight:200;line-height:.95;letter-spacing:-.04em;font-variant-numeric:tabular-nums;transition:color .35s;color:var(--text);}
+  .slm-app .speed-num.flash{animation:slmflash .8s ease-in-out infinite;}
+  .slm-app .speed-unit{font-size:12px;color:var(--dim);letter-spacing:.34em;margin-top:12px;font-weight:500;text-indent:.34em;}
+  .slm-app .speed-state{margin-top:18px;font-size:11.5px;font-weight:600;padding:6px 15px;border-radius:999px;letter-spacing:.06em;transition:opacity .3s;}
+  .slm-app .state-normal{color:var(--green);background:var(--green-dim);}
+  .slm-app .state-over{color:var(--red);background:var(--red-dim);}
+  .slm-app .state-severe{color:#fff;background:var(--red-strong);animation:slmflash .8s ease-in-out infinite;}
+  .slm-app .state-unknown{color:var(--muted);background:var(--surface2);border:1px solid var(--border);}
+  @keyframes slmflash{50%{opacity:.4;}}
+  .slm-app .limit-sign{position:absolute;left:-6px;top:50%;transform:translateY(-50%) scale(1);width:72px;height:72px;border-radius:50%;background:#fff;border:8px solid var(--sign);display:flex;align-items:center;justify-content:center;opacity:1;transition:opacity .45s var(--ease),transform .5s var(--ease);}
+  .slm-app .limit-sign span{font-size:31px;font-weight:700;color:#1A1C20;font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
+  .slm-app .interval-avg{display:none;position:relative;width:128px;height:128px;flex:0 0 auto;}
+  .slm-app .interval-avg.show{display:block;animation:avgIn .5s var(--ease);}
+  @keyframes avgIn{from{opacity:0;transform:scale(.85);}to{opacity:1;transform:none;}}
+  .slm-app .interval-avg svg{width:100%;height:100%;}
+  .slm-app .ia-track{stroke:var(--track);}
+  .slm-app .ia-fill{stroke:var(--mint);transition:stroke .3s;}
+  .slm-app .ia-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;}
+  .slm-app .ia-num{font-size:38px;font-weight:300;font-variant-numeric:tabular-nums;line-height:1;color:var(--text);letter-spacing:-.02em;}
+  .slm-app .ia-label{font-size:10px;color:var(--dim);letter-spacing:.12em;margin-top:6px;}
+  .slm-app .interval-avg.flash .ia-num{animation:slmflash .8s ease-in-out infinite;}
+  .slm-app .interval-avg.flash .ia-fill{animation:slmflash .8s ease-in-out infinite;}
+  .slm-app .phone.interval-inside .gauge-wrap{width:236px;height:236px;}
+  .slm-app .phone.interval-inside .speed-num{font-size:84px;}
+  .slm-app .phone.land .interval-avg{width:104px;height:104px;}
+  .slm-app .phone.land .ia-num{font-size:30px;}
+  .slm-app .phone.land.interval-inside .gauge-wrap{width:150px;height:150px;}
+  .slm-app .phone.land.interval-inside .speed-num{font-size:52px;}
+
+  .slm-app .bottom-stack{display:flex;flex-direction:column;align-items:center;padding:0 18px 30px;}
+  .slm-app .phone.land .bottom-stack{padding:0 14px 16px;}
+  .slm-app .lane-guide{display:flex;justify-content:center;max-height:64px;opacity:1;transform:translateY(0);overflow:hidden;transition:max-height .5s var(--ease),opacity .4s ease,transform .5s var(--ease);}
+  .slm-app .lane-row{display:flex;gap:7px;}
+  .slm-app .lane-cell{min-width:46px;height:54px;padding:0 7px;border-radius:13px;display:flex;align-items:center;justify-content:center;gap:2px;background:var(--surface);border:1px solid var(--border);}
+  .slm-app .lane-cell svg{width:22px;height:32px;display:block;}
+  .slm-app .lane-cell .la{stroke:var(--text);fill:none;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round;}
+  .slm-app .lane-cell .laf{fill:var(--text);}
+  .slm-app .phone.land .lane-cell{min-width:34px;height:42px;padding:0 5px;border-radius:10px;}
+  .slm-app .phone.land .lane-cell svg{width:17px;height:25px;}
+
+  .slm-app .camera-warn{width:100%;display:flex;justify-content:center;max-height:0;opacity:0;transform:translateY(26px);overflow:hidden;
+    transition:max-height .55s var(--ease),opacity .4s ease,transform .55s var(--ease);}
+  .slm-app .camera-warn.show{max-height:120px;opacity:1;transform:none;}
+  .slm-app .cam-capsule{--camGap:12px;display:inline-flex;align-items:center;gap:var(--camGap);background:var(--surface);border:1px solid var(--border2);border-radius:999px;padding:9px 20px 9px 10px;margin-top:14px;}
+  .slm-app .cam-capsule .mini-sign{width:40px;height:40px;border-radius:50%;background:#fff;border:5px solid var(--sign);display:flex;align-items:center;justify-content:center;flex:0 0 auto;overflow:hidden;opacity:1;transform:scale(1);transition:width .45s var(--ease),border-width .45s var(--ease),margin-right .45s var(--ease),opacity .35s ease,transform .45s var(--ease);}
+  .slm-app .cam-capsule .mini-sign span{font-size:17px;font-weight:700;color:#1A1C20;}
+  .slm-app .cam-capsule .cam-icon{color:var(--red);display:flex;}
+  .slm-app .cam-capsule .cam-txt{font-size:13.5px;color:var(--muted);white-space:nowrap;}
+  .slm-app .cam-capsule .cam-txt b{color:var(--text);font-weight:700;font-variant-numeric:tabular-nums;}
+  .slm-app .phone.land .cam-capsule{--camGap:9px;padding:6px 15px 6px 7px;margin-top:10px;}
+  .slm-app .phone.land .cam-capsule .mini-sign{width:32px;height:32px;border-width:4px;}
+  .slm-app .phone.land .cam-capsule .mini-sign span{font-size:14px;}
+  .slm-app .phone.land .cam-capsule .cam-txt{font-size:11.5px;}
+  .slm-app .phone.land .cam-capsule .cam-icon svg{width:18px;height:18px;}
+
+  .slm-app .phone.land .gauge-wrap{width:180px;height:180px;}
+  .slm-app .phone.land .speed-num{font-size:64px;}
+  .slm-app .phone.land .speed-state{margin-top:10px;font-size:10px;padding:4px 11px;}
+  .slm-app .phone.land .limit-sign{width:56px;height:56px;border-width:6px;left:-4px;}
+  .slm-app .phone.land .limit-sign span{font-size:24px;}
+
+  .slm-app .map-ui{position:absolute;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity calc(var(--dur)*.85) var(--ease);}
+  .slm-app .screen.expanded .map-ui{opacity:1;}
+  .slm-app .screen.expanded .map-ui>*{pointer-events:auto;}
+  .slm-app .map-top{position:absolute;top:50px;left:18px;right:18px;display:flex;gap:10px;}
+  .slm-app .phone.land .map-top{top:18px;left:54px;}
+  .slm-app .collapse-btn{width:42px;height:42px;flex:0 0 auto;background:var(--surface);border:1px solid var(--border2);border-radius:13px;display:flex;align-items:center;justify-content:center;color:var(--text);cursor:pointer;}
+  .slm-app .map-search{flex:1;max-width:340px;background:var(--surface);border:1px solid var(--border2);border-radius:13px;padding:0 16px;font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:10px;height:42px;}
+  .slm-app .map-float{--mfGap:14px;position:absolute;left:18px;bottom:22px;display:flex;align-items:center;gap:var(--mfGap);background:var(--surface);border:1px solid var(--border2);border-radius:18px;padding:13px 20px;cursor:pointer;}
+  .slm-app .map-float .mf-speed{font-size:36px;font-weight:200;font-variant-numeric:tabular-nums;line-height:1;color:var(--text);letter-spacing:-.03em;}
+  .slm-app .map-float .mf-unit{font-size:9.5px;color:var(--dim);letter-spacing:.2em;margin-top:3px;}
+  .slm-app .map-float .mini-sign{width:46px;height:46px;border-radius:50%;background:#fff;border:6px solid var(--sign);display:flex;align-items:center;justify-content:center;overflow:hidden;opacity:1;transform:scale(1);transition:width .45s var(--ease),border-width .45s var(--ease),margin-left .45s var(--ease),opacity .35s ease,transform .45s var(--ease);}
+  .slm-app .map-float .mini-sign span{font-size:20px;font-weight:700;color:#1A1C20;}
+  .slm-app .map-legend{position:absolute;right:18px;bottom:22px;background:var(--surface);border:1px solid var(--border);border-radius:13px;padding:11px 14px;font-size:11px;color:var(--muted);}
+  .slm-app .map-legend div{display:flex;align-items:center;gap:8px;margin:5px 0;}
+  .slm-app .map-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;}
+
+  .slm-app .panel{width:344px;flex:0 0 auto;background:var(--surface);border:1px solid var(--border);border-radius:24px;padding:24px;position:sticky;top:40px;transition:background .6s ease;}
+  .slm-app .panel h3{font-size:14px;font-weight:700;margin-bottom:5px;display:flex;align-items:center;gap:9px;letter-spacing:-.01em;}
+  .slm-app .panel h3 .badge{font-size:9.5px;color:var(--mint);background:var(--mint-dim);padding:3px 9px;border-radius:999px;font-weight:700;letter-spacing:.08em;}
+  .slm-app .panel .sub{font-size:12px;color:var(--dim);margin-bottom:20px;line-height:1.65;}
+  .slm-app .ctl{margin-bottom:16px;}
+  .slm-app .ctl label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:9px;font-weight:500;}
+  .slm-app .ctl label b{color:var(--text);font-variant-numeric:tabular-nums;font-weight:600;}
+  .slm-app .seg{display:flex;gap:6px;flex-wrap:wrap;}
+  .slm-app .seg button{flex:1;min-width:46px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);padding:9px 6px;border-radius:11px;font-size:12.5px;font-weight:600;cursor:pointer;transition:.18s;}
+  .slm-app .seg button.on{background:var(--mint-dim);border-color:var(--mint);color:var(--mint);}
+  .slm-app input[type=range]{width:100%;-webkit-appearance:none;height:5px;border-radius:999px;background:var(--surface3);outline:none;}
+  .slm-app input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--mint);cursor:pointer;box-shadow:0 0 0 4px var(--mint-dim);border:2px solid var(--surface);}
+  .slm-app select{width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:10px 12px;border-radius:11px;font-size:12.5px;outline:none;cursor:pointer;}
+  .slm-app .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border);}
+  .slm-app .toggle-row .tl{font-size:13px;font-weight:600;}
+  .slm-app .toggle-row .td{font-size:11px;color:var(--dim);margin-top:2px;}
+  .slm-app .switch{width:46px;height:27px;border-radius:999px;background:var(--surface3);border:1px solid var(--border2);position:relative;cursor:pointer;transition:.22s;flex:0 0 auto;}
+  .slm-app .switch::after{content:"";position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;background:var(--muted);transition:.22s;}
+  .slm-app .switch.on{background:var(--mint-dim);border-color:var(--mint);}
+  .slm-app .switch.on::after{left:21px;background:var(--mint);}
+  .slm-app .btn-row{display:flex;gap:9px;margin-top:18px;}
+  .slm-app .btn{flex:1;padding:12px;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;border:1px solid var(--border2);background:var(--surface2);color:var(--text);transition:.18s;}
+  .slm-app .btn.primary{background:var(--mint);color:#fff;border-color:transparent;}
+  .slm-app .btn:active{transform:scale(.97);}
+  .slm-app .btn.block{width:100%;flex:none;margin-top:18px;}
+  .slm-app .note{margin-top:20px;font-size:11.5px;color:var(--dim);line-height:1.7;border-top:1px solid var(--border);padding-top:16px;}
+  .slm-app .note b{color:var(--muted);}
+  .slm-app ::-webkit-scrollbar{width:8px;height:8px;}
+  .slm-app ::-webkit-scrollbar-track{background:transparent;}
+  .slm-app ::-webkit-scrollbar-thumb{background:var(--surface3);border-radius:999px;}
+  .slm-app ::-webkit-scrollbar-thumb:hover{background:var(--mint);}
+  .slm-app .foot{max-width:1040px;width:100%;margin-top:40px;position:relative;z-index:1;}
+  .slm-app .foot .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
+  .slm-app .foot .card{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:22px;transition:background .6s ease;}
+  .slm-app .foot .card .n{font-size:11px;color:var(--mint);font-weight:700;margin-bottom:10px;letter-spacing:.08em;}
+  .slm-app .foot .card h4{font-size:15.5px;margin-bottom:8px;letter-spacing:-.01em;}
+  .slm-app .foot .card p{font-size:12.5px;color:var(--muted);line-height:1.7;}
+  @media(max-width:900px){.slm-app .stage{gap:28px;}.slm-app .panel{position:static;width:384px;max-width:100%;}.slm-app .foot .cards{grid-template-columns:1fr;}
+    .slm-app .phone.land{width:480px;height:228px;}.slm-app .phone.land .gauge-wrap{width:104px;height:104px;}.slm-app .phone.land .speed-num{font-size:38px;}.slm-app .phone.land .limit-sign{width:40px;height:40px;border-width:4px;}.slm-app .phone.land .limit-sign span{font-size:17px;}.slm-app .phone.land .lane-cell{min-width:26px;height:32px;}.slm-app .phone.land .lane-cell svg{width:13px;height:19px;}.slm-app .phone.land .bottom-stack{padding:0 10px 10px;}.slm-app .phone.land .topbar{padding:10px 16px 0;}.slm-app .phone.land .gauge-area{gap:12px;}.slm-app .phone.land.interval-inside .gauge-wrap{width:64px;height:64px;}.slm-app .phone.land.interval-inside .speed-num{font-size:24px;}.slm-app .phone.land.interval-inside .limit-sign{width:30px;height:30px;border-width:3px;}.slm-app .phone.land.interval-inside .limit-sign span{font-size:13px;}.slm-app .phone.land .interval-avg{width:60px;height:60px;}.slm-app .phone.land .ia-num{font-size:18px;}.slm-app .phone.land .ia-label{font-size:7px;margin-top:3px;}.slm-app .phone.land .lane-cell{height:26px;min-width:22px;}.slm-app .phone.land .cam-capsule{--camGap:6px;padding:4px 10px 4px 5px;margin-top:6px;}.slm-app .phone.land .cam-capsule .mini-sign{width:24px;height:24px;border-width:3px;}.slm-app .phone.land .cam-capsule .mini-sign span{font-size:11px;}.slm-app .phone.land .cam-capsule .cam-txt{font-size:10px;}.slm-app .phone.land .cam-capsule .cam-icon svg{width:14px;height:14px;}}
+  .slm-app .limit-sign.hide{opacity:0;transform:translateY(-50%) scale(.5);pointer-events:none;}
+  .slm-app .lane-guide.hide{max-height:0;opacity:0;transform:translateY(16px);}
+  .slm-app .phone .cam-capsule .mini-sign.hide{width:0;border-width:0;opacity:0;transform:scale(.4);margin-right:calc(-1 * var(--camGap));}
+  .slm-app .phone .map-float .mini-sign.hide{width:0;border-width:0;opacity:0;transform:scale(.4);margin-left:calc(-1 * var(--mfGap));}
+</style>
+
+<div class="slm-app" id="slm-app">
+  <div class="page-head">
+    <div class="kicker">● SpeedLimitMeter · 巡航漫游</div>
+    <h1>只看当前，<span>预警测速</span></h1>
+    <p>当前道路限速常驻速度计；车道引导常驻底部、只显示各车道方向不替你选道；接近电子眼测速时预警胶囊从底部升起把车道顶上去。无电子眼时超速也不标红；有电子眼时超速即标红、超过阈值才闪烁。先做巡航漫游。</p>
+  </div>
+
+  <div class="stage">
+    <div class="phone" id="slm-phone">
+      <div class="screen" id="slm-screen">
+        <div class="punch"></div>
+        <div class="statusbar">
+          <span>9:41</span>
+          <div class="right">
+            <svg width="18" height="12" viewBox="0 0 18 12"><rect class="sig" x="0" y="8" width="3" height="4" rx="1"/><rect class="sig" x="5" y="5" width="3" height="7" rx="1"/><rect class="sig" x="10" y="2.5" width="3" height="9.5" rx="1"/><rect class="sig" x="15" y="0" width="3" height="12" rx="1"/></svg>
+            <svg width="26" height="12" viewBox="0 0 26 12"><rect class="bat" x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke-opacity=".5"/><rect class="sig" x="2" y="2" width="17" height="8" rx="1.5"/><rect class="sig" x="23" y="4" width="2" height="4" rx="1" fill-opacity=".5"/></svg>
+          </div>
+        </div>
+
+        <div class="map-layer">
+          <svg viewBox="0 0 400 800" preserveAspectRatio="xMidYMid slice">
+            <rect class="m-bg" width="400" height="800"/>
+            <path class="m-park" d="M-20 120 Q140 80 240 150 T420 120" stroke-width="54" fill="none" opacity=".65"/>
+            <path class="m-road" d="M300 -20 L285 200 L330 420 L300 820" stroke-width="24" fill="none"/>
+            <path class="m-road" d="M-20 300 L180 320 L320 280 L420 320" stroke-width="16" fill="none"/>
+            <path class="m-road2" d="M80 -20 L120 260 L90 500 L160 820" stroke-width="13" fill="none"/>
+            <path class="m-road2" d="M-20 580 L160 560 L300 600 L420 560" stroke-width="12" fill="none"/>
+            <path class="m-route-glow" d="M305 820 L305 440 L290 280 L285 200 L300 60" stroke-width="16" fill="none" stroke-linecap="round" opacity=".14"/>
+            <path class="m-route" d="M305 820 L305 440 L290 280 L285 200 L300 60" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>
+            <g font-family="-apple-system,sans-serif">
+              <circle class="m-sign" cx="305" cy="500" r="17" stroke-width="5"/><text class="m-sign-num" x="305" y="506" font-size="14" font-weight="700" text-anchor="middle">120</text>
+              <circle class="m-sign" cx="290" cy="280" r="17" stroke-width="5"/><text class="m-sign-num" x="290" y="286" font-size="14" font-weight="700" text-anchor="middle">100</text>
+            </g>
+            <rect class="m-cam" x="291" y="360" width="26" height="20" rx="4" stroke-width="1.5"/><circle class="m-cam-dot" cx="304" cy="370" r="4"/>
+            <circle class="m-pos-glow" cx="305" cy="620" r="26" opacity=".18"/>
+            <circle class="m-pos" cx="305" cy="620" r="11" stroke-width="3"/>
+          </svg>
+          <div class="map-fade"></div>
+        </div>
+        <div class="map-hit" id="slm-mapHit"></div>
+
+        <div class="cruise">
+          <div class="topbar"><div class="road-name"><span id="slm-roadName">沪杭高速 · 下行</span></div></div>
+          <div class="gauge-area">
+            <div class="gauge-wrap">
+              <svg viewBox="0 0 300 300">
+                <defs><linearGradient id="slmArcGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--mint)"/><stop offset="1" stop-color="var(--blue)"/></linearGradient></defs>
+                <circle class="g-track" cx="150" cy="150" r="132" fill="none" stroke-width="12" stroke-dasharray="622 829" stroke-dashoffset="-104" stroke-linecap="round"/>
+                <circle id="slm-arcFill" cx="150" cy="150" r="132" fill="none" stroke="url(#slmArcGrad)" stroke-width="12" stroke-dasharray="0 829" stroke-dashoffset="-104" stroke-linecap="round"/>
+              </svg>
+              <div class="limit-sign"><span id="slm-limitNum">120</span></div>
+              <div class="speed-center">
+                <div class="speed-num" id="slm-speedNum">0</div>
+                <div class="speed-unit">KM/H</div>
+                <div class="speed-state state-normal" id="slm-speedState"></div>
+              </div>
+            </div>
+            <div class="interval-avg" id="slm-intervalAvg">
+              <svg viewBox="0 0 120 120">
+                <circle class="ia-track" cx="60" cy="60" r="52" fill="none" stroke-width="8"/>
+                <circle class="ia-fill" id="slm-iaFill" cx="60" cy="60" r="52" fill="none" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 327" transform="rotate(-90 60 60)"/>
+              </svg>
+              <div class="ia-center"><div class="ia-num" id="slm-iaNum">0</div><div class="ia-label">区间平均</div></div>
+            </div>
+          </div>
+          <div class="bottom-stack">
+            <div class="lane-guide"><div class="lane-row" id="slm-laneRow"></div></div>
+            <div class="camera-warn" id="slm-cameraWarn">
+              <div class="cam-capsule">
+                <div class="mini-sign"><span id="slm-camLimit">120</span></div>
+                <div class="cam-icon" id="slm-camIcon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10l5-2v8l-5-2"/><circle cx="9.5" cy="12" r="2.4"/></svg></div>
+                <div class="cam-txt"><b id="slm-camDist">800m</b> 后 · <span id="slm-camType">测速拍照</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="map-ui">
+          <div class="map-top">
+            <div class="collapse-btn" id="slm-collapse"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></div>
+            <div class="map-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>搜索目的地 / 沿路电子眼</div>
+          </div>
+          <div class="map-float" id="slm-mapFloat" title="点击收回速度计">
+            <div><div class="mf-speed" id="slm-mapSpeed">0</div><div class="mf-unit">KM/H</div></div>
+            <div class="mini-sign"><span id="slm-mapLimit">120</span></div>
+          </div>
+          <div class="map-legend">
+            <div><i style="background:var(--mint)"></i>当前路线</div>
+            <div><i style="background:var(--red)"></i>电子眼测速</div>
+            <div><i style="background:#fff;border:2px solid var(--sign)"></i>限速牌</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>演示控制台 <span class="badge">LIVE</span></h3>
+      <div class="sub">巡航漫游：当前限速常驻、车道常驻不推荐、电子眼预警浮动升起。无电子眼超速不标红；有电子眼超速标红、超阈值闪烁。</div>
+      <div class="ctl"><label>主题</label><div class="seg" id="slm-themeSeg"><button data-t="system" class="on">跟随系统</button><button data-t="dark">深色</button><button data-t="light">浅色</button></div></div>
+      <div class="ctl"><label>屏幕方向</label><div class="seg" id="slm-orientSeg"><button data-o="port" class="on">竖屏 20:9</button><button data-o="land">横屏 20:9</button></div></div>
+      <div class="ctl"><label>道路类型（数据完整度）</label><select id="slm-roadType"><option value="highway">高速 / 快速路（齐全）</option><option value="city">城市道路（齐全）</option><option value="county">县道（限速未调查）</option><option value="township">乡道（无数据）</option></select></div>
+      <div class="toggle-row"><div><div class="tl">限速信息可用</div><div class="td">无确定限速时隐藏限速牌并显式标注未知</div></div><div class="switch on" id="slm-limitKnown"></div></div>
+      <div class="toggle-row"><div><div class="tl">车道信息可用</div><div class="td">无车道数据时隐藏车道引导</div></div><div class="switch on" id="slm-laneKnown"></div></div>
+      <div class="ctl"><label>当前道路限速 <b><span id="slm-limitVal">120</span> km/h</b></label><div class="seg" id="slm-limitSeg"><button data-l="60">60</button><button data-l="80">80</button><button data-l="100">100</button><button data-l="120" class="on">120</button></div></div>
+      <div class="ctl"><label>模拟目标车速 <b><span id="slm-targetVal">135</span> km/h</b></label><input type="range" id="slm-target" min="0" max="180" value="135" step="5"></div>
+      <div class="ctl"><label>超速阈值 <b>+<span id="slm-thVal">10</span>%</b></label><input type="range" id="slm-threshold" min="0" max="30" value="10" step="5"></div>
+      <div class="toggle-row"><div><div class="tl">模拟行驶</div><div class="td">车速爬升；接近测速时距离递减</div></div><div class="switch" id="slm-simSwitch"></div></div>
+      <div class="ctl"><label>模拟倍速 <b>×<span id="slm-timeScaleVal">1</span></b></label><select id="slm-timeScale"><option value="1">1× 真实速度</option><option value="2">2× 快进</option><option value="5">5× 快进</option><option value="10">10× 快进</option></select></div>
+      <div class="toggle-row"><div><div class="tl">前方有电子眼测速</div><div class="td">预警胶囊从底部升起</div></div><div class="switch" id="slm-cameraSwitch"></div></div>
+      <div class="ctl"><label>测速距离 <b><span id="slm-camDistVal">800</span> m</b></label><input type="range" id="slm-camDist" min="100" max="2000" value="800" step="50"></div>
+      <div class="ctl"><label>测速类型</label><select id="slm-camType"><option value="instant">瞬时测速（拍照）</option><option value="interval">区间测速</option></select></div>
+      <div class="ctl"><label>区间长度 <b><span id="slm-intLenVal">2000</span> m</b></label><input type="range" id="slm-intLength" min="500" max="5000" value="2000" step="100"></div>
+      <div class="ctl"><label>车道数</label><div class="seg" id="slm-laneCountSeg"><button data-n="3">3</button><button data-n="4" class="on">4</button><button data-n="5">5</button></div></div>
+      <div class="toggle-row"><div><div class="tl">超速提示音</div><div class="td">超速且有测速时蜂鸣（与闪烁同步）</div></div><div class="switch on" id="slm-soundSwitch"></div></div>
+      <button class="btn primary block" id="slm-intervalDemo">演示区间测速</button>
+      <div class="btn-row"><button class="btn primary" id="slm-resetBtn">重置</button><button class="btn" id="slm-randBtn">随机路况</button></div>
+      <div class="note"><b>逻辑</b>：无电子眼时即使超速也不标红不闪烁；有电子眼且限速已知时，超速即标红、超过阈值（默认10%）才红色闪烁。瞬时测速用相机图标、区间测速用秒表图标区分。点"演示区间测速"一键以5×快进跑完整区间，"模拟倍速"可调快进。区间测速三段：接近→"进入区间测速"距离；进入→限速常驻+平均车速圆圈（平均超限速标红、超阈值闪烁），胶囊变"距区间测速结束"；驶出→收起。<b>数据可用性</b>：限速未调查/无数据→隐藏限速牌、显式标注"限速未知"且不判超速（缺失≠不限速）；无车道数据→隐藏车道引导。只有确定信息才显示，绝不乱显数字。车道只展示方向不推荐。</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="cards">
+      <div class="card"><div class="n">01 · 当前限速</div><h4>只看当前道路</h4><p>速度计常驻当前道路限速牌，不再显示下一段路。无电子眼时超速也不标红；有电子眼时超速标红、超过阈值才闪烁，避免无谓打扰。</p></div>
+      <div class="card"><div class="n">02 · 测速预警</div><h4>浮动电子眼胶囊</h4><p>接近测速时胶囊从底部流畅升起把车道顶上去：瞬时拍照用相机图标、区间测速用秒表图标，显示距离与限速；驶过后自动收起。</p></div>
+      <div class="card"><div class="n">03 · 常驻车道</div><h4>只展示不推荐</h4><p>车道引导常驻底部，仅显示每条车道方向（左转/直行/右转…），由驾驶者自己选择，不替你做决定。</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var root=document.getElementById('slm-app'), phone=document.getElementById('slm-phone'), screen=document.getElementById('slm-screen');
+  var $=function(id){return document.getElementById(id);};
+  var state={speed:0,limit:120,threshold:10,target:135,sim:false,sound:true,timeScale:1,expanded:false,land:false,themeMode:'system',
+    cameraAhead:false,cameraDist:800,cameraType:'instant',laneCount:4,limitKnown:true,laneKnown:true,
+    intervalPhase:null,intervalLength:2000,intervalTraveled:0,intervalTime:0,intervalAvg:0};
+  var arcFill=$('slm-arcFill'),speedNum=$('slm-speedNum'),speedState=$('slm-speedState');
+  var limitNum=$('slm-limitNum'),mapLimit=$('slm-mapLimit'),mapSpeed=$('slm-mapSpeed');
+  var instantIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10l5-2v8l-5-2"/><circle cx="9.5" cy="12" r="2.4"/></svg>';
+  var intervalIcon='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.6 1.6"/><path d="M9.5 3h5"/><path d="M12 3v2.5"/></svg>';
+  var lastCamType=null;
+  var CIRC=2*Math.PI*132,ARC_MAX=CIRC*0.75,audioCtx=null,lastState='normal';
+  var mq=window.matchMedia('(prefers-color-scheme: light)');
+  (function(){var ml=document.querySelector('.map-layer');var svg=ml.querySelector('svg');var fade=ml.querySelector('.map-fade');
+    var b=document.createElement('div');b.className='map-blur';b.appendChild(svg.cloneNode(true));ml.insertBefore(b,fade);})();
+  function cssVar(n){return getComputedStyle(root).getPropertyValue(n).trim();}
+  function applyTheme(){var light=state.themeMode==='light'||(state.themeMode==='system'&&mq.matches);root.classList.toggle('light',light);
+    root.querySelectorAll('#slm-themeSeg button').forEach(function(x){x.classList.toggle('on',x.dataset.t===state.themeMode);});render();}
+  if(mq.addEventListener)mq.addEventListener('change',applyTheme);
+  function beep(f){if(!state.sound)return;try{if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    var o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(audioCtx.destination);
+    var t=audioCtx.currentTime;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.1,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.22);o.start(t);o.stop(t+.24);}catch(e){}}
+  function classify(){if(!state.limitKnown)return'unknown';if(!state.cameraAhead)return'normal';if(state.intervalPhase==='inside')return state.speed>state.limit?'over':'normal';if(state.speed>state.limit*(1+state.threshold/100))return'severe';if(state.speed>state.limit)return'over';return'normal';}
+  function intervalState(){if(!state.limitKnown)return'normal';if(state.intervalAvg>state.limit*(1+state.threshold/100))return'severe';if(state.intervalAvg>state.limit)return'over';return'normal';}
+  function fmtDist(m){m=Math.max(0,m);return m>=1000?(m/1000).toFixed(1)+'km':Math.round(m)+'m';}
+  function render(){
+    var s=Math.round(state.speed);speedNum.textContent=s;mapSpeed.textContent=s;
+    limitNum.textContent=state.limit;mapLimit.textContent=state.limit;$('slm-camLimit').textContent=state.limit;
+    document.querySelector('.gauge-wrap .limit-sign').classList.toggle('hide',!state.limitKnown);
+    document.querySelector('.map-float .mini-sign').classList.toggle('hide',!state.limitKnown);
+    var frac=Math.max(0,Math.min(1,state.speed/200));arcFill.setAttribute('stroke-dasharray',(ARC_MAX*frac)+' '+CIRC);
+    var st=classify();speedState.className='speed-state state-'+st;
+    speedState.textContent=st==='severe'?'超速 · 前方测速':st==='over'?'超速':st==='unknown'?'限速未知':'';
+    speedState.style.opacity=st==='normal'?'0':'1';
+    speedNum.classList.toggle('flash',st==='severe');
+    var col=(st==='normal'||st==='unknown')?cssVar('--text'):cssVar('--red');
+    speedNum.style.color=col;mapSpeed.style.color=col;
+    arcFill.setAttribute('stroke',(st==='normal'||st==='unknown')?'url(#slmArcGrad)':cssVar('--red'));
+    if(st!==lastState){if(st==='severe')beep(880);lastState=st;}
+  }
+  function renderCamera(){
+    $('slm-cameraWarn').classList.toggle('show',state.cameraAhead);
+    document.querySelector('.cam-capsule .mini-sign').classList.toggle('hide',!state.limitKnown);
+    if(lastCamType!==state.cameraType){lastCamType=state.cameraType;$('slm-camIcon').innerHTML=state.cameraType==='interval'?intervalIcon:instantIcon;}
+    $('slm-camDistVal').textContent=Math.max(0,Math.round(state.cameraDist));
+    var inside=state.cameraType==='interval'&&state.intervalPhase==='inside';
+    var dist,label;
+    if(inside){dist=fmtDist(state.intervalLength-state.intervalTraveled);label='区间测速结束';}
+    else if(state.cameraType==='interval'){dist=fmtDist(state.cameraDist);label='进入区间测速';}
+    else{dist=fmtDist(state.cameraDist);label='测速拍照';}
+    $('slm-camDist').textContent=dist;
+    $('slm-camType').textContent=label;
+    $('slm-intervalAvg').classList.toggle('show',inside);
+    phone.classList.toggle('interval-inside',inside);
+    if(inside){
+      $('slm-iaNum').textContent=Math.round(state.intervalAvg);
+      var ist=intervalState();
+      $('slm-iaNum').style.color=ist==='normal'?cssVar('--text'):cssVar('--red');
+      $('slm-iaFill').setAttribute('stroke',ist==='normal'?cssVar('--mint'):cssVar('--red'));
+      $('slm-intervalAvg').classList.toggle('flash',ist==='severe');
+      var frac=Math.max(0,Math.min(1,state.intervalAvg/(state.limit*1.2)));
+      $('slm-iaFill').setAttribute('stroke-dasharray',(frac*326.7)+' 327');
+    }
+  }
+  function arrowSVG(d){
+    var p={
+      straight:'<path class="la" d="M12 29V11"/><path class="laf" d="M12 3l6 9H6z"/>',
+      left:'<path class="la" d="M18 29v-13q0-5-5-5H8"/><path class="laf" d="M3 11l9-5.5v11z"/>',
+      right:'<path class="la" d="M6 29v-13q0-5 5-5h5"/><path class="laf" d="M21 11l-9-5.5v11z"/>',
+      uturn:'<path class="la" d="M19 29V13q0-7-7-7q-7 0-7 7v4"/><path class="laf" d="M5 25l-4.5-8h9z"/>',
+      'slight-left':'<path class="la" d="M16 29v-12q0-5-4-8L8 6"/><path class="laf" d="M4 2l9 1-5 8z"/>',
+      'slight-right':'<path class="la" d="M8 29v-12q0-5 4-8l4-3"/><path class="laf" d="M20 2l-9 1 5 8z"/>'
+    };
+    return '<svg viewBox="0 0 24 32">'+(p[d]||p.straight)+'</svg>';
+  }
+  function genLanes(n){
+    var lanes=[],i,d;
+    for(i=0;i<n;i++){
+      if(i===0)d=['left'];
+      else if(i===n-1)d=['right'];
+      else if(i===n-2&&n>=4)d=['straight','right'];
+      else if(i===1&&n>=4)d=['left','straight'];
+      else d=['straight'];
+      lanes.push(d);
+    }
+    return lanes;
+  }
+  function renderLanes(){
+    document.querySelector('.lane-guide').classList.toggle('hide',!state.laneKnown);
+    var lanes=genLanes(state.laneCount),row=$('slm-laneRow');row.innerHTML='';
+    lanes.forEach(function(dirs){var cell=document.createElement('div');cell.className='lane-cell';
+      dirs.forEach(function(d){cell.insertAdjacentHTML('beforeend',arrowSVG(d));});row.appendChild(cell);});
+  }
+  function setExpanded(v){state.expanded=v;screen.classList.toggle('expanded',v);}
+  $('slm-mapHit').addEventListener('click',function(){setExpanded(true);});
+  $('slm-collapse').addEventListener('click',function(){setExpanded(false);});
+  $('slm-mapFloat').addEventListener('click',function(){setExpanded(false);});
+  root.querySelectorAll('#slm-themeSeg button').forEach(function(b){b.addEventListener('click',function(){state.themeMode=b.dataset.t;applyTheme();});});
+  root.querySelectorAll('#slm-orientSeg button').forEach(function(b){b.addEventListener('click',function(){
+    root.querySelectorAll('#slm-orientSeg button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+    state.land=b.dataset.o==='land';phone.classList.toggle('land',state.land);setExpanded(false);});});
+  function syncDataToggles(){$('slm-limitKnown').classList.toggle('on',state.limitKnown);$('slm-laneKnown').classList.toggle('on',state.laneKnown);}
+  $('slm-roadType').addEventListener('change',function(){var v=this.value;
+    if(v==='highway'||v==='city'){state.limitKnown=true;state.laneKnown=true;}
+    else if(v==='county'){state.limitKnown=false;state.laneKnown=true;}
+    else{state.limitKnown=false;state.laneKnown=false;}
+    syncDataToggles();render();renderLanes();renderCamera();});
+  $('slm-limitKnown').addEventListener('click',function(){state.limitKnown=!state.limitKnown;syncDataToggles();render();renderCamera();});
+  $('slm-laneKnown').addEventListener('click',function(){state.laneKnown=!state.laneKnown;syncDataToggles();renderLanes();});
+  root.querySelectorAll('#slm-limitSeg button').forEach(function(b){b.addEventListener('click',function(){
+    root.querySelectorAll('#slm-limitSeg button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+    state.limit=parseInt(b.dataset.l,10);$('slm-limitVal').textContent=state.limit;render();});});
+  $('slm-target').addEventListener('input',function(){state.target=parseInt(this.value,10);$('slm-targetVal').textContent=state.target;});
+  $('slm-threshold').addEventListener('input',function(){state.threshold=parseInt(this.value,10);$('slm-thVal').textContent=state.threshold;render();});
+  var simSwitch=$('slm-simSwitch');simSwitch.addEventListener('click',function(){state.sim=!state.sim;simSwitch.classList.toggle('on',state.sim);
+    if(state.sim&&audioCtx&&audioCtx.state==='suspended')audioCtx.resume();});
+  $('slm-timeScale').addEventListener('change',function(){state.timeScale=parseInt(this.value,10);$('slm-timeScaleVal').textContent=state.timeScale;});
+  var cameraSwitch=$('slm-cameraSwitch');cameraSwitch.addEventListener('click',function(){state.cameraAhead=!state.cameraAhead;
+    cameraSwitch.classList.toggle('on',state.cameraAhead);
+    if(state.cameraAhead){if(state.cameraDist<=0)state.cameraDist=800;state.intervalPhase=state.cameraType==='interval'?'approach':null;state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;}
+    else{state.intervalPhase=null;}
+    renderCamera();render();});
+  $('slm-camDist').addEventListener('input',function(){state.cameraDist=parseInt(this.value,10);renderCamera();});
+  $('slm-camType').addEventListener('change',function(){state.cameraType=this.value;
+    if(state.cameraAhead){state.intervalPhase=this.value==='interval'?'approach':null;state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;if(state.cameraDist<=0)state.cameraDist=800;}
+    renderCamera();render();});
+  $('slm-intLength').addEventListener('input',function(){state.intervalLength=parseInt(this.value,10);$('slm-intLenVal').textContent=state.intervalLength;renderCamera();});
+  root.querySelectorAll('#slm-laneCountSeg button').forEach(function(b){b.addEventListener('click',function(){
+    root.querySelectorAll('#slm-laneCountSeg button').forEach(function(x){x.classList.remove('on');});b.classList.add('on');
+    state.laneCount=parseInt(b.dataset.n,10);renderLanes();});});
+  $('slm-soundSwitch').addEventListener('click',function(){state.sound=!state.sound;this.classList.toggle('on',state.sound);});
+  $('slm-resetBtn').addEventListener('click',function(){state.speed=0;state.sim=false;state.cameraAhead=false;state.cameraDist=800;
+    state.intervalPhase=null;state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;
+    state.timeScale=1;$('slm-timeScale').value='1';$('slm-timeScaleVal').textContent=1;
+    simSwitch.classList.remove('on');cameraSwitch.classList.remove('on');$('slm-camDist').value=800;setExpanded(false);lastState='normal';renderCamera();render();});
+  $('slm-randBtn').addEventListener('click',function(){var limits=[60,80,100,120],l=limits[Math.floor(Math.random()*limits.length)];
+    state.limit=l;$('slm-limitVal').textContent=l;root.querySelectorAll('#slm-limitSeg button').forEach(function(x){x.classList.toggle('on',parseInt(x.dataset.l,10)===l);});
+    state.cameraAhead=true;cameraSwitch.classList.add('on');state.cameraDist=400+Math.floor(Math.random()*1200);$('slm-camDist').value=Math.round(state.cameraDist);
+    state.cameraType=Math.random()>0.5?'interval':'instant';$('slm-camType').value=state.cameraType;
+    state.intervalPhase=state.cameraType==='interval'?'approach':null;state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;renderCamera();render();});
+  $('slm-intervalDemo').addEventListener('click',function(){
+    state.speed=0;lastState='normal';state.limitKnown=true;state.laneKnown=true;syncDataToggles();
+    state.cameraType='interval';$('slm-camType').value='interval';
+    state.cameraDist=300;$('slm-camDist').value=300;
+    state.intervalLength=1000;$('slm-intLength').value=1000;$('slm-intLenVal').textContent=1000;
+    state.target=Math.round(state.limit*1.08/5)*5;$('slm-target').value=state.target;$('slm-targetVal').textContent=state.target;
+    state.timeScale=5;$('slm-timeScale').value='5';$('slm-timeScaleVal').textContent=5;
+    state.cameraAhead=true;cameraSwitch.classList.add('on');
+    state.intervalPhase='approach';state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;
+    state.sim=true;simSwitch.classList.add('on');
+    if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();
+    renderLanes();renderCamera();render();});
+  var lastT=performance.now();
+  function loop(now){var rdt=(now-lastT)/1000;lastT=now;if(rdt<0)rdt=0;if(rdt>.1)rdt=.1;var dt=rdt*state.timeScale;
+    if(state.sim){var diff=state.target-state.speed;state.speed+=diff*Math.min(1,dt*.6);if(Math.abs(diff)<.5)state.speed=state.target;
+      var travel=state.speed/3.6*dt;
+      if(state.cameraAhead){
+        if(state.cameraType==='interval'){
+          if(state.intervalPhase==='inside'){
+            state.intervalTraveled+=travel;state.intervalTime+=dt;
+            state.intervalAvg=state.intervalTime>0?state.intervalTraveled/state.intervalTime*3.6:0;
+            if(state.intervalTraveled>=state.intervalLength){state.cameraAhead=false;state.intervalPhase=null;cameraSwitch.classList.remove('on');}
+          }else{
+            state.cameraDist-=travel;
+            if(state.cameraDist<=0){state.intervalPhase='inside';state.intervalTraveled=0;state.intervalTime=0;state.intervalAvg=0;state.cameraDist=0;}
+          }
+        }else{
+          state.cameraDist-=travel;if(state.cameraDist<=0){state.cameraAhead=false;cameraSwitch.classList.remove('on');state.cameraDist=0;}
+        }
+      }}
+    render();renderCamera();requestAnimationFrame(loop);}
+  applyTheme();renderLanes();renderCamera();render();requestAnimationFrame(loop);
+})();
+</script>

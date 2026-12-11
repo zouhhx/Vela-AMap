@@ -1,0 +1,10 @@
+# Copy this file to local.properties and fill in your own keys.
+# NEVER commit local.properties or paste real keys into GitHub issues/PRs.
+#
+# AMap Android Key (maps + navi + search + aimless mode).
+# Bind it to package name com.zouhu.speedlimit.amap and your signing SHA-1
+# in the AMap Open Platform console.
+amap.api.key=
+
+# Xiaomi MiMo TTS key. Leave empty to disable navigation speech.
+mimo.api.key=

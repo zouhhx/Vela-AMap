@@ -1,0 +1,3740 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Velora v3.0.0 — 极简巡航限速与导航仪表</title>
+<style>
+  /* ==========================================================================
+     Velora v3.0.0 Design Tokens — 1:1 LightSlmColors / DarkSlmColors
+     ========================================================================== */
+  :root,
+  [data-theme="light"] {
+    --page-bg: #F5F5F7;
+    --page-surface: #FFFFFF;
+    --page-border: rgba(0, 0, 0, 0.08);
+    --page-text: #111113;
+    --page-muted: #6E6E73;
+    --page-pill: rgba(0, 0, 0, 0.05);
+
+    /* App SlmColors (LightSlmColors) */
+    --bg: #F2F2F7;
+    --surface: #FFFFFF;
+    --surface-card: rgba(255, 255, 255, 0.98);
+    --surface2: #F2F2F7;
+    --surface3: #E5E5EA;
+    --gauge-track: #D1D1D8;
+    --text: #000000;
+    --muted: #6E6E73;
+    --dim: #84848A;
+    --accent: #007AFF;
+    --blue: #32ADE6;
+    --amber: #FF9500;
+    --red: #FF3B30;
+    --sign: #FF3B30;
+    --sign-ink: #1A1C20;
+    --green: #34C759;
+    --map-bg: #E8E8ED;
+    --map-road: #C7C7CC;
+    --map-road2: #D8D8DC;
+    --map-park: #DCE8DC;
+    --hairline: rgba(0, 0, 0, 0.06);
+    --hairline-strong: rgba(0, 0, 0, 0.12);
+    --accent-dim: rgba(0, 122, 255, 0.10);
+    --red-dim: rgba(255, 59, 48, 0.12);
+    --amber-dim: rgba(255, 149, 0, 0.12);
+    --green-dim: rgba(52, 199, 89, 0.12);
+    --float-shadow: 0 6px 18px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+    --phone-shadow: 0 32px 80px rgba(0, 0, 0, 0.16), 0 8px 24px rgba(0, 0, 0, 0.08);
+    --bezel-outer: #262629;
+    --bezel-rim: rgba(255, 255, 255, 0.14);
+  }
+
+  [data-theme="dark"] {
+    --page-bg: #08080A;
+    --page-surface: #151517;
+    --page-border: rgba(255, 255, 255, 0.09);
+    --page-text: #F5F5F7;
+    --page-muted: #98989D;
+    --page-pill: rgba(255, 255, 255, 0.07);
+
+    /* App SlmColors (DarkSlmColors) */
+    --bg: #000000;
+    --surface: #1C1C1E;
+    --surface-card: rgba(28, 28, 30, 0.98);
+    --surface2: #2C2C2E;
+    --surface3: #3A3A3C;
+    --gauge-track: #1F1F21;
+    --text: #FFFFFF;
+    --muted: #98989D;
+    --dim: #7C7C80;
+    --accent: #0A84FF;
+    --blue: #64D2FF;
+    --amber: #FF9F0A;
+    --red: #FF453A;
+    --sign: #FF3B30;
+    --sign-ink: #1A1C20;
+    --green: #30D158;
+    --map-bg: #0A0A0C;
+    --map-road: #2C2C2E;
+    --map-road2: #232325;
+    --map-park: #1C2A1E;
+    --hairline: rgba(255, 255, 255, 0.10);
+    --hairline-strong: rgba(255, 255, 255, 0.18);
+    --accent-dim: rgba(10, 132, 255, 0.16);
+    --red-dim: rgba(255, 69, 58, 0.18);
+    --amber-dim: rgba(255, 159, 10, 0.18);
+    --green-dim: rgba(48, 209, 88, 0.18);
+    --float-shadow: 0 8px 22px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.24);
+    --phone-shadow: 0 38px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --bezel-outer: #1E1E22;
+    --bezel-rim: rgba(255, 255, 255, 0.16);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    min-height: 100%;
+    background: var(--page-bg);
+    color: var(--page-text);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 240ms ease, color 240ms ease;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+  }
+
+  /* ==========================================================================
+     Minimalist Page Shell
+     ========================================================================== */
+  .topbar {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 18px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .brand-name {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+  }
+
+  .brand-ver {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-dim);
+    padding: 2px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.01em;
+  }
+
+  .brand-sub {
+    font-size: 13px;
+    color: var(--page-muted);
+    margin-left: 2px;
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .theme-seg {
+    display: inline-flex;
+    background: var(--page-pill);
+    border: 1px solid var(--page-border);
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .theme-seg button {
+    border: none;
+    background: transparent;
+    color: var(--page-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  .theme-seg button.active {
+    background: var(--page-surface);
+    color: var(--page-text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.10);
+  }
+
+  .top-link {
+    text-decoration: none;
+    color: var(--page-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--page-border);
+    background: var(--page-surface);
+    transition: transform 160ms ease, opacity 160ms ease, border-color 160ms ease;
+  }
+
+  .top-link:hover { opacity: 0.85; }
+  .top-link:active { transform: scale(0.97); }
+  .top-link.primary {
+    background: var(--accent);
+    border-color: transparent;
+    color: #FFFFFF;
+  }
+
+  /* Main Centered Showcase Stage */
+  .stage {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 8px 24px 44px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: center;
+    justify-items: center;
+    gap: 44px;
+    min-height: calc(100vh - 76px);
+  }
+
+  /* ==========================================================================
+     Phone Hardware Frame (Exact 360 x 780 Android dp Canvas Inside)
+     ========================================================================== */
+  .phone-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .phone-bezel {
+    position: relative;
+    width: 382px;
+    height: 802px;
+    padding: 11px;
+    border-radius: 52px;
+    background: var(--bezel-outer);
+    box-shadow: var(--phone-shadow), inset 0 0 0 1px var(--bezel-rim);
+    transition: box-shadow 260ms ease;
+    user-select: none;
+  }
+
+  .phone-screen {
+    position: relative;
+    width: 360px;
+    height: 780px;
+    border-radius: 42px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    isolation: isolate;
+    transition: background-color 240ms ease, color 240ms ease;
+  }
+
+  /* Dynamic Island / Front Camera & Status Bar */
+  .status-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 40px;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 90;
+    pointer-events: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+    transition: color 240ms ease;
+  }
+
+  .status-cam {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #141416;
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .home-indicator {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 118px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--text);
+    opacity: 0.22;
+    z-index: 95;
+    pointer-events: none;
+  }
+
+  /* ==========================================================================
+     Shared Velora Floating Material (slmFloatingCard)
+     ========================================================================== */
+  .slm-card {
+    background: var(--surface-card);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--float-shadow);
+    transition: background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
+  }
+
+  /* ==========================================================================
+     Layer 1: Persistent Continuous MapTransitionLayer (Exact 0.38 -> 1.0)
+     ========================================================================== */
+  .map-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    transform-origin: 100% 0%;
+    will-change: transform;
+    background: var(--map-bg);
+  }
+
+  .map-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Soft left/bottom feather mask in corner mode (replicates BlendMode.DstOut) */
+  .map-feather-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 12;
+  }
+
+  /* ==========================================================================
+     Layer 2: Cruise Home Screen (1:1 CruiseScreen.kt)
+     ========================================================================== */
+  .cruise-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .cruise-layer.hidden {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  /* Fixed portrait gauge anchor — never pushed upward into top-right mini-map */
+  .gauge-anchor {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 206px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .gauge-with-sign {
+    position: relative;
+    width: 308px;
+    height: 308px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gauge-box {
+    position: relative;
+    width: 272px;
+    height: 272px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    will-change: transform;
+  }
+
+  .gauge-canvas {
+    position: absolute;
+    inset: 0;
+    width: 272px;
+    height: 272px;
+  }
+
+  .gauge-center {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 8px;
+  }
+
+  .gauge-speed {
+    font-size: 98px;
+    line-height: 0.94;
+    font-weight: 300;
+    letter-spacing: -0.04em;
+    color: var(--text);
+    transition: color 240ms ease;
+  }
+
+  .gauge-speed.over { color: var(--red); }
+  .gauge-speed.searching { color: var(--muted); }
+
+  .gauge-unit {
+    margin-top: 11px;
+    padding-left: 1.5px;
+    font-size: 11.5px;
+    line-height: 1;
+    font-weight: 500;
+    letter-spacing: 3px;
+    color: var(--muted);
+  }
+
+  .gauge-badge-slot {
+    margin-top: 15px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 14px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    background: var(--red-dim);
+    color: var(--red);
+    opacity: 0;
+    transform: scale(0.92);
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color 240ms ease, color 240ms ease;
+  }
+
+  .status-badge.visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .status-badge.severe {
+    background: var(--red);
+    color: #FFFFFF;
+  }
+
+  /* Orbiting LimitSign */
+  .limit-sign {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 58px;
+    height: 58px;
+    margin-left: -29px;
+    margin-top: -29px;
+    border-radius: 50%;
+    background: #FFFFFF;
+    border: 6.5px solid var(--sign);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--sign-ink);
+    opacity: 0;
+    will-change: transform, opacity;
+    transition: opacity 220ms ease;
+  }
+
+  .limit-sign.visible { opacity: 1; }
+
+  /* MiniLimitSign shared across capsules, map chrome, and NavHud */
+  .mini-sign {
+    border-radius: 50%;
+    background: #FFFFFF;
+    border-style: solid;
+    border-color: var(--sign);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    color: var(--sign-ink);
+    flex-shrink: 0;
+    line-height: 1;
+  }
+
+  /* Bottom-anchored adaptive lower zone */
+  .cruise-lower {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .cruise-lower.tier-compact { gap: 8px; }
+
+  .avg-pair-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    max-height: 0;
+    opacity: 0;
+    transform: scale(0.92);
+    overflow: visible;
+    transition: max-height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .avg-pair-row.paired {
+    gap: 14px;
+  }
+
+  .avg-pair-row #pairedTlWrap {
+    display: none;
+  }
+
+  .avg-pair-row.paired #pairedTlWrap {
+    display: block;
+  }
+
+  .avg-pair-row.visible {
+    max-height: 140px;
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .interval-circle {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .cruise-lower.tier-compact .interval-circle {
+    width: 90px;
+    height: 90px;
+  }
+
+  .interval-circle canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .interval-circle-inner {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .interval-avg-num {
+    font-size: 33px;
+    line-height: 0.95;
+    font-weight: 300;
+    letter-spacing: -0.03em;
+    color: var(--text);
+    transition: color 240ms ease, font-size 260ms ease;
+  }
+
+  .cruise-lower.tier-compact .interval-avg-num { font-size: 27px; }
+  .interval-avg-num.over { color: var(--red); }
+
+  .interval-avg-label {
+    margin-top: 3px;
+    font-size: 10.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  /* Unified LaneGuide */
+  .lane-bar-wrap {
+    max-height: 0;
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+    overflow: hidden;
+    transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .lane-bar-wrap.visible {
+    max-height: 68px;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    overflow: visible;
+  }
+
+  .lane-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .lane-cell {
+    width: 44px;
+    height: 52px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-card);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+    color: var(--text);
+    transition: width 240ms ease, height 240ms ease;
+  }
+
+  .cruise-lower.tier-compact .lane-cell {
+    width: 39px;
+    height: 44px;
+  }
+
+  /* CameraCapsule */
+  .camera-capsule-wrap {
+    max-height: 0;
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+    overflow: hidden;
+    transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .camera-capsule-wrap.visible {
+    max-height: 70px;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    overflow: visible;
+  }
+
+  .camera-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 18px 8px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--float-shadow);
+    white-space: nowrap;
+  }
+
+  .cruise-lower.tier-compact .camera-capsule {
+    gap: 8px;
+    padding: 6px 14px 6px 7px;
+  }
+
+  .camera-text {
+    font-size: 13.5px;
+    line-height: 1.2;
+  }
+
+  .cruise-lower.tier-compact .camera-text { font-size: 12.5px; }
+  .camera-dist { font-weight: 700; color: var(--text); }
+  .camera-label { color: var(--muted); font-weight: 400; }
+
+  /* TrafficLightCapsule */
+  .tl-wrap {
+    max-height: 0;
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+    overflow: hidden;
+    transition: max-height 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tl-wrap.visible {
+    max-height: 120px;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    overflow: visible;
+  }
+
+  .tl-capsule {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 9px 15px;
+    border-radius: 999px;
+    background: var(--surface-card);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--float-shadow);
+  }
+
+  .tl-capsule.multi {
+    border-radius: 20px;
+    padding: 8px 13px;
+  }
+
+  .tl-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .tl-dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: rgba(128, 128, 128, 0.18);
+  }
+
+  .tl-capsule.compact .tl-dot { width: 9.5px; height: 9.5px; }
+  .tl-dot.red { background: var(--red); }
+  .tl-dot.amber { background: var(--amber); }
+  .tl-dot.green { background: var(--green); }
+
+  .tl-state-txt {
+    font-size: 11px;
+    font-weight: 600;
+    margin-left: 1px;
+  }
+
+  .tl-sec {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
+    margin-left: 2px;
+    min-width: 18px;
+    text-align: right;
+  }
+
+  .tl-capsule.compact .tl-sec { font-size: 14px; }
+
+  /* Top-right corner map click hotspot visual press feedback */
+  .corner-hotspot {
+    position: absolute;
+    top: 40px;
+    right: 0;
+    width: 158px;
+    height: 268px;
+    z-index: 25;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  .cruise-layer.hidden .corner-hotspot {
+    pointer-events: none;
+  }
+
+  /* ==========================================================================
+     Layer 3: Expanded Map Chrome (1:1 MapScreen.kt MapChrome)
+     ========================================================================== */
+  .map-chrome {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 280ms ease;
+  }
+
+  .map-chrome.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .mc-topbar {
+    position: absolute;
+    top: 48px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mc-circle-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    flex-shrink: 0;
+    transition: transform 160ms ease;
+  }
+
+  .mc-search-pill {
+    margin-left: auto;
+    height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: transform 160ms ease;
+  }
+
+  .mc-speed-card {
+    position: absolute;
+    left: 16px;
+    bottom: 28px;
+    border-radius: 20px;
+    padding: 11px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .mc-speed-val {
+    font-size: 34px;
+    line-height: 0.95;
+    font-weight: 300;
+    letter-spacing: -0.03em;
+    color: var(--text);
+  }
+
+  .mc-speed-unit {
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+
+  .mc-util-stack {
+    position: absolute;
+    right: 16px;
+    bottom: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mc-util-btn {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    transition: transform 160ms ease;
+  }
+
+  /* ==========================================================================
+     Layer 4: NavSearchScreen (Search List + Sub-POI Chips + Route Preview)
+     ========================================================================== */
+  .search-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: var(--bg);
+    padding: 48px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    transform: translateY(28px);
+    pointer-events: none;
+    transition: opacity 220ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .search-layer.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+
+  .search-layer.instant-exit {
+    transition: none;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .search-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .search-back {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    background: var(--surface);
+    border: 0.5px solid var(--hairline-strong);
+    flex-shrink: 0;
+  }
+
+  .search-input-box {
+    flex: 1;
+    height: 44px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    color: var(--text);
+  }
+
+  .search-cursor {
+    display: inline-block;
+    width: 1.5px;
+    height: 16px;
+    background: var(--accent);
+    animation: blink 1s step-end infinite;
+  }
+
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .search-results {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .search-results.ready {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .poi-item {
+    padding: 12px 2px;
+    border-bottom: 0.5px solid var(--hairline);
+    transition: background-color 180ms ease;
+  }
+
+  .poi-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .poi-name {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .poi-dist {
+    font-size: 12px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+
+  .poi-addr {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .sub-chips {
+    margin-top: 9px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sub-chip {
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 0.5px solid var(--hairline-strong);
+    color: var(--text);
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 140ms ease;
+  }
+
+  .sub-chip.selected {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* Route Preview Pane inside SearchLayer */
+  .preview-pane {
+    flex: 1;
+    display: none;
+    flex-direction: column;
+    margin-top: 10px;
+    min-height: 0;
+  }
+
+  .preview-pane.visible { display: flex; }
+
+  .preview-chip-bar {
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+    margin-bottom: 10px;
+  }
+
+  .preview-map-box {
+    position: relative;
+    flex: 1;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 0.5px solid var(--hairline);
+    background: var(--map-bg);
+  }
+
+  .preview-map-box canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .route-tabs {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .route-tab {
+    border-radius: 14px;
+    padding: 9px 9px;
+    background: var(--surface);
+    border: 0.5px solid var(--hairline-strong);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .route-tab.active {
+    background: var(--accent-dim);
+    border: 1px solid var(--accent);
+  }
+
+  .rt-tag {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .route-tab.active .rt-tag { color: var(--accent); }
+
+  .rt-time {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .rt-meta {
+    font-size: 10.5px;
+    color: var(--muted);
+  }
+
+  .start-nav-cta {
+    margin-top: 10px;
+    height: 46px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 140ms ease;
+  }
+
+  /* 320ms Starting Nav Bridge Pill */
+  .starting-nav-pill {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%) scale(0.94);
+    z-index: 45;
+    padding: 11px 20px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .starting-nav-pill.visible {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  /* ==========================================================================
+     Layer 5: NavHud (1:1 NavHud.kt)
+     ========================================================================== */
+  .nav-hud {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 240ms ease;
+  }
+
+  .nav-hud.visible {
+    opacity: 1;
+  }
+
+  /* Unified full-width top guidance card */
+  .nav-top-card {
+    position: absolute;
+    top: 44px;
+    left: 12px;
+    right: 12px;
+    border-radius: 24px;
+    overflow: hidden;
+  }
+
+  .nav-turn-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 15px;
+  }
+
+  .nav-turn-icon {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    color: var(--accent);
+  }
+
+  .nav-turn-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nav-turn-dist-row {
+    display: flex;
+    align-items: baseline;
+  }
+
+  .nav-turn-dist {
+    font-size: 35px;
+    line-height: 1.05;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    color: var(--text);
+  }
+
+  .nav-turn-unit {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--muted);
+    margin-left: 3px;
+  }
+
+  .nav-turn-road {
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    opacity: 0.88;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-divider {
+    height: 0.5px;
+    background: var(--hairline);
+  }
+
+  .nav-lane-tray {
+    background: var(--surface2);
+    padding: 7px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .nav-lane-cell {
+    width: 42px;
+    height: 44px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    opacity: 0.34;
+  }
+
+  [data-theme="dark"] .nav-lane-cell { opacity: 0.44; }
+
+  .nav-lane-cell.rec {
+    background: var(--accent);
+    color: #FFFFFF;
+    opacity: 1 !important;
+  }
+
+  /* 3rd row: Conditional embedded red alert strip (60dp height) */
+  .nav-alert-expand {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+  }
+
+  .nav-alert-expand.visible {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .nav-alert-inner {
+    overflow: hidden;
+  }
+
+  .nav-alert-row {
+    min-height: 56px;
+    background: var(--red-dim);
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .nav-alert-label {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-alert-dist {
+    font-size: 17.5px;
+    font-weight: 700;
+    color: var(--red);
+    white-space: nowrap;
+  }
+
+  /* Bottom HUD Stack (Left Vertical 3-Card Stack + Conditional Recenter + EtaStrip) */
+  .nav-bottom {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .nav-mid-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .nav-left-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .nav-metric-slot {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: scale(0.94);
+    transform-origin: left bottom;
+    transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nav-metric-slot.visible {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .nav-metric-slot-inner {
+    overflow: hidden;
+    padding-bottom: 8px;
+  }
+
+  /* Exact 80dp x >=72dp uniform vertical metric cards */
+  .nav-metric-card {
+    width: 78px;
+    min-height: 70px;
+    border-radius: 20px;
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nav-metric-num {
+    font-size: 33px;
+    line-height: 0.96;
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    color: var(--text);
+    transition: color 240ms ease;
+    will-change: transform, opacity;
+  }
+
+  .nav-metric-num.avg { font-size: 31px; }
+  .nav-metric-num.over { color: var(--red); }
+
+  .nav-metric-sub {
+    margin-top: 3px;
+    padding-left: 0.7px;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 1.4px;
+    color: var(--muted);
+  }
+
+  /* Conditional Recenter Pill */
+  .nav-recenter-pill {
+    height: 44px;
+    padding: 0 15px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+    transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .nav-recenter-pill.visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  /* Concentric EtaStrip: 24px card = 10px pad + 14px buttons */
+  .eta-strip {
+    border-radius: 24px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .eta-info {
+    flex: 1;
+    min-width: 0;
+    padding-left: 6px;
+  }
+
+  .eta-dur {
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.15;
+  }
+
+  .eta-sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .eta-btn {
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 14px;
+    font-size: 13.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface2);
+    border: 0.5px solid transparent;
+    color: var(--text);
+    transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, transform 140ms ease;
+    flex-shrink: 0;
+  }
+
+  .eta-btn.overview-active {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .eta-btn.exit {
+    background: var(--red-dim);
+    border-color: rgba(255, 59, 48, 0.32);
+    color: var(--red);
+  }
+
+  /* Full-screen 4-edge Severe Red Glow (100% touch-transparent) */
+  .severe-edge-glow {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    border-radius: 42px;
+    opacity: 0;
+    transition: opacity 220ms ease;
+    box-shadow:
+      inset 0 0 0 2.5px rgba(255, 59, 48, 0.72),
+      inset 0 0 32px 10px rgba(255, 59, 48, 0.42);
+  }
+
+  [data-theme="dark"] .severe-edge-glow {
+    box-shadow:
+      inset 0 0 0 2.5px rgba(255, 69, 58, 0.78),
+      inset 0 0 34px 10px rgba(255, 69, 58, 0.46);
+  }
+
+  /* SlmDialog Exit Confirmation */
+  .dialog-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 70;
+    background: rgba(0, 0, 0, 0.40);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 22px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+  }
+
+  .dialog-scrim.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .dialog-card {
+    width: 100%;
+    max-width: 300px;
+    border-radius: 24px;
+    padding: 18px 18px 14px;
+    transform: scale(0.94);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dialog-scrim.visible .dialog-card { transform: scale(1); }
+
+  .dialog-title {
+    font-size: 16.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .dialog-body {
+    margin-top: 8px;
+    font-size: 13.5px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+
+  .dialog-actions {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .dialog-btn {
+    padding: 10px 0;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 12px;
+    color: var(--muted);
+    transition: transform 140ms ease, background-color 140ms ease;
+  }
+
+  .dialog-btn.destructive { color: var(--red); }
+
+  /* ==========================================================================
+     Simulated Fingertip Touch Cursor & Ripple (Navigation Demo)
+     ========================================================================== */
+  .sim-cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 32px;
+    height: 32px;
+    margin-left: -16px;
+    margin-top: -16px;
+    border-radius: 50%;
+    z-index: 85;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(0, 122, 255, 0.28) 60%, rgba(0, 122, 255, 0.0) 100%);
+    box-shadow: 0 0 0 1.5px rgba(0, 122, 255, 0.72), 0 4px 12px rgba(0, 0, 0, 0.22);
+    will-change: transform, opacity;
+    transition: opacity 220ms ease;
+  }
+
+  .sim-cursor.visible { opacity: 1; }
+  .sim-cursor.pressed {
+    background: radial-gradient(circle, rgba(0, 122, 255, 0.85) 0%, rgba(0, 122, 255, 0.35) 65%, rgba(0, 122, 255, 0) 100%);
+    box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.95), 0 2px 8px rgba(0, 122, 255, 0.35);
+  }
+
+  .sim-ripple {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 44px;
+    height: 44px;
+    margin-left: -22px;
+    margin-top: -22px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    z-index: 84;
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  @keyframes ripplePop {
+    0% { transform: translate(var(--rx), var(--ry)) scale(0.45); opacity: 0.85; }
+    100% { transform: translate(var(--rx), var(--ry)) scale(1.65); opacity: 0; }
+  }
+
+  .sim-ripple.fire {
+    animation: ripplePop 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .pressed-ui { transform: scale(0.955) !important; }
+
+  /* ==========================================================================
+     Minimalist Control Rail
+     ========================================================================== */
+  .controls {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .mode-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--page-pill);
+    border: 1px solid var(--page-border);
+    border-radius: 14px;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--page-muted);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .mode-btn.active {
+    background: var(--page-surface);
+    color: var(--page-text);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  }
+
+  .play-card {
+    background: var(--page-surface);
+    border: 1px solid var(--page-border);
+    border-radius: 20px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .play-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .btn-play {
+    flex: 1;
+    height: 44px;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #FFFFFF;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: transform 150ms ease, opacity 150ms ease;
+  }
+
+  .btn-play:active { transform: scale(0.97); }
+
+  .btn-replay {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--page-border);
+    background: var(--page-pill);
+    color: var(--page-text);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: transform 150ms ease;
+  }
+
+  .btn-replay:active { transform: scale(0.94); }
+
+  .progress-track {
+    position: relative;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--page-pill);
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  .stage-caption {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stage-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+
+  .stage-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--page-text);
+    letter-spacing: -0.01em;
+  }
+
+  /* Quiet clickable step list */
+  .step-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 360px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .step-list::-webkit-scrollbar { width: 4px; }
+  .step-list::-webkit-scrollbar-thumb {
+    background: var(--page-border);
+    border-radius: 999px;
+  }
+
+  .step-item {
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    color: var(--page-muted);
+    font-size: 12.5px;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  .step-item:hover {
+    background: var(--page-pill);
+    color: var(--page-text);
+  }
+
+  .step-item.active {
+    background: var(--accent-dim);
+    color: var(--page-text);
+    font-weight: 600;
+  }
+
+  .step-num {
+    width: 18px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--page-muted);
+    flex-shrink: 0;
+  }
+
+  .step-item.active .step-num { color: var(--accent); }
+
+  /* ==========================================================================
+     Responsive Adaptation (Tablet / Mobile)
+     ========================================================================== */
+  @media (max-width: 900px) {
+    .topbar {
+      padding: 14px 16px;
+    }
+    .brand-sub { display: none; }
+    .stage {
+      grid-template-columns: 1fr;
+      padding: 4px 14px 36px;
+      gap: 22px;
+      min-height: auto;
+    }
+    .controls {
+      order: -1;
+      max-width: 400px;
+    }
+    .step-list {
+      flex-direction: row;
+      overflow-x: auto;
+      overflow-y: hidden;
+      max-height: none;
+      gap: 6px;
+      padding: 2px 0 4px;
+    }
+    .step-item {
+      flex-shrink: 0;
+      padding: 6px 11px;
+      border: 1px solid var(--page-border);
+      border-radius: 999px;
+    }
+    .step-num { width: auto; }
+  }
+
+  @media (max-width: 420px) {
+    .phone-wrap {
+      transform: scale(0.90);
+      transform-origin: top center;
+      margin-bottom: -76px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="top-actions">
+    <div class="theme-seg" role="group" aria-label="外观模式">
+      <button id="btnLight" class="active" type="button">浅色</button>
+      <button id="btnDark" type="button">深色</button>
+    </div>
+    <a class="top-link" href="https://github.com/zouhhx/Velora" target="_blank" rel="noopener">GitHub</a>
+    <a class="top-link primary" href="https://github.com/zouhhx/Velora/releases" target="_blank" rel="noopener">下载 APK</a>
+  </div>
+</header>
+
+<main class="stage">
+  <!-- Single Focused Smartphone Mockup (360 x 780 logical dp) -->
+  <section class="phone-wrap" aria-label="Velora v3.0.0 实机交互演示">
+    <div class="phone-bezel">
+      <div class="phone-screen" id="phoneScreen">
+
+        <!-- Status Bar -->
+        <div class="status-bar">
+          <span class="tabular">09:41</span>
+          <div class="status-cam"></div>
+          <div class="status-icons">
+            <svg width="15" height="11" viewBox="0 0 15 11" fill="currentColor" aria-hidden="true">
+              <rect x="0" y="7" width="2.5" height="4" rx="0.8"/>
+              <rect x="3.8" y="5" width="2.5" height="6" rx="0.8"/>
+              <rect x="7.6" y="2.5" width="2.5" height="8.5" rx="0.8"/>
+              <rect x="11.4" y="0" width="2.5" height="11" rx="0.8"/>
+            </svg>
+            <svg width="21" height="11" viewBox="0 0 21 11" fill="none" aria-hidden="true">
+              <rect x="0.7" y="1" width="17" height="9" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>
+              <rect x="2.4" y="2.6" width="13.2" height="5.8" rx="1.2" fill="currentColor"/>
+              <path d="M19 3.6V7.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Layer 1: Continuous Same-View Vector Map (scale 0.38 -> 1.0) -->
+        <div class="map-layer" id="mapLayer">
+          <canvas class="map-canvas" id="mapCanvas"></canvas>
+          <div class="map-feather-overlay" id="mapFeather"></div>
+        </div>
+
+        <!-- Layer 2: Cruise Home Screen -->
+        <div class="cruise-layer" id="cruiseLayer">
+          <div class="corner-hotspot" id="cornerHotspot" title="点击展开地图"></div>
+
+          <!-- Fixed Main SpeedGauge + Dynamic Orbiting LimitSign -->
+          <div class="gauge-anchor">
+            <div class="gauge-with-sign">
+              <div class="gauge-box" id="gaugeBox">
+                <canvas class="gauge-canvas" id="gaugeCanvas"></canvas>
+                <div class="gauge-center">
+                  <div class="gauge-speed tabular" id="gaugeSpeed">82</div>
+                  <div class="gauge-unit">KM/H</div>
+                  <div class="gauge-badge-slot">
+                    <div class="status-badge" id="statusBadge">超速</div>
+                  </div>
+                </div>
+              </div>
+              <div class="limit-sign tabular" id="limitSign">80</div>
+            </div>
+          </div>
+
+          <!-- Bottom-Anchored Adaptive Lower Zone -->
+          <div class="cruise-lower" id="cruiseLower">
+            <div class="avg-pair-row" id="avgPairRow">
+              <div class="interval-circle" id="intervalCircle">
+                <canvas id="intervalCanvas"></canvas>
+                <div class="interval-circle-inner">
+                  <div class="interval-avg-num tabular" id="intervalAvgNum">75</div>
+                  <div class="interval-avg-label">区间平均</div>
+                </div>
+              </div>
+              <div class="tl-wrap" id="pairedTlWrap"></div>
+            </div>
+
+            <div class="lane-bar-wrap" id="laneBarWrap">
+              <div class="lane-row" id="cruiseLaneRow"></div>
+            </div>
+
+            <div class="camera-capsule-wrap" id="cameraCapsuleWrap">
+              <div class="camera-capsule" id="cameraCapsule">
+                <div class="mini-sign tabular" id="camMiniSign" style="width:36px;height:36px;border-width:4.3px;font-size:15.5px;">60</div>
+                <span id="camIconSlot" style="display:inline-flex;color:var(--red);"></span>
+                <span class="camera-text tabular"><span class="camera-dist" id="camDist">420 m</span><span class="camera-label" id="camLabel"> 后 · 测速拍照</span></span>
+              </div>
+            </div>
+
+            <div class="tl-wrap" id="standaloneTlWrap"></div>
+          </div>
+        </div>
+
+        <!-- Layer 3: Expanded Map Chrome -->
+        <div class="map-chrome" id="mapChrome">
+          <div class="mc-topbar">
+            <div class="mc-circle-btn slm-card" id="mcCollapseBtn">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+                <path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="mc-search-pill slm-card" id="mcSearchBtn">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="color:var(--muted)">
+                <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <span>搜索目的地</span>
+            </div>
+            <div class="mc-circle-btn slm-card">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
+              </svg>
+            </div>
+          </div>
+
+          <div class="mc-speed-card slm-card">
+            <div>
+              <div class="mc-speed-val tabular" id="mcSpeedVal">64</div>
+              <div class="mc-speed-unit">KM/H</div>
+            </div>
+            <div class="mini-sign tabular" style="width:44px;height:44px;border-width:5.2px;font-size:19px;">80</div>
+          </div>
+
+          <div class="mc-util-stack">
+            <div class="mc-util-btn slm-card" style="color:var(--muted)">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+                <rect x="5" y="1.5" width="10" height="17" rx="4.2" stroke="currentColor" stroke-width="1.8"/>
+                <circle cx="10" cy="5.7" r="1.9" fill="currentColor" opacity="0.72"/>
+                <circle cx="10" cy="10" r="1.9" fill="currentColor" opacity="0.72"/>
+                <circle cx="10" cy="14.3" r="1.9" fill="currentColor" opacity="0.72"/>
+              </svg>
+            </div>
+            <div class="mc-util-btn slm-card">
+              <svg width="20" height="20" viewBox="0 0 22 22" fill="none">
+                <circle cx="11" cy="11" r="4.6" stroke="currentColor" stroke-width="2"/>
+                <circle cx="11" cy="11" r="1.4" fill="currentColor"/>
+                <path d="M11 2V5M11 17V20M2 11H5M17 11H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- Layer 4: NavSearchScreen (Search + Sub-POI + Route Preview) -->
+        <div class="search-layer" id="searchLayer">
+          <div class="search-header">
+            <div class="search-back">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+                <path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="search-input-box" id="searchInputBox">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="color:var(--muted);flex-shrink:0;">
+                <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <span id="searchQueryText"></span><span class="search-cursor" id="searchCursor"></span>
+            </div>
+          </div>
+
+          <div class="search-results" id="searchResults">
+            <div class="poi-item">
+              <div class="poi-top">
+                <span class="poi-name">昆山南站</span>
+                <span class="poi-dist tabular">24.6 公里</span>
+              </div>
+              <div class="poi-addr">苏州市昆山市创业路 · 火车站</div>
+              <div class="sub-chips">
+                <span class="sub-chip" id="subChipMain">南广场进站口</span>
+                <span class="sub-chip">P1 地下停车场</span>
+                <span class="sub-chip">落客平台</span>
+                <span class="sub-chip">北广场</span>
+              </div>
+            </div>
+            <div class="poi-item">
+              <div class="poi-top">
+                <span class="poi-name">昆山南站·北广场</span>
+                <span class="poi-dist tabular">24.9 公里</span>
+              </div>
+              <div class="poi-addr">苏州市昆山市中华园路 · 广场</div>
+            </div>
+            <div class="poi-item">
+              <div class="poi-top">
+                <span class="poi-name">昆山南站出租车上客点</span>
+                <span class="poi-dist tabular">24.7 公里</span>
+              </div>
+              <div class="poi-addr">苏州市昆山市昆山南站南广场西侧</div>
+            </div>
+          </div>
+
+          <div class="preview-pane" id="previewPane">
+            <div class="preview-chip-bar">
+              <span class="sub-chip">昆山南站</span>
+              <span class="sub-chip selected" id="previewChipActive">南广场进站口</span>
+              <span class="sub-chip">P1 停车场</span>
+              <span class="sub-chip">落客平台</span>
+            </div>
+            <div class="preview-map-box">
+              <canvas id="previewCanvas"></canvas>
+            </div>
+            <div class="route-tabs">
+              <div class="route-tab active">
+                <span class="rt-tag">推荐</span>
+                <span class="rt-time tabular">26 分钟</span>
+                <span class="rt-meta tabular">24.6 公里 · 11灯</span>
+              </div>
+              <div class="route-tab">
+                <span class="rt-tag">大路多</span>
+                <span class="rt-time tabular">29 分钟</span>
+                <span class="rt-meta tabular">26.1 公里 · 8灯</span>
+              </div>
+              <div class="route-tab">
+                <span class="rt-tag">少红绿灯</span>
+                <span class="rt-time tabular">31 分钟</span>
+                <span class="rt-meta tabular">27.4 公里 · 6灯</span>
+              </div>
+            </div>
+            <div class="start-nav-cta" id="startNavBtn">开始导航</div>
+          </div>
+        </div>
+
+        <!-- 320ms Starting Navigation Bridge Pill -->
+        <div class="starting-nav-pill slm-card" id="startingNavPill">正在进入导航…</div>
+
+        <!-- Layer 5: NavHud -->
+        <div class="nav-hud" id="navHud">
+          <!-- Top Unified Guidance Card -->
+          <div class="nav-top-card slm-card">
+            <div class="nav-turn-row">
+              <div class="nav-turn-icon" id="navTurnIcon"></div>
+              <div class="nav-turn-info">
+                <div class="nav-turn-dist-row">
+                  <span class="nav-turn-dist tabular" id="navTurnDist">680</span>
+                  <span class="nav-turn-unit" id="navTurnUnit">米</span>
+                </div>
+                <div class="nav-turn-road" id="navTurnRoad">前进西路</div>
+              </div>
+            </div>
+            <div class="nav-divider"></div>
+            <div class="nav-lane-tray" id="navLaneTray"></div>
+            <div class="nav-alert-expand" id="navAlertExpand">
+              <div class="nav-alert-inner">
+                <div class="nav-divider"></div>
+                <div class="nav-alert-row">
+                  <div class="mini-sign tabular" id="navAlertSign" style="width:34px;height:34px;border-width:4px;font-size:14.5px;">80</div>
+                  <span id="navAlertIcon" style="display:inline-flex;color:var(--red);"></span>
+                  <span class="nav-alert-label" id="navAlertLabel">前方测速拍照</span>
+                  <span class="nav-alert-dist tabular" id="navAlertDist">540 m</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom HUD Stack -->
+          <div class="nav-bottom">
+            <div class="nav-mid-row">
+              <!-- Vertical Equal-Width 3-Card Metric Stack (Road Limit -> Interval Avg -> Speed) -->
+              <div class="nav-left-stack">
+                <div class="nav-metric-slot visible" id="navLimitSlot">
+                  <div class="nav-metric-slot-inner">
+                    <div class="nav-metric-card slm-card">
+                      <div class="mini-sign tabular" id="navRoadLimitSign" style="width:38px;height:38px;border-width:4.5px;font-size:16.5px;">80</div>
+                      <div class="nav-metric-sub">限速</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="nav-metric-slot" id="navAvgSlot">
+                  <div class="nav-metric-slot-inner">
+                    <div class="nav-metric-card slm-card">
+                      <div class="nav-metric-num avg tabular" id="navAvgVal">76</div>
+                      <div class="nav-metric-sub">均速</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="nav-metric-card slm-card">
+                  <div class="nav-metric-num tabular" id="navSpeedVal">76</div>
+                  <div class="nav-metric-sub">KM/H</div>
+                </div>
+              </div>
+
+              <!-- Conditional Recenter Pill -->
+              <div class="nav-recenter-pill slm-card" id="navRecenterPill">
+                <svg width="17" height="17" viewBox="0 0 22 22" fill="none" style="color:var(--accent)">
+                  <circle cx="11" cy="11" r="4.6" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="11" cy="11" r="1.4" fill="currentColor"/>
+                  <path d="M11 2V5M11 17V20M2 11H5M17 11H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <span>回正</span>
+              </div>
+            </div>
+
+            <!-- Concentric EtaStrip -->
+            <div class="eta-strip slm-card">
+              <div class="eta-info">
+                <div class="eta-dur tabular" id="etaDur">26 分钟</div>
+                <div class="eta-sub tabular" id="etaSub">23.4 公里 · 10:07 到达</div>
+              </div>
+              <div class="eta-btn" id="etaOverviewBtn">总览</div>
+              <div class="eta-btn exit" id="etaExitBtn">退出</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Full-Screen 4-Edge Severe Red Glow -->
+        <div class="severe-edge-glow" id="severeEdgeGlow"></div>
+
+        <!-- SlmDialog Exit Confirmation -->
+        <div class="dialog-scrim" id="exitDialog">
+          <div class="dialog-card slm-card">
+            <div class="dialog-title">退出导航？</div>
+            <div class="dialog-body">将结束当前路线引导并返回地图浏览。</div>
+            <div class="dialog-actions">
+              <div class="dialog-btn">取消</div>
+              <div class="dialog-btn destructive" id="dialogConfirmExit">退出</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulated Human Fingertip Pointer & Tap Ripple -->
+        <div class="sim-cursor" id="simCursor"></div>
+        <div class="sim-ripple" id="simRipple"></div>
+
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Minimalist Control Rail -->
+  <aside class="controls" aria-label="演示控制">
+    <div class="mode-switch" role="tablist">
+      <button class="mode-btn active" id="tabCruise" role="tab" aria-selected="true" type="button">巡航态演示</button>
+      <button class="mode-btn" id="tabNav" role="tab" aria-selected="false" type="button">导航态全流程</button>
+    </div>
+
+    <div class="play-card">
+      <div class="play-row">
+        <button class="btn-play" id="btnPlay" type="button">
+          <svg id="playIcon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M4.2 2.6a.9.9 0 0 1 1.35-.78l8.1 4.9a.9.9 0 0 1 0 1.54l-8.1 4.9A.9.9 0 0 1 4.2 12.4V2.6Z"/>
+          </svg>
+          <span id="playText">一键演示</span>
+        </button>
+        <button class="btn-replay" id="btnReplay" type="button" title="从头播放" aria-label="从头播放">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 10a5.5 5.5 0 1 0 1.4-3.7"/>
+            <path d="M4.5 4.2v2.8h2.8"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="progress-track" id="progressTrack" title="点击跳转进度">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+
+      <div class="stage-caption">
+        <div class="stage-meta">
+          <span id="stageIndex" class="tabular">01 / 07</span>
+          <span id="stageModeTag">巡航态</span>
+        </div>
+        <div class="stage-title" id="stageTitle">无测速时超速不会提示</div>
+      </div>
+    </div>
+
+    <div class="step-list" id="stepList" role="list"></div>
+  </aside>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ========================================================================
+     1. Exact Vector SVG Paths from LaneGuide.kt & CameraCapsule.kt
+     ======================================================================== */
+  function laneSvg(kind, size = 26) {
+    const sw = (size * 0.105).toFixed(2);
+    const paths = {
+      STRAIGHT: 'M 50 88 L 50 20 M 29 40 L 50 18 L 71 40',
+      LEFT: 'M 68 88 L 68 54 Q 68 38 52 38 L 22 38 M 38 21 L 20 38 L 38 55',
+      RIGHT: 'M 32 88 L 32 54 Q 32 38 48 38 L 78 38 M 62 21 L 80 38 L 62 55',
+      FORK_LEFT: 'M 65 88 L 65 18 M 50 34 L 65 17 L 80 34 M 65 66 Q 65 49 47 49 L 16 49 M 31 36 L 16 49 L 31 62',
+      FORK_RIGHT: 'M 35 88 L 35 18 M 20 34 L 35 17 L 50 34 M 35 66 Q 35 49 53 49 L 84 49 M 69 36 L 84 49 L 69 62',
+      UTURN_LEFT: 'M 72 88 L 72 44 Q 72 25 53 25 L 18 25 M 31 13 L 16 25 L 31 37 M 72 64 C 72 44 34 44 34 62 L 34 80 M 21 68 L 34 82 L 47 68',
+    };
+    const d = paths[kind] || paths.STRAIGHT;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" fill="none"><path d="${d}" stroke="currentColor" stroke-width="${(10.5).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function camSvg(isInterval, size = 20) {
+    if (isInterval) {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9V13L14.6 14.6M9.5 3H14.5M12 3V5.5"/></svg>`;
+    }
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10L21 8V16L16 14Z"/><circle cx="9.5" cy="12" r="2.4"/></svg>`;
+  }
+
+  function flowSvg(flow, size = 12) {
+    const map = {
+      STRAIGHT: 'M10 17V4M10 4L6 8M10 4L14 8',
+      LEFT: 'M17 10H3M3 10L7.5 5.5M3 10L7.5 14.5',
+      RIGHT: 'M3 10H17M17 10L12.5 5.5M17 10L12.5 14.5',
+    };
+    return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" style="color:var(--text);opacity:0.66"><path d="${map[flow] || map.STRAIGHT}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  function renderTrafficLightHtml(rows, compact) {
+    if (!rows || !rows.length) return '';
+    const multi = rows.length > 1;
+    const cls = `tl-capsule${multi ? ' multi' : ''}${compact ? ' compact' : ''}`;
+    const lines = rows.map(r => {
+      const stateTxt = r.state === 'RED' ? '红' : r.state === 'YELLOW' ? '黄' : '绿';
+      const stateClr = r.state === 'RED' ? 'var(--red)' : r.state === 'YELLOW' ? 'var(--amber)' : 'var(--green)';
+      return `<div class="tl-row">
+        ${r.flow ? flowSvg(r.flow, compact ? 11 : 13) : ''}
+        <span class="tl-dot${r.state === 'RED' ? ' red' : ''}"></span>
+        <span class="tl-dot${r.state === 'YELLOW' ? ' amber' : ''}"></span>
+        <span class="tl-dot${r.state === 'GREEN' ? ' green' : ''}"></span>
+        <span class="tl-state-txt" style="color:${stateClr}">${stateTxt}</span>
+        <span class="tl-sec tabular">${r.sec}</span>
+      </div>`;
+    }).join('');
+    return `<div class="${cls}">${lines}</div>`;
+  }
+
+  /* ========================================================================
+     2. Theme Helpers & Palette Readout
+     ======================================================================== */
+  function isDark() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+
+  function getPalette() {
+    const d = isDark();
+    return d ? {
+      bg: '#000000', surface: '#1C1C1E', track: '#1F1F21', text: '#FFFFFF',
+      accent: '#0A84FF', blue: '#64D2FF', red: '#FF453A', green: '#30D158', amber: '#FF9F0A',
+      mapBg: '#0C0D10', mapBlock: '#14161B', mapPark: '#162419', mapWater: '#102235',
+      mapRoadMinor: '#1F222A', mapRoadMajor: '#2C303A', mapRoadCasing: '#181A20',
+      mapHighway: '#363C4A', mapLabel: 'rgba(255,255,255,0.42)',
+    } : {
+      bg: '#F2F2F7', surface: '#FFFFFF', track: '#D1D1D8', text: '#000000',
+      accent: '#007AFF', blue: '#32ADE6', red: '#FF3B30', green: '#34C759', amber: '#FF9500',
+      mapBg: '#ECEEF2', mapBlock: '#E2E5EC', mapPark: '#D7EAD7', mapWater: '#CDE2F7',
+      mapRoadMinor: '#FFFFFF', mapRoadMajor: '#FFFFFF', mapRoadCasing: '#CFD4DF',
+      mapHighway: '#F7DF9C', mapLabel: 'rgba(28,32,42,0.52)',
+    };
+  }
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function easeOutCubic(t) { return 1 - Math.pow(1 - clamp(t, 0, 1), 3); }
+  function easeInOutCubic(t) {
+    const x = clamp(t, 0, 1);
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+
+  function lerpColor(hexA, hexB, t) {
+    const a = hexToRgb(hexA), b = hexToRgb(hexB);
+    return `rgb(${Math.round(lerp(a[0], b[0], t))},${Math.round(lerp(a[1], b[1], t))},${Math.round(lerp(a[2], b[2], t))})`;
+  }
+
+  /* ========================================================================
+     3. Real-Time Vector Street Map Renderer (Home Corner -> Detail -> 3D Nav -> Overview)
+     ======================================================================== */
+  const mapCanvas = document.getElementById('mapCanvas');
+  const mapCtx = mapCanvas.getContext('2d');
+  const previewCanvas = document.getElementById('previewCanvas');
+  const previewCtx = previewCanvas.getContext('2d');
+
+  function setupHiDpi(canvas, w, h) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+
+  const NAV_ROUTE_START_Y = 160;
+  const NAV_DEST_Y = -1580;
+
+  const mapCamera = {
+    zoom: 1.0,       // 1.0 = corner, 0.56 = expanded, ~0.27 = overview
+    tilt: 0,         // 0 = 2D flat, 1 = 3D nav pitch
+    overviewT: 0,    // strictly continuous 0..1 (zero boolean threshold jumps)
+    camWorldY: 0,    // world Y centered at screen anchor
+    carWorldY: 0,    // car world Y along grand straight avenue (x = 0)
+    routeStartY: NAV_ROUTE_START_Y,
+    destWorldY: NAV_DEST_Y,
+    showRoute: false,
+    navMode: false,
+    panX: 0,
+    panY: 0,
+  };
+
+  function blockHash(gx, gy) {
+    let n = (gx * 374761393 + gy * 668265263) | 0;
+    n = ((n ^ (n >> 13)) * 1274126177) | 0;
+    return ((n ^ (n >> 16)) >>> 0) % 100;
+  }
+
+  const CROSS_ROAD_NAMES = ['创业路', '昆太路', '中华园路', '江浦路', '玉山大道', '柏庐路', '同丰西路'];
+
+  function drawVectorMap(ctx, w, h, opts) {
+    const P = getPalette();
+    ctx.save();
+    ctx.fillStyle = P.mapBg;
+    ctx.fillRect(0, 0, w, h);
+
+    const z = Math.max(opts.zoom || 1.0, 0.14);
+    const tilt = clamp(opts.tilt || 0, 0, 1);
+    const ovT = clamp(opts.overviewT || 0, 0, 1);
+    const tiltScaleY = lerp(1, 0.72, tilt);
+
+    const camY = opts.camWorldY || 0;
+    const carY = opts.carWorldY || 0;
+    const routeStartY = opts.routeStartY != null ? opts.routeStartY : NAV_ROUTE_START_Y;
+    const destY = opts.destWorldY != null ? opts.destWorldY : NAV_DEST_Y;
+
+    // Strictly continuous screen anchor (zero threshold flips on enter/overview/exit)
+    const cx = w * 0.5 + (opts.panX || 0);
+    const baseCyFrac = lerp(0.50, 0.56, ovT);
+    const cy = h * lerp(baseCyFrac, 0.64, tilt) + (opts.panY || 0);
+
+    ctx.translate(cx, cy);
+    ctx.scale(z, z * tiltScaleY);
+    ctx.translate(0, -camY);
+
+    // Exact visible world bounds with generous overscan
+    const halfW = (w * 0.75 + Math.abs(opts.panX || 0)) / z + 280;
+    const halfH = (h * 0.85 + Math.abs(opts.panY || 0)) / (z * tiltScaleY) + 320;
+    const minX = -halfW;
+    const maxX = halfW;
+    const minY = camY - halfH;
+    const maxY = camY + halfH;
+
+    const step = 140;
+    const gxMin = Math.floor(minX / step) - 1;
+    const gxMax = Math.ceil(maxX / step) + 1;
+    const gyMin = Math.floor(minY / step) - 1;
+    const gyMax = Math.ceil(maxY / step) + 1;
+
+    // World-anchored parks & green blocks (infinite seamless scroll)
+    ctx.fillStyle = P.mapPark;
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      for (let gx = gxMin; gx <= gxMax; gx++) {
+        if (blockHash(gx, gy) < 20) {
+          const leftPad = gx === 0 ? 22 : 14;
+          const rightPad = gx === -1 ? 22 : 14;
+          ctx.beginPath();
+          ctx.roundRect(
+            gx * step + leftPad,
+            gy * step + 14,
+            step - leftPad - rightPad,
+            step - 28,
+            14
+          );
+          ctx.fill();
+        }
+      }
+    }
+
+    // World-anchored canal bands (every 10 blocks)
+    ctx.strokeStyle = P.mapWater;
+    ctx.lineWidth = 30;
+    ctx.lineCap = 'round';
+    const canalStart = Math.floor(gyMin / 10) * 10 - 3;
+    for (let gy = canalStart; gy <= gyMax + 10; gy += 10) {
+      const cyRiver = gy * step + 70;
+      ctx.beginPath();
+      ctx.moveTo(minX, cyRiver + 24);
+      ctx.bezierCurveTo(minX * 0.3, cyRiver - 38, maxX * 0.3, cyRiver + 42, maxX, cyRiver - 18);
+      ctx.stroke();
+    }
+
+    // Minor street grid (world-anchored)
+    ctx.strokeStyle = P.mapRoadCasing;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    for (let gx = gxMin; gx <= gxMax; gx++) {
+      if (gx === 0) continue;
+      ctx.moveTo(gx * step, minY);
+      ctx.lineTo(gx * step, maxY);
+    }
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      if (((gy % 4) + 4) % 4 === 0) continue;
+      ctx.moveTo(minX, gy * step);
+      ctx.lineTo(maxX, gy * step);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = P.mapRoadMinor;
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    // Major cross avenues every 4 blocks (world-anchored)
+    ctx.strokeStyle = P.mapRoadCasing;
+    ctx.lineWidth = 20;
+    ctx.beginPath();
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      if (((gy % 4) + 4) % 4 !== 0) continue;
+      ctx.moveTo(minX, gy * step);
+      ctx.lineTo(maxX, gy * step);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = P.mapRoadMajor;
+    ctx.lineWidth = 15;
+    ctx.stroke();
+
+    // Grand straight central avenue (前进西路, x = 0)
+    ctx.strokeStyle = P.mapRoadCasing;
+    ctx.lineWidth = 28;
+    ctx.beginPath();
+    ctx.moveTo(0, minY);
+    ctx.lineTo(0, maxY);
+    ctx.stroke();
+
+    ctx.strokeStyle = P.mapRoadMajor;
+    ctx.lineWidth = 22;
+    ctx.stroke();
+
+    // World-locked ground lane dashes (fade smoothly with zoom, zero phase jump)
+    const dashAlpha = clamp((z - 0.50) / 0.36, 0, 1);
+    if (dashAlpha > 0.01) {
+      const dashPeriod = 28;
+      const dashStart = Math.floor(minY / dashPeriod) * dashPeriod;
+      const dashEnd = Math.ceil(maxY / dashPeriod) * dashPeriod;
+      ctx.save();
+      ctx.globalAlpha = dashAlpha;
+      ctx.strokeStyle = isDark() ? 'rgba(255,255,255,0.18)' : 'rgba(130,140,160,0.32)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([14, 14]);
+      ctx.beginPath();
+      ctx.moveTo(-5.5, dashStart);
+      ctx.lineTo(-5.5, dashEnd);
+      ctx.moveTo(5.5, dashStart);
+      ctx.lineTo(5.5, dashEnd);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // World-anchored street & avenue labels (smoothly fade on far zoom)
+    const labelAlpha = clamp((z - 0.24) / 0.32, 0.35, 1);
+    ctx.save();
+    ctx.globalAlpha = labelAlpha;
+    ctx.fillStyle = P.mapLabel;
+    ctx.font = '600 12px -apple-system, "PingFang SC", sans-serif';
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      const mod4 = ((gy % 4) + 4) % 4;
+      if (mod4 === 0) {
+        const idx = ((Math.floor(gy / 4) % CROSS_ROAD_NAMES.length) + CROSS_ROAD_NAMES.length) % CROSS_ROAD_NAMES.length;
+        ctx.fillText(CROSS_ROAD_NAMES[idx], -118, gy * step - 14);
+      }
+      if (((gy % 3) + 3) % 3 === 0) {
+        ctx.fillText('前进西路', 20, gy * step + 54);
+      }
+    }
+    ctx.restore();
+
+    // Straight Grand-Avenue Route Polyline (continuous width & marker scaling)
+    if (opts.showRoute) {
+      const casingW = lerp(13, 24, ovT);
+      const mainW = lerp(7.5, 14, ovT);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (opts.navMode) {
+        // Traversed segment behind car (subtle muted wash)
+        if (carY < routeStartY) {
+          ctx.strokeStyle = isDark() ? 'rgba(142,142,147,0.35)' : 'rgba(142,142,147,0.30)';
+          ctx.lineWidth = mainW;
+          ctx.beginPath();
+          ctx.moveTo(0, routeStartY);
+          ctx.lineTo(0, carY);
+          ctx.stroke();
+        }
+
+        // Remaining route casing ahead
+        ctx.strokeStyle = isDark() ? 'rgba(48,209,88,0.28)' : 'rgba(52,199,89,0.22)';
+        ctx.lineWidth = casingW;
+        ctx.beginPath();
+        ctx.moveTo(0, carY);
+        ctx.lineTo(0, destY);
+        ctx.stroke();
+
+        // Remaining traffic-green main line
+        ctx.strokeStyle = P.green;
+        ctx.lineWidth = mainW;
+        ctx.beginPath();
+        ctx.moveTo(0, carY);
+        ctx.lineTo(0, destY);
+        ctx.stroke();
+
+        // Realistic amber traffic segment ahead (visible in overview & approach)
+        const ambStart = -980;
+        const ambEnd = -1240;
+        if (carY > ambEnd) {
+          ctx.strokeStyle = P.amber;
+          ctx.lineWidth = mainW;
+          ctx.beginPath();
+          ctx.moveTo(0, Math.min(carY, ambStart));
+          ctx.lineTo(0, ambEnd);
+          ctx.stroke();
+        }
+      } else {
+        // Route preview: brand blue line
+        ctx.strokeStyle = isDark() ? 'rgba(10,132,255,0.32)' : 'rgba(0,122,255,0.22)';
+        ctx.lineWidth = casingW;
+        ctx.beginPath();
+        ctx.moveTo(0, routeStartY);
+        ctx.lineTo(0, destY);
+        ctx.stroke();
+
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = mainW;
+        ctx.beginPath();
+        ctx.moveTo(0, routeStartY);
+        ctx.lineTo(0, destY);
+        ctx.stroke();
+      }
+
+      // Red destinationDot at route end (continuous scale, zero pop)
+      drawDotMarker(ctx, 0, destY, P.red, true, lerp(1.0, 2.25, ovT));
+    }
+
+    // Current Car Marker at exact world position (0, carY)
+    const markerScale = lerp(1.0, 2.15, ovT);
+    if (opts.navMode) {
+      // Same clean blue navigation chevron puck across follow & overview (zero icon swap)
+      ctx.save();
+      ctx.translate(0, carY);
+      ctx.scale(markerScale, markerScale);
+      ctx.fillStyle = isDark() ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.18)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.shadowColor = 'rgba(0,0,0,0.22)';
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = P.accent;
+      ctx.beginPath();
+      ctx.moveTo(0, -8.5);
+      ctx.lineTo(7, 6.5);
+      ctx.lineTo(0, 3.2);
+      ctx.lineTo(-7, 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    } else {
+      drawDotMarker(ctx, 0, carY, P.accent, false, markerScale);
+    }
+
+    ctx.restore();
+  }
+
+  function drawDotMarker(ctx, x, y, color, hasCenterDot, scale = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.20;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    if (hasCenterDot) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function renderPreviewMap() {
+    const box = previewCanvas.parentElement;
+    if (!box || box.clientWidth === 0) return;
+    const ctx = setupHiDpi(previewCanvas, box.clientWidth, box.clientHeight);
+    drawVectorMap(ctx, box.clientWidth, box.clientHeight, {
+      zoom: 0.25,
+      tilt: 0,
+      overviewT: 0.85,
+      camWorldY: -460,
+      carWorldY: 0,
+      routeStartY: 0,
+      destWorldY: -920,
+      showRoute: true,
+      navMode: false,
+      panX: 0,
+      panY: 0,
+    });
+  }
+
+  /* ========================================================================
+     4. SpeedGauge & IntervalAvgCircle Canvas Renderers (1:1 Angles & Colors)
+     ======================================================================== */
+  const gaugeCanvas = document.getElementById('gaugeCanvas');
+  const intervalCanvas = document.getElementById('intervalCanvas');
+
+  function drawSpeedGauge(frac, overT, pulseAlpha, hasSpeed, searchAlpha) {
+    const size = 272;
+    const ctx = setupHiDpi(gaugeCanvas, size, size);
+    const P = getPalette();
+    ctx.clearRect(0, 0, size, size);
+
+    const stroke = size * 0.0405;
+    const r = (size - stroke) / 2;
+    const cx = size / 2;
+    const cy = size / 2;
+    const startRad = (45 * Math.PI) / 180;
+    const fullSweep = (270 * Math.PI) / 180;
+
+    // Background track
+    ctx.save();
+    ctx.globalAlpha = hasSpeed ? 1 : searchAlpha;
+    ctx.strokeStyle = P.track;
+    ctx.lineWidth = stroke;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startRad, startRad + fullSweep, false);
+    ctx.stroke();
+    ctx.restore();
+
+    if (hasSpeed && frac > 0.002) {
+      const grad = ctx.createLinearGradient(0, 0, size, size);
+      grad.addColorStop(0, lerpColor(P.accent, P.red, overT));
+      grad.addColorStop(1, lerpColor(P.blue, P.red, overT));
+      ctx.save();
+      ctx.globalAlpha = pulseAlpha;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = stroke;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startRad, startRad + fullSweep * clamp(frac, 0, 1), false);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawIntervalRing(frac, overT, pulseAlpha, diameter) {
+    const ctx = setupHiDpi(intervalCanvas, diameter, diameter);
+    const P = getPalette();
+    ctx.clearRect(0, 0, diameter, diameter);
+
+    const stroke = diameter * 0.0667;
+    const r = (diameter - stroke) / 2;
+    const cx = diameter / 2;
+    const cy = diameter / 2;
+    const startRad = -Math.PI / 2;
+
+    ctx.strokeStyle = P.track;
+    ctx.lineWidth = stroke;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (frac > 0.002) {
+      ctx.save();
+      ctx.globalAlpha = pulseAlpha;
+      ctx.strokeStyle = lerpColor(P.accent, P.red, overT);
+      ctx.lineWidth = stroke;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, startRad, startRad + Math.PI * 2 * clamp(frac, 0, 1), false);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* ========================================================================
+     5. Cruise One-Click Demo Timeline (1:1 CruiseDemoScenario.kt)
+     ======================================================================== */
+  const FOUR_LANES = ['LEFT', 'STRAIGHT', 'STRAIGHT', 'RIGHT'];
+  const FIVE_LANES = ['UTURN_LEFT', 'LEFT', 'STRAIGHT', 'FORK_RIGHT', 'RIGHT'];
+
+  const CRUISE_STEPS = [
+    {
+      title: '无测速时超速不会提示',
+      duration: 4000,
+      eval(p) {
+        return { hasSpeed: true, speed: Math.round(lerp(82, 92, easeOutCubic(p))), limit: 80, over: 'NORMAL' };
+      },
+    },
+    {
+      title: '车道与红绿灯',
+      duration: 5000,
+      eval(p) {
+        const secT = p * 5.0;
+        const row = secT < 1.8
+          ? { state: 'GREEN', sec: Math.max(1, Math.ceil(2 - secT)) }
+          : secT < 3.2
+            ? { state: 'YELLOW', sec: Math.max(1, Math.ceil(3.4 - secT)) }
+            : { state: 'RED', sec: Math.max(1, Math.ceil(28 - secT)) };
+        return { hasSpeed: true, speed: 54, limit: 80, over: 'NORMAL', lanes: FOUR_LANES, tl: [row] };
+      },
+    },
+    {
+      title: '测速拍照 低于10%超速范围(变红)',
+      duration: 4400,
+      eval(p) {
+        return {
+          hasSpeed: true, speed: 85, limit: 80, over: 'OVER',
+          camera: { limit: 80, interval: false, dist: `${Math.round(lerp(720, 460, p))} m`, label: '测速拍照' },
+        };
+      },
+    },
+    {
+      title: '测速拍照 高于10%超速范围(变红＋闪烁)',
+      duration: 4800,
+      eval(p) {
+        return {
+          hasSpeed: true, speed: 94, limit: 80, over: 'SEVERE',
+          camera: { limit: 80, interval: false, dist: `${Math.round(lerp(440, 110, p))} m`, label: '测速拍照' },
+        };
+      },
+    },
+    {
+      title: '区间测速',
+      duration: 3800,
+      eval(p) {
+        return {
+          hasSpeed: true, speed: 78, limit: 80, over: 'NORMAL',
+          camera: { limit: 80, interval: true, dist: `${Math.round(lerp(680, 140, p))} m`, label: '进入区间测速' },
+        };
+      },
+    },
+    {
+      title: '区间测速与均速',
+      duration: 6000,
+      eval(p) {
+        const rem = lerp(2.7, 0.7, p).toFixed(1) + ' km';
+        if (p < 0.32) {
+          return {
+            hasSpeed: true, speed: 76, limit: 80, over: 'NORMAL',
+            intervalAvg: { avg: 75, limit: 80, state: 'NORMAL' },
+            camera: { limit: 80, interval: true, dist: rem, label: '区间测速结束' },
+          };
+        }
+        if (p < 0.64) {
+          return {
+            hasSpeed: true, speed: 84, limit: 80, over: 'OVER',
+            intervalAvg: { avg: 84, limit: 80, state: 'OVER' },
+            camera: { limit: 80, interval: true, dist: rem, label: '区间测速结束' },
+          };
+        }
+        return {
+          hasSpeed: true, speed: 76, limit: 80, over: 'NORMAL',
+          intervalAvg: { avg: 92, limit: 80, state: 'SEVERE' },
+          camera: { limit: 80, interval: true, dist: rem, label: '区间测速结束' },
+        };
+      },
+    },
+    {
+      title: '高速限速 120',
+      duration: 3800,
+      eval() {
+        return { hasSpeed: true, speed: 130, limit: 120, over: 'NORMAL' };
+      },
+    },
+  ];
+
+  /* ========================================================================
+     6. Navigation One-Click Full-Flow Demo Timeline (Simulated Human Taps)
+     ======================================================================== */
+  const NAV_LANES = [
+    { kind: 'LEFT', rec: false },
+    { kind: 'STRAIGHT', rec: true },
+    { kind: 'FORK_RIGHT', rec: true },
+    { kind: 'RIGHT', rec: false },
+  ];
+
+  const NAV_STEPS = [
+    {
+      id: 'home_tap_map',
+      title: '点击小地图展开地图页',
+      duration: 3400,
+      tapAt: 0.42, tapPos: [286, 162],
+    },
+    {
+      id: 'map_tap_search',
+      title: '搜索目的地',
+      duration: 3000,
+      tapAt: 0.56, tapPos: [228, 70],
+    },
+    {
+      id: 'search_pick_subpoi',
+      title: '选择目的地',
+      duration: 4200,
+      tapAt: 0.72, tapPos: [76, 198],
+    },
+    {
+      id: 'preview_start_nav',
+      title: '路线预览与开始导航',
+      duration: 5600,
+      tapAt: 0.38, tapPos: [180, 728],
+      enterAt: 0.54,
+    },
+    {
+      id: 'nav_overview_toggle',
+      title: '路线总览',
+      duration: 4800,
+      tapAt: 0.24, tapPos: [232, 728],
+      tap2At: 0.68, tap2Pos: [232, 728],
+    },
+    {
+      id: 'nav_point_over',
+      title: '测速拍照 低于10%超速范围(变红)',
+      duration: 4600,
+    },
+    {
+      id: 'nav_point_severe',
+      title: '测速拍照 高于10%超速范围(变红＋闪烁)',
+      duration: 4800,
+    },
+    {
+      id: 'nav_interval_full',
+      title: '区间测速',
+      duration: 6000,
+    },
+    {
+      id: 'nav_drag_recenter',
+      title: '拖动地图与回正',
+      duration: 5000,
+      dragStart: 0.14, dragEnd: 0.46,
+      tapAt: 0.68, tapPos: [302, 658],
+    },
+    {
+      id: 'nav_exit_confirm',
+      title: '结束导航',
+      duration: 4400,
+      tapAt: 0.26, tapPos: [305, 728],
+      tap2At: 0.72, tap2Pos: [248, 434],
+    },
+  ];
+
+  /* ========================================================================
+     7. DOM References & Animation State
+     ======================================================================== */
+  const el = {
+    mapLayer: document.getElementById('mapLayer'),
+    mapFeather: document.getElementById('mapFeather'),
+    cruiseLayer: document.getElementById('cruiseLayer'),
+    gaugeBox: document.getElementById('gaugeBox'),
+    gaugeSpeed: document.getElementById('gaugeSpeed'),
+    statusBadge: document.getElementById('statusBadge'),
+    limitSign: document.getElementById('limitSign'),
+    cruiseLower: document.getElementById('cruiseLower'),
+    avgPairRow: document.getElementById('avgPairRow'),
+    intervalCircle: document.getElementById('intervalCircle'),
+    intervalAvgNum: document.getElementById('intervalAvgNum'),
+    pairedTlWrap: document.getElementById('pairedTlWrap'),
+    laneBarWrap: document.getElementById('laneBarWrap'),
+    cruiseLaneRow: document.getElementById('cruiseLaneRow'),
+    cameraCapsuleWrap: document.getElementById('cameraCapsuleWrap'),
+    camMiniSign: document.getElementById('camMiniSign'),
+    camIconSlot: document.getElementById('camIconSlot'),
+    camDist: document.getElementById('camDist'),
+    camLabel: document.getElementById('camLabel'),
+    standaloneTlWrap: document.getElementById('standaloneTlWrap'),
+    mapChrome: document.getElementById('mapChrome'),
+    mcSearchBtn: document.getElementById('mcSearchBtn'),
+    mcSpeedVal: document.getElementById('mcSpeedVal'),
+    searchLayer: document.getElementById('searchLayer'),
+    searchQueryText: document.getElementById('searchQueryText'),
+    searchCursor: document.getElementById('searchCursor'),
+    searchResults: document.getElementById('searchResults'),
+    subChipMain: document.getElementById('subChipMain'),
+    previewPane: document.getElementById('previewPane'),
+    startNavBtn: document.getElementById('startNavBtn'),
+    startingNavPill: document.getElementById('startingNavPill'),
+    navHud: document.getElementById('navHud'),
+    navTurnIcon: document.getElementById('navTurnIcon'),
+    navTurnDist: document.getElementById('navTurnDist'),
+    navTurnUnit: document.getElementById('navTurnUnit'),
+    navTurnRoad: document.getElementById('navTurnRoad'),
+    navLaneTray: document.getElementById('navLaneTray'),
+    navAlertExpand: document.getElementById('navAlertExpand'),
+    navAlertSign: document.getElementById('navAlertSign'),
+    navAlertIcon: document.getElementById('navAlertIcon'),
+    navAlertLabel: document.getElementById('navAlertLabel'),
+    navAlertDist: document.getElementById('navAlertDist'),
+    navAvgSlot: document.getElementById('navAvgSlot'),
+    navAvgVal: document.getElementById('navAvgVal'),
+    navSpeedVal: document.getElementById('navSpeedVal'),
+    navRecenterPill: document.getElementById('navRecenterPill'),
+    etaDur: document.getElementById('etaDur'),
+    etaSub: document.getElementById('etaSub'),
+    etaOverviewBtn: document.getElementById('etaOverviewBtn'),
+    etaExitBtn: document.getElementById('etaExitBtn'),
+    severeEdgeGlow: document.getElementById('severeEdgeGlow'),
+    exitDialog: document.getElementById('exitDialog'),
+    dialogConfirmExit: document.getElementById('dialogConfirmExit'),
+    simCursor: document.getElementById('simCursor'),
+    simRipple: document.getElementById('simRipple'),
+    tabCruise: document.getElementById('tabCruise'),
+    tabNav: document.getElementById('tabNav'),
+    btnPlay: document.getElementById('btnPlay'),
+    playText: document.getElementById('playText'),
+    playIcon: document.getElementById('playIcon'),
+    btnReplay: document.getElementById('btnReplay'),
+    progressTrack: document.getElementById('progressTrack'),
+    progressFill: document.getElementById('progressFill'),
+    stageIndex: document.getElementById('stageIndex'),
+    stageModeTag: document.getElementById('stageModeTag'),
+    stageTitle: document.getElementById('stageTitle'),
+    stepList: document.getElementById('stepList'),
+  };
+
+  // Pre-populate static NavHud straight-avenue guidance arrow & lane tray
+  el.navTurnIcon.innerHTML = laneSvg('STRAIGHT', 48);
+  el.navLaneTray.innerHTML = NAV_LANES.map(l =>
+    `<div class="nav-lane-cell${l.rec ? ' rec' : ''}">${laneSvg(l.kind, 26)}</div>`
+  ).join('');
+
+  // Physics springs (real damped harmonic oscillators)
+  const springs = {
+    gaugeFrac: { x: 82 / 160, v: 0, target: 82 / 160, k: 110, d: 0.90 },
+    limitAngle: { x: 45 + 270 * (80 / 160), v: 0, target: 45 + 270 * (80 / 160), k: 110, d: 0.90 },
+    intervalFrac: { x: 0, v: 0, target: 0, k: 110, d: 0.90 },
+    mapExpand: { x: 0, v: 0, target: 0, k: 170, d: 1.0 },
+    overT: { x: 0, target: 0 },
+    intervalOverT: { x: 0, target: 0 },
+    severePop: { x: 1, v: 0, target: 1, k: 620, d: 0.82 },
+    navSeverePop: { x: 1, v: 0, target: 1, k: 620, d: 0.82 },
+  };
+
+  function stepSpring(s, dt) {
+    const c = 2 * s.d * Math.sqrt(s.k);
+    const a = -s.k * (s.x - s.target) - c * s.v;
+    s.v += a * dt;
+    s.x += s.v * dt;
+    if (Math.abs(s.x - s.target) < 0.0005 && Math.abs(s.v) < 0.0005) {
+      s.x = s.target;
+      s.v = 0;
+    }
+  }
+
+  let mode = 'cruise'; // 'cruise' | 'nav'
+  let playing = true;
+  let elapsed = 0;
+  let lastTs = performance.now();
+  let lastStepIdx = -1;
+  let prevSevere = false;
+  let prevNavSevere = false;
+  let lastFiredRipples = new Set();
+  let lastCruiseLaneKey = '';
+  let lastCamKey = '';
+  let lastTlKey = '';
+  let lastNavAlertIconKey = '';
+  let cruiseCarWorldY = 0;
+
+  // Deterministic C1-continuous forward travel along the straight grand avenue for Nav mode
+  function navCarWorldYAt(ms) {
+    let dist = 0;
+    let acc = 0;
+    for (let i = 0; i < NAV_STEPS.length; i++) {
+      const st = NAV_STEPS[i];
+      const dur = st.duration;
+      const local = clamp(ms - acc, 0, dur);
+      const sec = local / 1000;
+      if (st.id === 'preview_start_nav') {
+        const startSec = (dur * st.enterAt) / 1000;
+        dist += Math.max(0, sec - startSec) * 46;
+      } else if (st.id === 'nav_overview_toggle') {
+        dist += sec * 30;
+      } else if (st.id === 'nav_point_over') {
+        dist += sec * 56;
+      } else if (st.id === 'nav_point_severe') {
+        dist += sec * 66;
+      } else if (st.id === 'nav_interval_full') {
+        dist += sec * 54;
+      } else if (st.id === 'nav_drag_recenter') {
+        dist += sec * 46;
+      } else if (st.id === 'nav_exit_confirm') {
+        const stopSec = (dur * st.tap2At) / 1000;
+        dist += Math.min(sec, stopSec) * 36;
+      }
+      if (ms < acc + dur) break;
+      acc += dur;
+    }
+    return -dist;
+  }
+
+  function activeSteps() { return mode === 'cruise' ? CRUISE_STEPS : NAV_STEPS; }
+  function totalDuration() { return activeSteps().reduce((s, st) => s + st.duration, 0); }
+
+  function stepAt(ms) {
+    const steps = activeSteps();
+    const total = totalDuration();
+    const clamped = clamp(ms, 0, total);
+    let acc = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const end = acc + steps[i].duration;
+      if (clamped < end || i === steps.length - 1) {
+        return { index: i, step: steps[i], localMs: clamped - acc, p: clamp((clamped - acc) / steps[i].duration, 0, 1), totalP: clamped / total };
+      }
+      acc = end;
+    }
+    return { index: 0, step: steps[0], localMs: 0, p: 0, totalP: 0 };
+  }
+
+  function stepStartMs(idx) {
+    const steps = activeSteps();
+    let acc = 0;
+    for (let i = 0; i < idx; i++) acc += steps[i].duration;
+    return acc;
+  }
+
+  function rebuildStepList() {
+    const steps = activeSteps();
+    el.stepList.innerHTML = steps.map((st, i) => `
+      <button class="step-item${i === 0 ? ' active' : ''}" data-idx="${i}" type="button">
+        <span class="step-num tabular">${String(i + 1).padStart(2, '0')}</span>
+        <span>${st.title}</span>
+      </button>
+    `).join('');
+    el.stepList.querySelectorAll('.step-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        elapsed = stepStartMs(idx) + 40;
+        lastFiredRipples.clear();
+        if (!playing) {
+          renderFrame(0.016, performance.now());
+        }
+      });
+    });
+    el.stageModeTag.textContent = mode === 'cruise' ? '巡航态' : '导航态全流程';
+  }
+
+  function updatePlayButton() {
+    const total = totalDuration();
+    if (playing) {
+      el.playText.textContent = '暂停演示';
+      el.playIcon.innerHTML = '<rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/>';
+    } else if (elapsed >= total - 20) {
+      el.playText.textContent = '重新播放';
+      el.playIcon.innerHTML = '<path d="M4.2 2.6a.9.9 0 0 1 1.35-.78l8.1 4.9a.9.9 0 0 1 0 1.54l-8.1 4.9A.9.9 0 0 1 4.2 12.4V2.6Z"/>';
+    } else {
+      el.playText.textContent = '继续演示';
+      el.playIcon.innerHTML = '<path d="M4.2 2.6a.9.9 0 0 1 1.35-.78l8.1 4.9a.9.9 0 0 1 0 1.54l-8.1 4.9A.9.9 0 0 1 4.2 12.4V2.6Z"/>';
+    }
+  }
+
+  function fireRipple(key, x, y, pressTarget) {
+    if (lastFiredRipples.has(key)) return;
+    lastFiredRipples.add(key);
+    el.simRipple.style.setProperty('--rx', `${x}px`);
+    el.simRipple.style.setProperty('--ry', `${y}px`);
+    el.simRipple.classList.remove('fire');
+    void el.simRipple.offsetWidth;
+    el.simRipple.classList.add('fire');
+    if (pressTarget) {
+      pressTarget.classList.add('pressed-ui');
+      setTimeout(() => pressTarget.classList.remove('pressed-ui'), 170);
+    }
+  }
+
+  function setCursor(visible, x, y, pressed) {
+    el.simCursor.classList.toggle('visible', visible);
+    el.simCursor.classList.toggle('pressed', !!pressed);
+    if (visible) {
+      el.simCursor.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${pressed ? 0.84 : 1})`;
+    }
+  }
+
+  function clearAllNavOverlays() {
+    el.mapChrome.classList.remove('visible');
+    el.searchLayer.classList.remove('visible', 'instant-exit');
+    el.startingNavPill.classList.remove('visible');
+    el.navHud.classList.remove('visible');
+    el.exitDialog.classList.remove('visible');
+    el.severeEdgeGlow.style.opacity = '0';
+    setCursor(false, 0, 0, false);
+  }
+
+  /* ========================================================================
+     8. Main Per-Frame Render Loop (Cruise Mode & Nav Human-Tap Full Flow)
+     ======================================================================== */
+  function renderFrame(dt, nowMs) {
+    const info = stepAt(elapsed);
+    const steps = activeSteps();
+    el.progressFill.style.width = `${(info.totalP * 100).toFixed(2)}%`;
+
+    if (info.index !== lastStepIdx) {
+      lastStepIdx = info.index;
+      el.stageIndex.textContent = `${String(info.index + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}`;
+      el.stageTitle.textContent = info.step.title;
+      el.stepList.querySelectorAll('.step-item').forEach((b, i) => {
+        b.classList.toggle('active', i === info.index);
+        if (i === info.index) {
+          const top = b.offsetTop;
+          const bottom = top + b.offsetHeight;
+          if (top < el.stepList.scrollTop) {
+            el.stepList.scrollTo({ top: Math.max(0, top - 6), behavior: 'smooth' });
+          } else if (bottom > el.stepList.scrollTop + el.stepList.clientHeight) {
+            el.stepList.scrollTo({ top: bottom - el.stepList.clientHeight + 6, behavior: 'smooth' });
+          }
+        }
+      });
+    }
+
+    // Sine breathing alphas (900ms period for severe, 1400ms for searching)
+    const severePulse = 0.78 + 0.22 * Math.cos((nowMs / 900) * Math.PI);
+    const searchPulse = 0.615 + 0.165 * Math.cos((nowMs / 1400) * Math.PI);
+
+    if (mode === 'cruise') {
+      renderCruiseMode(info, dt, severePulse, searchPulse);
+    } else {
+      renderNavMode(info, dt, severePulse);
+    }
+
+    // Apply MapTransitionLayer scale & soft corner DstOut feather
+    stepSpring(springs.mapExpand, dt);
+    const mp = clamp(springs.mapExpand.x, 0, 1);
+    const scale = 0.38 + (1 - 0.38) * mp;
+    el.mapLayer.style.transform = `scale(${scale.toFixed(4)})`;
+
+    const featherAlpha = clamp(1 - mp, 0, 1);
+    if (featherAlpha > 0.005) {
+      const bg = getPalette().bg;
+      el.mapFeather.style.opacity = featherAlpha.toFixed(3);
+      el.mapFeather.style.background =
+        `linear-gradient(90deg, ${bg} 0%, ${bg}cc 14%, transparent 45%), ` +
+        `linear-gradient(0deg, ${bg} 0%, ${bg}cc 10%, transparent 26%)`;
+    } else {
+      el.mapFeather.style.opacity = '0';
+    }
+
+    // Draw live map canvas
+    const mCtx = setupHiDpi(mapCanvas, 360, 780);
+    drawVectorMap(mCtx, 360, 780, mapCamera);
+  }
+
+  function renderCruiseMode(info, dt, severePulse, searchPulse) {
+    clearAllNavOverlays();
+    el.cruiseLayer.classList.remove('hidden');
+    springs.mapExpand.target = 0;
+
+    const f = info.step.eval(info.p);
+    if (playing) {
+      cruiseCarWorldY -= (f.hasSpeed ? f.speed : 0) * 0.45 * dt;
+    }
+    mapCamera.zoom = 1.0;
+    mapCamera.tilt = 0;
+    mapCamera.overviewT = 0;
+    mapCamera.carWorldY = cruiseCarWorldY;
+    mapCamera.camWorldY = cruiseCarWorldY;
+    mapCamera.showRoute = false;
+    mapCamera.navMode = false;
+    mapCamera.panX = 0;
+    mapCamera.panY = 0;
+
+    // SpeedGauge spring & overstate
+    springs.gaugeFrac.target = f.hasSpeed ? clamp(f.speed / 160, 0, 1) : 0;
+    stepSpring(springs.gaugeFrac, dt);
+
+    const isOver = f.hasSpeed && (f.over === 'OVER' || f.over === 'SEVERE');
+    const isSevere = f.hasSpeed && f.over === 'SEVERE';
+    springs.overT.target = isOver ? 1 : 0;
+    springs.overT.x = lerp(springs.overT.x, springs.overT.target, clamp(dt * 9, 0, 1));
+
+    if (isSevere && !prevSevere) {
+      springs.severePop.x = 1.035;
+      springs.severePop.v = 0;
+    }
+    prevSevere = isSevere;
+    stepSpring(springs.severePop, dt);
+    el.gaugeBox.style.transform = `scale(${springs.severePop.x.toFixed(4)})`;
+
+    const pulse = isSevere ? severePulse : 1;
+    drawSpeedGauge(springs.gaugeFrac.x, springs.overT.x, pulse, f.hasSpeed, searchPulse);
+
+    el.gaugeSpeed.textContent = f.hasSpeed ? String(f.speed) : '—';
+    el.gaugeSpeed.className = `gauge-speed tabular${!f.hasSpeed ? ' searching' : isOver ? ' over' : ''}`;
+    el.gaugeSpeed.style.opacity = f.hasSpeed ? pulse.toFixed(3) : searchPulse.toFixed(3);
+
+    el.statusBadge.classList.toggle('visible', isOver);
+    el.statusBadge.classList.toggle('severe', isSevere);
+    el.statusBadge.textContent = isSevere ? '超速 · 前方测速' : '超速';
+    el.statusBadge.style.opacity = isOver ? pulse.toFixed(3) : '';
+
+    // Orbiting LimitSign along 160 full-scale arc (80 km/h = 180 deg mid-left)
+    const hasLimit = f.limit != null && f.limit > 0;
+    if (hasLimit) {
+      springs.limitAngle.target = 45 + 270 * clamp(f.limit / 160, 0, 1);
+      el.limitSign.textContent = String(f.limit);
+    }
+    stepSpring(springs.limitAngle, dt);
+    el.limitSign.classList.toggle('visible', hasLimit);
+    const orbitR = 272 * 0.47975 - 58 * 0.20;
+    const rad = (springs.limitAngle.x * Math.PI) / 180;
+    const lx = Math.cos(rad) * orbitR;
+    const ly = Math.sin(rad) * orbitR;
+    el.limitSign.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) scale(${hasLimit ? 1 : 0.7})`;
+
+    // Adaptive lower tier (resolveCruiseLowerMetrics)
+    const hasAvg = !!f.intervalAvg;
+    const hasLanes = !!(f.lanes && f.lanes.length);
+    const hasCam = !!f.camera;
+    const hasTl = !!(f.tl && f.tl.length);
+    const pairAvgAndLight = hasAvg && hasTl;
+    const compact = pairAvgAndLight || ((hasAvg ? 1 : 0) + (hasLanes ? 1 : 0) + (hasCam ? 1 : 0) + (hasTl ? 1 : 0) >= 3);
+    el.cruiseLower.classList.toggle('tier-compact', compact);
+
+    // Interval Average Circle
+    el.avgPairRow.classList.toggle('visible', hasAvg);
+    el.avgPairRow.classList.toggle('paired', pairAvgAndLight);
+    if (hasAvg) {
+      const iv = f.intervalAvg;
+      const ivOver = iv.state === 'OVER' || iv.state === 'SEVERE';
+      const ivSevere = iv.state === 'SEVERE';
+      springs.intervalFrac.target = clamp(iv.avg / (iv.limit * 1.2), 0, 1);
+      stepSpring(springs.intervalFrac, dt);
+      springs.intervalOverT.target = ivOver ? 1 : 0;
+      springs.intervalOverT.x = lerp(springs.intervalOverT.x, springs.intervalOverT.target, clamp(dt * 9, 0, 1));
+      const ivPulse = ivSevere ? severePulse : 1;
+      drawIntervalRing(springs.intervalFrac.x, springs.intervalOverT.x, ivPulse, compact ? 90 : 112);
+      el.intervalAvgNum.textContent = String(iv.avg);
+      el.intervalAvgNum.classList.toggle('over', ivOver);
+      el.intervalAvgNum.style.opacity = ivPulse.toFixed(3);
+    }
+
+    // Lanes
+    el.laneBarWrap.classList.toggle('visible', hasLanes);
+    const laneKey = hasLanes ? f.lanes.join(',') + ':' + compact : '';
+    if (hasLanes && laneKey !== lastCruiseLaneKey) {
+      lastCruiseLaneKey = laneKey;
+      el.cruiseLaneRow.innerHTML = f.lanes.map(k => `<div class="lane-cell">${laneSvg(k, compact ? 23 : 27)}</div>`).join('');
+    }
+
+    // CameraCapsule
+    el.cameraCapsuleWrap.classList.toggle('visible', hasCam);
+    if (hasCam) {
+      const c = f.camera;
+      el.camMiniSign.textContent = String(c.limit);
+      const sz = compact ? 32 : 38;
+      el.camMiniSign.style.width = `${sz}px`;
+      el.camMiniSign.style.height = `${sz}px`;
+      el.camMiniSign.style.borderWidth = `${(sz * 0.108 + 0.4).toFixed(1)}px`;
+      el.camMiniSign.style.fontSize = `${(sz * 0.43).toFixed(1)}px`;
+      const camKey = `${c.interval}:${compact}`;
+      if (camKey !== lastCamKey) {
+        lastCamKey = camKey;
+        el.camIconSlot.innerHTML = camSvg(c.interval, compact ? 18 : 21);
+      }
+      el.camDist.textContent = c.dist;
+      el.camLabel.textContent = ` 后 · ${c.label}`;
+    }
+
+    // TrafficLightCapsule (paired beside IntervalAvg under extreme concurrency, else standalone)
+    const tlKey = hasTl ? JSON.stringify(f.tl) + ':' + pairAvgAndLight + ':' + compact : 'none';
+    if (tlKey !== lastTlKey) {
+      lastTlKey = tlKey;
+      if (!hasTl) {
+        el.pairedTlWrap.classList.remove('visible');
+        el.pairedTlWrap.innerHTML = '';
+        el.standaloneTlWrap.classList.remove('visible');
+      } else if (pairAvgAndLight) {
+        el.pairedTlWrap.innerHTML = renderTrafficLightHtml(f.tl, true);
+        el.pairedTlWrap.classList.add('visible');
+        el.standaloneTlWrap.classList.remove('visible');
+      } else {
+        el.standaloneTlWrap.innerHTML = renderTrafficLightHtml(f.tl, compact);
+        el.standaloneTlWrap.classList.add('visible');
+        el.pairedTlWrap.classList.remove('visible');
+        el.pairedTlWrap.innerHTML = '';
+      }
+    }
+  }
+
+  function renderNavMode(info, dt, severePulse) {
+    const id = info.step.id;
+    const p = info.p;
+
+    // Reset transient nav flags each frame before applying current step
+    let showCruise = false;
+    let showMapChrome = false;
+    let showSearch = false;
+    let showSearchResults = false;
+    let showPreview = false;
+    let showStartingPill = false;
+    let showNavHud = false;
+    let showExitDialog = false;
+    let navOverview = false;
+    let navDetached = false;
+    let navBanner = null;
+    let navSpeed = 76;
+    let navSpeedState = 'NORMAL';
+    let navAvg = null;
+    let navPanX = 0;
+    let navPanY = 0;
+    let searchQuery = '';
+    let subChipSelected = false;
+
+    const carY = navCarWorldYAt(elapsed);
+    mapCamera.carWorldY = carY;
+    mapCamera.camWorldY = carY;
+    mapCamera.overviewT = 0;
+    mapCamera.routeStartY = NAV_ROUTE_START_Y;
+    mapCamera.destWorldY = NAV_DEST_Y;
+
+    // Keep Cruise home speed gauge clean while visible in Step 0
+    if (id === 'home_tap_map') {
+      const tapped = p >= info.step.tapAt;
+      showCruise = !tapped;
+      showMapChrome = tapped;
+      springs.mapExpand.target = tapped ? 1 : 0;
+      const mp = clamp(springs.mapExpand.x, 0, 1);
+      mapCamera.zoom = 1.0 * Math.pow(0.56 / 1.0, mp);
+      mapCamera.tilt = 0;
+      mapCamera.showRoute = false;
+      mapCamera.navMode = false;
+
+      // Render calm home gauge
+      springs.gaugeFrac.target = 64 / 160;
+      stepSpring(springs.gaugeFrac, dt);
+      springs.limitAngle.target = 45 + 270 * (80 / 160);
+      stepSpring(springs.limitAngle, dt);
+      drawSpeedGauge(springs.gaugeFrac.x, 0, 1, true, 1);
+      el.gaugeSpeed.textContent = '64';
+      el.gaugeSpeed.className = 'gauge-speed tabular';
+      el.gaugeSpeed.style.opacity = '1';
+      el.statusBadge.classList.remove('visible');
+      el.limitSign.textContent = '80';
+      el.limitSign.classList.add('visible');
+      const r = 272 * 0.47975 - 58 * 0.20;
+      const rad = (springs.limitAngle.x * Math.PI) / 180;
+      el.limitSign.style.transform = `translate3d(${(Math.cos(rad) * r).toFixed(1)}px, ${(Math.sin(rad) * r).toFixed(1)}px, 0)`;
+      el.avgPairRow.classList.remove('visible');
+      el.laneBarWrap.classList.remove('visible');
+      el.cameraCapsuleWrap.classList.remove('visible');
+      el.pairedTlWrap.classList.remove('visible');
+      el.standaloneTlWrap.classList.remove('visible');
+
+      // Fingertip glides to top-right corner map & taps
+      if (p < 0.72) {
+        const moveT = easeInOutCubic(p / 0.36);
+        const cx = lerp(180, info.step.tapPos[0], moveT);
+        const cy = lerp(420, info.step.tapPos[1], moveT);
+        const pressing = p >= 0.38 && p <= 0.48;
+        setCursor(true, cx, cy, pressing);
+        if (tapped) fireRipple('tap_home_map', info.step.tapPos[0], info.step.tapPos[1], null);
+      } else {
+        setCursor(false, 0, 0, false);
+      }
+    } else if (id === 'map_tap_search') {
+      const tapped = p >= info.step.tapAt;
+      springs.mapExpand.target = 1;
+      showMapChrome = true;
+      showSearch = tapped;
+      searchQuery = '';
+      mapCamera.zoom = 0.56;
+      mapCamera.tilt = 0;
+      mapCamera.showRoute = false;
+      mapCamera.navMode = false;
+
+      const moveT = easeInOutCubic(p / 0.48);
+      const cx = lerp(286, info.step.tapPos[0], moveT);
+      const cy = lerp(162, info.step.tapPos[1], moveT);
+      const pressing = p >= 0.50 && p <= 0.62;
+      setCursor(p < 0.85, cx, cy, pressing);
+      if (tapped) fireRipple('tap_search', info.step.tapPos[0], info.step.tapPos[1], el.mcSearchBtn);
+    } else if (id === 'search_pick_subpoi') {
+      springs.mapExpand.target = 1;
+      showMapChrome = true;
+      showSearch = true;
+      const typed = '昆山南';
+      const chars = p < 0.08 ? 0 : Math.min(typed.length, Math.floor(((p - 0.08) / 0.28) * (typed.length + 1)));
+      searchQuery = typed.slice(0, chars);
+      showSearchResults = chars === typed.length && p >= 0.38;
+      const tapped = p >= info.step.tapAt;
+      subChipSelected = tapped;
+      showPreview = p >= 0.86;
+
+      if (p > 0.44 && p < 0.92) {
+        const moveT = easeInOutCubic((p - 0.44) / 0.22);
+        const cx = lerp(220, info.step.tapPos[0], moveT);
+        const cy = lerp(80, info.step.tapPos[1], moveT);
+        const pressing = p >= 0.68 && p <= 0.78;
+        setCursor(true, cx, cy, pressing);
+        if (tapped) fireRipple('tap_subchip', info.step.tapPos[0], info.step.tapPos[1], el.subChipMain);
+      } else {
+        setCursor(false, 0, 0, false);
+      }
+    } else if (id === 'preview_start_nav') {
+      springs.mapExpand.target = 1;
+      const tapped = p >= info.step.tapAt;
+      const entered = p >= info.step.enterAt;
+      showMapChrome = !tapped;
+      showSearch = !tapped;
+      showPreview = true;
+      searchQuery = '昆山南站 · 南广场进站口';
+      showStartingPill = tapped && !entered;
+      showNavHud = entered;
+      mapCamera.navMode = entered;
+      mapCamera.showRoute = entered;
+      const enterT = entered ? easeInOutCubic(clamp((p - info.step.enterAt) / 0.28, 0, 1)) : 0;
+      mapCamera.zoom = 0.56 * Math.pow(1.06 / 0.56, enterT);
+      mapCamera.tilt = enterT;
+
+      if (p < info.step.enterAt - 0.04) {
+        const moveT = easeInOutCubic(p / 0.30);
+        const cx = lerp(110, info.step.tapPos[0], moveT);
+        const cy = lerp(220, info.step.tapPos[1], moveT);
+        const pressing = p >= 0.34 && p <= 0.42;
+        setCursor(true, cx, cy, pressing);
+        if (tapped) fireRipple('tap_start_nav', info.step.tapPos[0], info.step.tapPos[1], el.startNavBtn);
+      } else {
+        setCursor(false, 0, 0, false);
+      }
+    } else if (id === 'nav_point_over') {
+      springs.mapExpand.target = 1;
+      showNavHud = true;
+      mapCamera.navMode = true;
+      mapCamera.showRoute = true;
+      mapCamera.zoom = 1.06;
+      mapCamera.tilt = 1;
+      navSpeed = p < 0.45 ? 76 : 85;
+      navSpeedState = p < 0.45 ? 'NORMAL' : 'OVER';
+      navBanner = {
+        limit: 80, interval: false, label: '前方测速拍照',
+        dist: `${Math.round(lerp(720, 380, p))} m`,
+      };
+      setCursor(false, 0, 0, false);
+    } else if (id === 'nav_point_severe') {
+      springs.mapExpand.target = 1;
+      showNavHud = true;
+      mapCamera.navMode = true;
+      mapCamera.showRoute = true;
+      mapCamera.zoom = 1.06;
+      mapCamera.tilt = 1;
+      const passed = p >= 0.78;
+      navSpeed = passed ? 76 : 94;
+      navSpeedState = passed ? 'NORMAL' : 'SEVERE';
+      navBanner = passed ? null : {
+        limit: 80, interval: false, label: '前方测速拍照',
+        dist: `${Math.round(lerp(360, 70, p / 0.78))} m`,
+      };
+      setCursor(false, 0, 0, false);
+    } else if (id === 'nav_interval_full') {
+      springs.mapExpand.target = 1;
+      showNavHud = true;
+      mapCamera.navMode = true;
+      mapCamera.showRoute = true;
+      mapCamera.zoom = 1.06;
+      mapCamera.tilt = 1;
+      if (p < 0.22) {
+        navSpeed = 78;
+        navBanner = { limit: 80, interval: true, label: '进入区间测速', dist: `${Math.round(lerp(620, 120, p / 0.22))} m` };
+      } else if (p < 0.48) {
+        navSpeed = 78;
+        navAvg = { val: 76, state: 'NORMAL' };
+        navBanner = { limit: 80, interval: true, label: '区间测速', dist: `${lerp(2.6, 1.8, (p - 0.22) / 0.26).toFixed(1)} km` };
+      } else if (p < 0.80) {
+        navSpeed = 78; // live speed normal, avg severe -> independent interval-avg severe alert!
+        navAvg = { val: 92, state: 'SEVERE' };
+        navBanner = { limit: 80, interval: true, label: '区间测速', dist: `${lerp(1.8, 0.7, (p - 0.48) / 0.32).toFixed(1)} km` };
+      } else {
+        navSpeed = 76;
+        navAvg = p < 0.93 ? { val: 78, state: 'NORMAL' } : null;
+        navBanner = p < 0.93 ? { limit: 80, interval: true, label: '区间测速结束', dist: `${Math.round(lerp(420, 90, (p - 0.80) / 0.13))} m` } : null;
+      }
+      setCursor(false, 0, 0, false);
+    } else if (id === 'nav_overview_toggle') {
+      springs.mapExpand.target = 1;
+      showNavHud = true;
+      mapCamera.navMode = true;
+      mapCamera.showRoute = true;
+      const inOverview = p >= info.step.tapAt && p < info.step.tap2At;
+      navOverview = inOverview;
+      const ovT = p < info.step.tapAt
+        ? 0
+        : p < info.step.tap2At
+          ? easeInOutCubic(clamp((p - info.step.tapAt) / 0.24, 0, 1))
+          : 1 - easeInOutCubic(clamp((p - info.step.tap2At) / 0.24, 0, 1));
+      const overviewCenterY = (carY + NAV_DEST_Y) * 0.5;
+      const overviewZoom = clamp(320 / Math.max(carY - NAV_DEST_Y, 500), 0.22, 0.36);
+      mapCamera.overviewT = ovT;
+      mapCamera.camWorldY = lerp(carY, overviewCenterY, ovT);
+      mapCamera.zoom = 1.06 * Math.pow(overviewZoom / 1.06, ovT);
+      mapCamera.tilt = lerp(1, 0, ovT);
+
+      if (p < 0.42) {
+        const mt = easeInOutCubic(p / 0.20);
+        setCursor(true, lerp(180, info.step.tapPos[0], mt), lerp(560, info.step.tapPos[1], mt), p >= 0.20 && p <= 0.28);
+        if (p >= info.step.tapAt) fireRipple('tap_overview', info.step.tapPos[0], info.step.tapPos[1], el.etaOverviewBtn);
+      } else if (p >= 0.56 && p < 0.86) {
+        setCursor(true, info.step.tap2Pos[0], info.step.tap2Pos[1], p >= 0.64 && p <= 0.72);
+        if (p >= info.step.tap2At) fireRipple('tap_follow', info.step.tap2Pos[0], info.step.tap2Pos[1], el.etaOverviewBtn);
+      } else {
+        setCursor(false, 0, 0, false);
+      }
+    } else if (id === 'nav_drag_recenter') {
+      springs.mapExpand.target = 1;
+      showNavHud = true;
+      mapCamera.navMode = true;
+      mapCamera.showRoute = true;
+      mapCamera.zoom = 1.06;
+      mapCamera.tilt = 1;
+
+      const detachCarY = navCarWorldYAt(stepStartMs(info.index) + info.step.dragStart * info.step.duration);
+
+      if (p < info.step.dragStart) {
+        const mt = easeInOutCubic(p / info.step.dragStart);
+        setCursor(true, lerp(230, 150, mt), lerp(520, 360, mt), false);
+      } else if (p < info.step.dragEnd) {
+        const dtDrag = easeInOutCubic((p - info.step.dragStart) / (info.step.dragEnd - info.step.dragStart));
+        navPanX = lerp(0, 74, dtDrag);
+        navPanY = lerp(0, 56, dtDrag);
+        mapCamera.camWorldY = detachCarY;
+        navDetached = dtDrag > 0.22;
+        setCursor(true, 150 + navPanX, 360 + navPanY, true);
+      } else if (p < info.step.tapAt) {
+        navPanX = 74;
+        navPanY = 56;
+        mapCamera.camWorldY = detachCarY;
+        navDetached = true;
+        const mt = easeInOutCubic((p - info.step.dragEnd) / (info.step.tapAt - info.step.dragEnd - 0.04));
+        setCursor(true, lerp(224, info.step.tapPos[0], mt), lerp(416, info.step.tapPos[1], mt), p >= info.step.tapAt - 0.04);
+      } else {
+        const backT = easeInOutCubic(clamp((p - info.step.tapAt) / 0.24, 0, 1));
+        navPanX = lerp(74, 0, backT);
+        navPanY = lerp(56, 0, backT);
+        mapCamera.camWorldY = lerp(detachCarY, carY, backT);
+        navDetached = false;
+        fireRipple('tap_recenter', info.step.tapPos[0], info.step.tapPos[1], el.navRecenterPill);
+        setCursor(p < 0.84, info.step.tapPos[0], info.step.tapPos[1], p < info.step.tapAt + 0.05);
+      }
+    } else if (id === 'nav_exit_confirm') {
+      springs.mapExpand.target = 1;
+      const clickedExit = p >= info.step.tapAt;
+      const confirmed = p >= info.step.tap2At;
+      showNavHud = !confirmed;
+      showExitDialog = clickedExit && !confirmed;
+      showMapChrome = confirmed;
+      mapCamera.navMode = !confirmed;
+      mapCamera.showRoute = !confirmed;
+      const exitT = confirmed ? easeInOutCubic(clamp((p - info.step.tap2At) / 0.24, 0, 1)) : 0;
+      mapCamera.zoom = 1.06 * Math.pow(0.56 / 1.06, exitT);
+      mapCamera.tilt = lerp(1, 0, exitT);
+
+      if (p < 0.42) {
+        const mt = easeInOutCubic(p / 0.22);
+        setCursor(true, lerp(280, info.step.tapPos[0], mt), lerp(640, info.step.tapPos[1], mt), p >= 0.22 && p <= 0.30);
+        if (clickedExit) fireRipple('tap_exit_btn', info.step.tapPos[0], info.step.tapPos[1], el.etaExitBtn);
+      } else if (p < 0.88) {
+        const mt = easeInOutCubic((p - 0.42) / 0.26);
+        setCursor(true, lerp(info.step.tapPos[0], info.step.tap2Pos[0], mt), lerp(info.step.tapPos[1], info.step.tap2Pos[1], mt), p >= 0.68 && p <= 0.76);
+        if (confirmed) fireRipple('tap_confirm_exit', info.step.tap2Pos[0], info.step.tap2Pos[1], el.dialogConfirmExit);
+      } else {
+        setCursor(false, 0, 0, false);
+      }
+    }
+
+    mapCamera.panX = navPanX;
+    mapCamera.panY = navPanY;
+
+    // Sync Layers
+    el.cruiseLayer.classList.toggle('hidden', !showCruise);
+    el.mapChrome.classList.toggle('visible', showMapChrome);
+
+    if (id === 'preview_start_nav' && !showSearch) {
+      el.searchLayer.classList.add('instant-exit');
+      el.searchLayer.classList.remove('visible');
+    } else {
+      el.searchLayer.classList.remove('instant-exit');
+      el.searchLayer.classList.toggle('visible', showSearch);
+    }
+
+    el.searchQueryText.textContent = searchQuery;
+    el.searchCursor.style.display = showPreview ? 'none' : 'inline-block';
+    el.searchResults.style.display = showPreview ? 'none' : 'flex';
+    el.searchResults.classList.toggle('ready', showSearchResults && !showPreview);
+    el.subChipMain.classList.toggle('selected', subChipSelected);
+    el.previewPane.classList.toggle('visible', showPreview);
+    if (showPreview && showSearch) renderPreviewMap();
+
+    el.startingNavPill.classList.toggle('visible', showStartingPill);
+    el.navHud.classList.toggle('visible', showNavHud);
+    el.exitDialog.classList.toggle('visible', showExitDialog);
+
+    // NavHud live readouts & alerts (straight grand boulevard)
+    const navStraightKm = lerp(3.2, 1.4, info.totalP).toFixed(1);
+    el.navTurnDist.textContent = navStraightKm;
+    el.navTurnUnit.textContent = '公里';
+    el.navTurnRoad.textContent = '沿前进西路直行';
+    el.etaDur.textContent = `${Math.round(lerp(26, 22, info.totalP))} 分钟`;
+    el.etaSub.textContent = `${lerp(24.6, 21.1, info.totalP).toFixed(1)} 公里 · 10:07 到达`;
+    el.etaOverviewBtn.textContent = navOverview ? '跟随' : '总览';
+    el.etaOverviewBtn.classList.toggle('overview-active', navOverview);
+    el.navRecenterPill.classList.toggle('visible', navDetached && !navOverview);
+
+    // Embedded 3rd-row Alert Strip
+    el.navAlertExpand.classList.toggle('visible', !!navBanner);
+    if (navBanner) {
+      el.navAlertSign.textContent = String(navBanner.limit);
+      const navIconKey = String(!!navBanner.interval);
+      if (navIconKey !== lastNavAlertIconKey) {
+        lastNavAlertIconKey = navIconKey;
+        el.navAlertIcon.innerHTML = camSvg(navBanner.interval, 19);
+      }
+      el.navAlertLabel.textContent = navBanner.label;
+      el.navAlertDist.textContent = navBanner.dist;
+    }
+
+    // Left 3-card stack & severe pulse + 4-edge red glow
+    const navSevere = showNavHud && (navSpeedState === 'SEVERE' || (navAvg && navAvg.state === 'SEVERE'));
+    if (navSevere && !prevNavSevere) {
+      springs.navSeverePop.x = 1.035;
+      springs.navSeverePop.v = 0;
+    }
+    prevNavSevere = navSevere;
+    stepSpring(springs.navSeverePop, dt);
+
+    const pulse = navSevere ? severePulse : 1;
+    el.navSpeedVal.textContent = String(navSpeed);
+    el.navSpeedVal.classList.toggle('over', navSpeedState === 'OVER' || navSpeedState === 'SEVERE');
+    el.navSpeedVal.style.opacity = navSpeedState === 'SEVERE' ? pulse.toFixed(3) : '1';
+    el.navSpeedVal.style.transform = navSpeedState === 'SEVERE' ? `scale(${springs.navSeverePop.x.toFixed(4)})` : 'scale(1)';
+
+    el.navAvgSlot.classList.toggle('visible', !!navAvg);
+    if (navAvg) {
+      el.navAvgVal.textContent = String(navAvg.val);
+      el.navAvgVal.classList.toggle('over', navAvg.state === 'OVER' || navAvg.state === 'SEVERE');
+      el.navAvgVal.style.opacity = navAvg.state === 'SEVERE' ? pulse.toFixed(3) : '1';
+      el.navAvgVal.style.transform = navAvg.state === 'SEVERE' ? `scale(${springs.navSeverePop.x.toFixed(4)})` : 'scale(1)';
+    }
+
+    el.severeEdgeGlow.style.opacity = navSevere ? pulse.toFixed(3) : '0';
+  }
+
+  /* ========================================================================
+     9. Animation Loop & Controls
+     ======================================================================== */
+  function tick(now) {
+    const dt = clamp((now - lastTs) / 1000, 0.001, 0.05);
+    lastTs = now;
+    if (playing) {
+      elapsed += dt * 1000;
+      const total = totalDuration();
+      if (elapsed >= total) {
+        elapsed = 0;
+        lastFiredRipples.clear();
+      }
+    }
+    renderFrame(dt, now);
+    requestAnimationFrame(tick);
+  }
+
+  function switchMode(next) {
+    if (mode === next) return;
+    mode = next;
+    elapsed = 0;
+    lastStepIdx = -1;
+    prevSevere = false;
+    prevNavSevere = false;
+    lastFiredRipples.clear();
+    lastCruiseLaneKey = '';
+    lastCamKey = '';
+    lastTlKey = '';
+    lastNavAlertIconKey = '';
+    el.tabCruise.classList.toggle('active', mode === 'cruise');
+    el.tabCruise.setAttribute('aria-selected', String(mode === 'cruise'));
+    el.tabNav.classList.toggle('active', mode === 'nav');
+    el.tabNav.setAttribute('aria-selected', String(mode === 'nav'));
+    playing = true;
+    rebuildStepList();
+    updatePlayButton();
+    renderFrame(0.016, performance.now());
+  }
+
+  el.tabCruise.addEventListener('click', () => switchMode('cruise'));
+  el.tabNav.addEventListener('click', () => switchMode('nav'));
+
+  // Clicking the top-right mini-map inside the phone directly jumps to Navigation One-Click Demo!
+  document.getElementById('cornerHotspot').addEventListener('click', () => {
+    switchMode('nav');
+  });
+
+  el.btnPlay.addEventListener('click', () => {
+    const total = totalDuration();
+    if (!playing && elapsed >= total - 20) {
+      elapsed = 0;
+      lastFiredRipples.clear();
+    }
+    playing = !playing;
+    updatePlayButton();
+  });
+
+  el.btnReplay.addEventListener('click', () => {
+    elapsed = 0;
+    lastStepIdx = -1;
+    lastFiredRipples.clear();
+    playing = true;
+    updatePlayButton();
+  });
+
+  el.progressTrack.addEventListener('click', (e) => {
+    const rect = el.progressTrack.getBoundingClientRect();
+    const frac = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    elapsed = frac * totalDuration();
+    lastFiredRipples.clear();
+    renderFrame(0.016, performance.now());
+  });
+
+  // Theme Toggle (Light / Dark)
+  const btnLight = document.getElementById('btnLight');
+  const btnDark = document.getElementById('btnDark');
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    btnLight.classList.toggle('active', theme === 'light');
+    btnDark.classList.toggle('active', theme === 'dark');
+    renderFrame(0.016, performance.now());
+  }
+  btnLight.addEventListener('click', () => setTheme('light'));
+  btnDark.addEventListener('click', () => setTheme('dark'));
+
+  // Initial mount
+  rebuildStepList();
+  updatePlayButton();
+  renderFrame(0.016, performance.now());
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

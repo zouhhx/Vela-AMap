@@ -1,0 +1,254 @@
+<div class="nv" id="nv">
+<style>
+.nv{--bg:#000;--surface:#1C1C1E;--surface2:#2C2C2E;--text:#FFF;--muted:#98989D;--dim:#636366;
+ --mint:#0A84FF;--red:#FF453A;--amber:#FF9F0A;--green:#30D158;--border:rgba(255,255,255,.16);
+ --mapbg:#0A0A0C;--road:#2C2C2E;--ease:cubic-bezier(.22,1,.36,1);
+ font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ background:var(--bg);color:var(--text);min-height:100vh;padding:30px 16px 46px;display:flex;flex-direction:column;align-items:center;gap:22px;}
+.nv.light{--bg:#F2F2F7;--surface:#FFF;--surface2:#F2F2F7;--text:#000;--muted:#6E6E73;--dim:#AEAEB2;--mint:#007AFF;--red:#FF3B30;--amber:#FF9500;--green:#34C759;--border:rgba(0,0,0,.12);--mapbg:#E8E8ED;--road:#C7C7CC;}
+.nv *{box-sizing:border-box;margin:0;padding:0;}
+.nv .head{max-width:1060px;text-align:center;}
+.nv .head h1{font-size:23px;font-weight:700;letter-spacing:-.02em;}
+.nv .head h1 span{color:var(--mint);}
+.nv .head p{color:var(--muted);font-size:12.5px;margin-top:7px;line-height:1.7;}
+.nv .stage{display:flex;gap:30px;align-items:flex-start;justify-content:center;flex-wrap:wrap;}
+.nv .phone{width:350px;height:720px;border-radius:40px;padding:10px;background:linear-gradient(155deg,#23262E,#0B0D11);border:1px solid var(--border);flex:0 0 auto;}
+.nv.light .phone{background:linear-gradient(155deg,#DCE0E5,#B7BFC9);}
+.nv .screen{width:100%;height:100%;border-radius:31px;overflow:hidden;position:relative;background:var(--mapbg);}
+.nv .scr{position:absolute;inset:0;display:none;}
+.nv .scr.on{display:block;}
+/* ---- Velora B map ---- */
+.nv .bmap{position:absolute;inset:0;background:var(--mapbg);}
+.nv .bmap svg{width:100%;height:100%;}
+.nv .b-road{stroke:var(--road);}
+.nv .b-route{stroke:var(--mint);}
+/* ---- Baidu A map ---- */
+.nv .amap{position:absolute;inset:0;background:#Eef9ff;}
+.nv.light .amap{background:#Eef9ff;}
+.nv .amap svg{width:100%;height:100%;}
+/* ---- B HUD ---- */
+.nv .b-turn{position:absolute;top:14px;left:14px;right:64px;display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:12px 16px;}
+.nv .b-turn .ic{color:var(--mint);font-size:26px;}
+.nv .b-turn .d{font-size:30px;font-weight:200;letter-spacing:-.02em;font-variant-numeric:tabular-nums;}
+.nv .b-turn .d small{font-size:12px;color:var(--muted);font-weight:500;margin-left:2px;}
+.nv .b-turn .r{font-size:12px;color:var(--muted);margin-top:2px;}
+.nv .b-voice{position:absolute;top:14px;right:14px;width:40px;height:40px;border-radius:13px;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text);}
+.nv .b-lanes{position:absolute;top:104px;left:14px;display:flex;gap:5px;}
+.nv .b-lane{min-width:34px;height:40px;border-radius:10px;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;color:var(--text);font-size:15px;}
+.nv .b-lane.rec{color:var(--mint);border-color:var(--mint);}
+.nv .b-caps{position:absolute;left:0;right:0;bottom:164px;display:flex;flex-direction:column;align-items:center;gap:6px;}
+.nv .b-cap{display:inline-flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:7px 14px;font-size:12px;color:var(--muted);}
+.nv .b-cap b{color:var(--text);}
+.nv .b-cap .dot{width:8px;height:8px;border-radius:50%;}
+.nv .b-speed{position:absolute;left:14px;bottom:96px;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:9px 14px;}
+.nv .b-speed .n{font-size:26px;font-weight:200;font-variant-numeric:tabular-nums;}
+.nv .b-speed .u{font-size:8px;color:var(--dim);letter-spacing:.18em;}
+.nv .b-limit{width:38px;height:38px;border-radius:50%;background:#fff;border:5px solid var(--red);display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:#1A1C20;}
+.nv .b-eta{position:absolute;left:14px;right:14px;bottom:14px;display:flex;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:12px 16px;}
+.nv .b-eta .t{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;}
+.nv .b-eta .s{font-size:11px;color:var(--muted);margin-top:2px;}
+.nv .b-exit{color:var(--muted);font-size:12px;border:1px solid var(--border);border-radius:999px;padding:6px 12px;}
+.nv .b-banner{position:absolute;top:14px;left:14px;right:14px;background:var(--surface);border:1px solid var(--amber);color:var(--amber);border-radius:14px;padding:10px 14px;font-size:12.5px;display:none;}
+/* ---- Baidu A HUD ---- */
+.nv .a-turn{position:absolute;top:0;left:0;right:0;background:#0B6CFF;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:14px;}
+.nv .a-turn .ic{font-size:40px;}
+.nv .a-turn .d{font-size:34px;font-weight:700;}
+.nv .a-turn .d small{font-size:14px;font-weight:500;}
+.nv .a-turn .r{font-size:14px;opacity:.95;}
+.nv .a-turn .sub{font-size:11px;opacity:.8;margin-top:2px;}
+.nv .a-lanes{position:absolute;top:116px;left:0;right:0;background:#fff;display:flex;justify-content:center;gap:2px;padding:6px 0;border-bottom:1px solid #ddd;}
+.nv .a-lane{width:34px;height:40px;display:flex;align-items:center;justify-content:center;color:#333;font-size:17px;}
+.nv .a-lane.rec{background:#D6E9FF;color:#0B6CFF;border-radius:6px;}
+.nv .a-side{position:absolute;right:8px;top:176px;display:flex;flex-direction:column;gap:8px;}
+.nv .a-side button{width:40px;height:40px;border-radius:50%;border:1px solid #ccc;background:#fff;color:#0B6CFF;font-size:15px;}
+.nv .a-tl{position:absolute;top:176px;left:10px;background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.2);padding:8px 10px;display:flex;align-items:center;gap:8px;}
+.nv .a-tl .lights{display:flex;flex-direction:column;gap:3px;}
+.nv .a-tl .lights i{width:10px;height:10px;border-radius:50%;background:#ddd;}
+.nv .a-tl .cnt{font-size:22px;font-weight:700;color:#E33;}
+.nv .a-cam{position:absolute;top:232px;left:10px;right:60px;background:#FFF3D6;border:1px solid #F0C060;color:#8a5a00;border-radius:10px;padding:8px 10px;font-size:12px;display:none;}
+.nv .a-bottom{position:absolute;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px 12px;display:flex;align-items:center;gap:10px;}
+.nv .a-exit{background:#E33;color:#fff;border-radius:8px;padding:10px 14px;font-size:13px;font-weight:600;}
+.nv .a-eta{flex:1;text-align:center;}
+.nv .a-eta .t{font-size:20px;font-weight:700;color:#0A8A3A;}
+.nv .a-eta .s{font-size:11px;color:#666;}
+.nv .a-more{background:#eee;color:#333;border-radius:8px;padding:10px 12px;font-size:13px;}
+.nv .a-speed{position:absolute;left:10px;bottom:70px;background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.2);padding:6px 10px;display:flex;align-items:center;gap:8px;}
+.nv .a-speed .n{font-size:24px;font-weight:700;color:#0B6CFF;}
+.nv .a-limit{width:36px;height:36px;border-radius:50%;background:#fff;border:5px solid #E33;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:#222;}
+.nv .a-banner{position:absolute;top:120px;left:0;right:0;background:#FFE9E9;color:#C00;padding:8px 12px;font-size:12px;display:none;}
+.nv .hide{display:none !important;}
+/* ---- panel ---- */
+.nv .panel{width:340px;flex:0 0 auto;background:var(--surface);border:1px solid var(--border);border-radius:22px;padding:18px;max-height:720px;overflow-y:auto;}
+.nv .panel::-webkit-scrollbar{width:8px;}
+.nv .panel::-webkit-scrollbar-thumb{background:var(--surface2);border-radius:99px;}
+.nv .panel h3{font-size:14px;font-weight:700;margin-bottom:12px;}
+.nv .ctl{margin-bottom:11px;}
+.nv .ctl label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:6px;font-weight:500;}
+.nv .ctl label b{color:var(--text);font-variant-numeric:tabular-nums;}
+.nv .seg{display:flex;gap:5px;flex-wrap:wrap;}
+.nv .seg button{flex:1;min-width:40px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);padding:7px 4px;border-radius:9px;font-size:11.5px;font-weight:600;cursor:pointer;}
+.nv .seg button.on{background:var(--mint);border-color:transparent;color:#fff;}
+.nv select,.nv input[type=range]{width:100%;}
+.nv select{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:9px;font-size:12px;}
+.nv input[type=range]{-webkit-appearance:none;height:5px;border-radius:99px;background:var(--surface2);}
+.nv input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--mint);}
+.nv .contract{margin-top:12px;border-top:1px solid var(--border);padding-top:10px;}
+.nv .contract pre{font-size:10px;line-height:1.5;color:var(--muted);white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;}
+.nv .note{max-width:1060px;font-size:11.5px;color:var(--dim);line-height:1.7;text-align:center;}
+</style>
+
+<div class="head">
+  <h1>导航前端设计 · <span>Velora 自研 HUD (B)</span> vs 百度默认导航 UI (A 示意)</h1>
+  <p>同一份导航数据驱动两套界面，便于直接对比"克制简洁"与"复杂繁杂"。B 为 Velora 设计语言（单色地图+Apple 点缀+无框无阴影）；A 为百度默认导航 UI 的示意复刻（非真实截图）。右侧实时调参；底部为后端数据契约。</p>
+</div>
+
+<div class="stage">
+  <div class="phone"><div class="screen">
+    <!-- B -->
+    <div class="scr on" id="scrB">
+      <div class="bmap"><svg viewBox="0 0 350 720" preserveAspectRatio="xMidYMid slice">
+        <rect width="350" height="720" fill="var(--mapbg)"/>
+        <path class="b-road" d="M60 -20 L80 240 L60 740" stroke-width="20" fill="none"/>
+        <path class="b-road" d="M-20 300 L180 320 L370 280" stroke-width="14" fill="none"/>
+        <path class="b-road" d="M250 -20 L240 200 L260 740" stroke-width="16" fill="none"/>
+        <path class="b-route" d="M175 740 L175 420 L175 320 L240 300 L240 120" stroke-width="7" fill="none" stroke-linecap="round"/>
+        <circle cx="175" cy="560" r="10" fill="var(--mint)"/>
+      </svg></div>
+      <div class="b-banner" id="bBanner">偏航 · 正在重新规划路线…</div>
+      <div class="b-turn" id="bTurn"><div class="ic" id="bTurnIc">↑</div><div><div class="d"><span id="bTurnD">300</span><small>米</small></div><div class="r" id="bTurnR">智谷大道</div></div></div>
+      <div class="b-voice">🔊</div>
+      <div class="b-lanes" id="bLanes"></div>
+      <div class="b-caps" id="bCaps"></div>
+      <div class="b-speed"><div><div class="n" id="bSpeed">62</div><div class="u">KM/H</div></div><div class="b-limit" id="bLimit">60</div></div>
+      <div class="b-eta"><div><div class="t" id="bEtaT">12 分钟</div><div class="s" id="bEtaS">8.4 公里 · 18:42 到达</div></div><div class="b-exit">退出</div></div>
+    </div>
+    <!-- A -->
+    <div class="scr" id="scrA">
+      <div class="amap"><svg viewBox="0 0 350 720" preserveAspectRatio="xMidYMid slice">
+        <rect width="350" height="720" fill="#EEF6FF"/>
+        <path d="M60 -20 L80 240 L60 740" stroke="#FFF" stroke-width="22" fill="none"/>
+        <path d="M-20 300 L180 320 L370 280" stroke="#FFD873" stroke-width="16" fill="none"/>
+        <path d="M250 -20 L240 200 L260 740" stroke="#FFF" stroke-width="18" fill="none"/>
+        <path d="M175 740 L175 420" stroke="#00B06B" stroke-width="9" fill="none"/>
+        <path d="M175 420 L175 320 L240 300" stroke="#FFB300" stroke-width="9" fill="none"/>
+        <path d="M240 300 L240 120" stroke="#E33" stroke-width="9" fill="none"/>
+        <circle cx="175" cy="560" r="10" fill="#0B6CFF"/>
+        <g font-size="9" fill="#888"><text x="90" y="200">超市</text><text x="250" y="420">加油站</text><text x="60" y="480">学校</text><text x="270" y="600">医院</text></g>
+        <g fill="#0B6CFF"><circle cx="95" cy="190" r="4"/><circle cx="255" cy="410" r="4"/><circle cx="65" cy="470" r="4"/></g>
+      </svg></div>
+      <div class="a-banner" id="aBanner">偏航！重新规划中…</div>
+      <div class="a-turn" id="aTurn"><div class="ic" id="aTurnIc">↑</div><div><div class="d"><span id="aTurnD">300</span><small>米</small></div><div class="r" id="aTurnR">智谷大道</div><div class="sub">随后进入 仙林大道</div></div></div>
+      <div class="a-lanes" id="aLanes"></div>
+      <div class="a-side" id="aSide"><button>🔊</button><button>全览</button><button>⚙</button><button>报错</button></div>
+      <div class="a-tl" id="aTl"><div class="lights"><i id="aLr"></i><i id="aLy"></i><i id="aLg"></i></div><div class="cnt" id="aTlCnt">23</div></div>
+      <div class="a-cam" id="aCam">⚠ 前方 120 米 测速拍照 限速 60</div>
+      <div class="a-speed"><div class="n" id="aSpeed">62</div><div class="a-limit" id="aLimit">60</div></div>
+      <div class="a-bottom"><div class="a-exit">退出</div><div class="a-eta"><div class="t" id="aEtaT">12分钟</div><div class="s" id="aEtaS">8.4公里 · 18:42</div></div><div class="a-more">更多</div></div>
+    </div>
+  </div></div>
+
+  <div class="panel">
+    <h3>实时控制 / 对比</h3>
+    <div class="ctl"><label>界面方案</label><div class="seg" id="segMode"><button data-v="B" class="on">B · Velora 自研</button><button data-v="A">A · 百度默认示意</button></div></div>
+    <div class="ctl"><label>主题</label><div class="seg" id="segTheme"><button data-v="dark" class="on">深色</button><button data-v="light">浅色</button></div></div>
+    <div class="ctl"><label>导航场景</label><select id="selSc"><option value="cruise">巡航</option><option value="turn" selected>接近转向</option><option value="intersection">路口车道</option><option value="light">红绿灯</option><option value="camera">电子眼</option><option value="reroute">偏航重算</option><option value="arrived">到达</option></select></div>
+    <div class="ctl"><label>车速 <b id="vSpeed">62</b></label><input type="range" id="rSpeed" min="0" max="160" value="62"></div>
+    <div class="ctl"><label>限速 <b id="vLimit">60</b></label><input type="range" id="rLimit" min="20" max="120" step="10" value="60"></div>
+    <div class="ctl"><label>转向距离 <b id="vTurn">300m</b></label><input type="range" id="rTurn" min="0" max="900" step="10" value="300"></div>
+    <div class="ctl"><label>红绿灯倒计时 <b id="vTl">23s</b></label><input type="range" id="rTl" min="0" max="90" value="23"></div>
+    <div class="ctl"><label>灯态</label><div class="seg" id="segTl"><button data-v="RED" class="on">红</button><button data-v="GREEN">绿</button><button data-v="YELLOW">黄</button></div></div>
+    <div class="ctl"><label>车道</label><select id="selLanes"><option value="3">3 车道·推荐直行</option><option value="4">4 车道·推荐左转</option><option value="5">5 车道·推荐右转</option></select></div>
+    <div class="ctl"><label>地图样式(B)</label><div class="seg" id="segMap"><button data-v="mono" class="on">单色克制</button><button data-v="color">彩色(对照)</button></div></div>
+    <div class="ctl"><div class="seg"><button id="btnReset">重置</button><button id="btnRand">随机</button><button id="btnExport">导出契约</button></div></div>
+    <div class="contract"><h3>后端数据契约（导航态 StateFlow）</h3><pre id="contractPre"></pre></div>
+  </div>
+</div>
+
+<div class="note">设计原则(B)：单色个性化地图+单一 mint 强调+Apple 语义色；无框无阴影、圆角胶囊；信息分层克制（转向卡&gt;胶囊&gt;ETA）；不堆按钮/广告/多彩路况。A 示意展示百度默认导航的繁杂：大蓝横幅+白底车道条+侧边按钮堆+红绿灯泡+测速横幅+白底 ETA 条+多彩路况+POI  clutter。结论：Velora 审美应选 B；A 仅作为"先稳定"回退。</div>
+
+<script>
+(function(){
+var $=function(id){return document.getElementById(id);};
+var root=$('nv');
+var S={mode:'B',theme:'dark',sc:'turn',speed:62,limit:60,turn:300,tl:23,tlState:'RED',lanes:'3',map:'mono'};
+var CONTRACT=[
+'interface NavUiState {',
+'  navState: CRUISE|TURN|INTERSECTION|LIGHT|CAMERA|REROUTE|ARRIVED',
+'  speedKmh: Int; speedLimit: Int?',
+'  turn: { distanceM: Int; roadName: String; maneuver: enum; nextRoad: String? }?',
+'  lanes: List<{ directions: List<enum>; recommended: Boolean }>  // 结构化, 非 drawable',
+'  trafficLight: { state: RED|GREEN|YELLOW|FLASH; countdownSec: Int? }?',
+'  camera: { type: enum; distanceM: Int; limit: Int? }?',
+'  eta: { remainingSec: Int; distanceM: Int; arrivalEpoch: Long }',
+'  routePolyline: List<LatLng>; trafficSegments: List<{color,range}>?',
+'  reroute: Boolean; arrived: Boolean',
+'  tts: List<{text, priority}>  // 由后端仲裁, 避免重复超速提示',
+'}',
+'// 仲裁: 导航态导航数据最高优先; 超视距 WS 暂停/降频; 退出恢复巡航。',
+'// 车道必须结构化(数/方向/推荐), 不接受仅 drawable; 若 SDK 只给 drawable,',
+'// 后端需映射或降级, 并在契约标注缺口。cadence: turn/eta 1Hz, light 4Hz, speed 4Hz。'
+].join('\n');
+$('contractPre').textContent=CONTRACT;
+function lanesCfg(){ var n=+S.lanes; var rec = n===3?1:(n===4?0:n-1); var arr=[];
+  for(var i=0;i<n;i++){ var d = i===rec ? (n===4?'left':(n===5?'right':'straight')) : (i===0?'left':(i===n-1?'right':'straight'));
+    arr.push({d:d,rec:i===rec}); } return arr; }
+function glyph(d){return d==='left'?'←':(d==='right'?'→':'↑');}
+function render(){
+  root.classList.toggle('light',S.theme==='light');
+  $('scrB').classList.toggle('on',S.mode==='B');
+  $('scrA').classList.toggle('on',S.mode==='A');
+  var sc=S.sc;
+  var showTurn = sc==='turn'||sc==='intersection'||sc==='light';
+  var showLanes = sc==='intersection';
+  var showTl = sc==='light';
+  var showCam = sc==='camera';
+  var showReroute = sc==='reroute';
+  var arrived = sc==='arrived';
+  // B
+  $('bTurn').classList.toggle('hide',!showTurn);
+  $('bBanner').style.display=(showReroute||arrived)?'block':'none';
+  $('bBanner').textContent=arrived?'已到达目的地':'偏航 · 正在重新规划路线…';
+  $('bTurnD').textContent=S.turn; $('bSpeed').textContent=S.speed; $('bLimit').textContent=S.limit;
+  var bl=$('bLanes'); bl.innerHTML=''; bl.classList.toggle('hide',!showLanes);
+  if(showLanes) lanesCfg().forEach(function(l){var e=document.createElement('div');e.className='b-lane'+(l.rec?' rec':'');e.textContent=glyph(l.d);bl.appendChild(e);});
+  var bc=$('bCaps'); bc.innerHTML='';
+  if(showCam){var c=document.createElement('div');c.className='b-cap';c.innerHTML='📷 前方 <b>120m</b> 测速 · 限速 <b>'+S.limit+'</b>';bc.appendChild(c);}
+  if(showTl){var t=document.createElement('div');t.className='b-cap';var col=S.tlState==='RED'?'var(--red)':(S.tlState==='GREEN'?'var(--green)':'var(--amber)');
+    t.innerHTML='<span class="dot" style="background:'+col+'"></span> 红绿灯 <b>'+S.tl+'s</b>';bc.appendChild(t);}
+  // A
+  $('aTurn').classList.toggle('hide',!showTurn);
+  $('aBanner').style.display=(showReroute||arrived)?'block':'none';
+  $('aBanner').textContent=arrived?'已到达目的地':'偏航！重新规划中…';
+  $('aTurnD').textContent=S.turn; $('aSpeed').textContent=S.speed; $('aLimit').textContent=S.limit;
+  var al=$('aLanes'); al.innerHTML=''; al.classList.toggle('hide',!showLanes);
+  if(showLanes) lanesCfg().forEach(function(l){var e=document.createElement('div');e.className='a-lane'+(l.rec?' rec':'');e.textContent=glyph(l.d);al.appendChild(e);});
+  $('aTl').classList.toggle('hide',!showTl);
+  $('aTlCnt').textContent=S.tl;
+  $('aLr').style.background=S.tlState==='RED'?'#E33':'#ddd';
+  $('aLy').style.background=S.tlState==='YELLOW'?'#F90':'#ddd';
+  $('aLg').style.background=S.tlState==='GREEN'?'#0A3':'#ddd';
+  $('aCam').style.display=showCam?'block':'none';
+  // map style B
+  var mono=S.map==='mono';
+  document.querySelectorAll('.b-road').forEach(function(p){p.style.stroke=mono?'':'#FFD873';});
+  document.querySelector('.bmap rect').style.fill=mono?'':'#EEF6FF';
+}
+function seg(id,fn){$(id).addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;
+  Array.prototype.forEach.call($(id).children,function(x){x.classList.remove('on');});b.classList.add('on');fn(b.dataset.v);render();});}
+seg('segMode',function(v){S.mode=v;});
+seg('segTheme',function(v){S.theme=v;});
+seg('segTl',function(v){S.tlState=v;});
+seg('segMap',function(v){S.map=v;});
+$('selSc').addEventListener('change',function(){S.sc=this.value;render();});
+$('selLanes').addEventListener('change',function(){S.lanes=this.value;render();});
+[['rSpeed','speed','vSpeed',''],['rLimit','limit','vLimit',''],['rTurn','turn','vTurn','m'],['rTl','tl','vTl','s']].forEach(function(cfg){
+  $(cfg[0]).addEventListener('input',function(){S[cfg[1]]=+this.value;$(cfg[2]).textContent=this.value+cfg[3];render();});});
+$('btnReset').addEventListener('click',function(){S={mode:'B',theme:'dark',sc:'turn',speed:62,limit:60,turn:300,tl:23,tlState:'RED',lanes:'3',map:'mono'};
+  $('rSpeed').value=62;$('rLimit').value=60;$('rTurn').value=300;$('rTl').value=23;$('selSc').value='turn';$('selLanes').value='3';render();});
+$('btnRand').addEventListener('click',function(){S.speed=Math.round(Math.random()*140);S.limit=[30,40,60,80,100,120][Math.random()*6|0];S.turn=Math.round(Math.random()*900);S.tl=Math.round(Math.random()*90);
+  $('rSpeed').value=S.speed;$('rLimit').value=S.limit;$('rTurn').value=S.turn;$('rTl').value=S.tl;render();});
+$('btnExport').addEventListener('click',function(){var blob=new Blob([CONTRACT],{type:'text/plain'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='velora-nav-contract.txt';a.click();});
+render();
+})();
+</script>
+</div>

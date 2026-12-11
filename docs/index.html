@@ -1,0 +1,2448 @@
+<!DOCTYPE html>
+<!--
+  Velora 发布短片（对应 v3.0.0）— 单文件、零依赖，可直接由 GitHub Pages 的 /docs 目录托管。
+  与 film-v7 的分工：film-v7 是可浏览的演示（章节、要点、进度轨），本文件是线性短片（无 chrome、一屏一意）。
+
+  · 界面按 app/src/main 源码与 project-docs/DESIGN_SYSTEM.md 重建；数据为脚本化演示数据，不是实机录屏。
+  · 底图为矢量示意，实机为百度地图 SDK；道路名与站点为公开地名。
+  · 只展示真实产品确实具备的能力：巡航状态不显示车道引导（车道只在导航顶卡出现）。
+
+  操作（无可见界面）：← → 跳到上一拍 / 下一拍 · Home 回到开头 · 左上角按钮控制暂停/重播/明暗。
+  参数：?t=毫秒 从指定时间开始 · ?capture=1 关闭自动播放（配合 window.__film.seek(ms) 逐帧截图）。
+-->
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Velora — 极简巡航限速与导航仪表（产品短片）</title>
+<meta name="description" content="Velora v3.0.0 产品短片：极简巡航限速与导航仪表。界面为按源码与设计规范重建的网页演示，数据为脚本化演示数据。">
+<meta property="og:title" content="Velora — 极简巡航限速与导航仪表">
+<meta property="og:description" content="产品短片：只关心当前与面前。界面为按源码与设计规范重建的网页演示，数据为脚本化演示数据。">
+<meta property="og:type" content="website">
+<style>
+/* ==========================================================================
+   1. Tokens — 1:1 LightSlmColors / DarkSlmColors (ui/theme/Color.kt)
+   ========================================================================== */
+:root,
+[data-theme="light"] {
+  --page-bg: #F5F5F7;
+  --page-surface: #FFFFFF;
+  --page-border: rgba(0, 0, 0, 0.08);
+  --page-text: #111113;
+  --page-muted: #6E6E73;
+  --page-dim: #9A9AA0;
+  --page-pill: rgba(0, 0, 0, 0.05);
+  --page-glow: rgba(0, 122, 255, 0.10);
+
+  --bg: #F2F2F7;
+  --surface: #FFFFFF;
+  --surface-card: rgba(255, 255, 255, 0.98);
+  --surface2: #F2F2F7;
+  --surface3: #E5E5EA;
+  --gauge-track: #D1D1D8;
+  --text: #000000;
+  --muted: #6E6E73;
+  --dim: #84848A;
+  --accent: #007AFF;
+  --blue: #32ADE6;
+  --amber: #FF9500;
+  --red: #FF3B30;
+  --sign: #FF3B30;
+  --sign-ink: #1A1C20;
+  --green: #34C759;
+  --map-bg: #E8E8ED;
+  --hairline: rgba(0, 0, 0, 0.06);
+  --hairline-strong: rgba(0, 0, 0, 0.12);
+  --accent-dim: rgba(0, 122, 255, 0.10);
+  --red-dim: rgba(255, 59, 48, 0.12);
+  --amber-dim: rgba(255, 149, 0, 0.12);
+  --green-dim: rgba(52, 199, 89, 0.12);
+  --float-shadow: 0 6px 18px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --phone-shadow: 0 32px 80px rgba(0, 0, 0, 0.16), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+}
+
+[data-theme="dark"] {
+  --page-bg: #08080A;
+  --page-surface: #151517;
+  --page-border: rgba(255, 255, 255, 0.09);
+  --page-text: #F5F5F7;
+  --page-muted: #98989D;
+  --page-dim: #6A6A70;
+  --page-pill: rgba(255, 255, 255, 0.07);
+  --page-glow: rgba(10, 132, 255, 0.14);
+
+  --bg: #000000;
+  --surface: #1C1C1E;
+  --surface-card: rgba(28, 28, 30, 0.98);
+  --surface2: #2C2C2E;
+  --surface3: #3A3A3C;
+  --gauge-track: #1F1F21;
+  --text: #FFFFFF;
+  --muted: #98989D;
+  --dim: #7C7C80;
+  --accent: #0A84FF;
+  --blue: #64D2FF;
+  --amber: #FF9F0A;
+  --red: #FF453A;
+  --sign: #FF3B30;
+  --sign-ink: #1A1C20;
+  --green: #30D158;
+  --map-bg: #0A0A0C;
+  --hairline: rgba(255, 255, 255, 0.10);
+  --hairline-strong: rgba(255, 255, 255, 0.18);
+  --accent-dim: rgba(10, 132, 255, 0.16);
+  --red-dim: rgba(255, 69, 58, 0.18);
+  --amber-dim: rgba(255, 159, 10, 0.18);
+  --green-dim: rgba(48, 209, 88, 0.18);
+  --float-shadow: 0 8px 22px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.24);
+  --phone-shadow: 0 38px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
+/* The phone carries its own app theme so the settings scene can flip it
+   independently of the film stage (appearance mode demo). */
+.phone-screen[data-app="light"] {
+  --bg: #F2F2F7; --surface: #FFFFFF; --surface-card: rgba(255, 255, 255, 0.98);
+  --surface2: #F2F2F7; --surface3: #E5E5EA; --gauge-track: #D1D1D8;
+  --text: #000000; --muted: #6E6E73; --dim: #84848A;
+  --accent: #007AFF; --blue: #32ADE6; --amber: #FF9500; --red: #FF3B30;
+  --sign: #FF3B30; --sign-ink: #1A1C20; --green: #34C759;
+  --hairline: rgba(0, 0, 0, 0.06); --hairline-strong: rgba(0, 0, 0, 0.12);
+  --accent-dim: rgba(0, 122, 255, 0.10); --red-dim: rgba(255, 59, 48, 0.12);
+  --amber-dim: rgba(255, 149, 0, 0.12); --green-dim: rgba(52, 199, 89, 0.12);
+  --float-shadow: 0 6px 18px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+}
+.phone-screen[data-app="dark"] {
+  --bg: #000000; --surface: #1C1C1E; --surface-card: rgba(28, 28, 30, 0.98);
+  --surface2: #2C2C2E; --surface3: #3A3A3C; --gauge-track: #1F1F21;
+  --text: #FFFFFF; --muted: #98989D; --dim: #7C7C80;
+  --accent: #0A84FF; --blue: #64D2FF; --amber: #FF9F0A; --red: #FF453A;
+  --sign: #FF3B30; --sign-ink: #1A1C20; --green: #30D158;
+  --hairline: rgba(255, 255, 255, 0.10); --hairline-strong: rgba(255, 255, 255, 0.18);
+  --accent-dim: rgba(10, 132, 255, 0.16); --red-dim: rgba(255, 69, 58, 0.18);
+  --amber-dim: rgba(255, 159, 10, 0.18); --green-dim: rgba(48, 209, 88, 0.18);
+  --float-shadow: 0 8px 22px rgba(0, 0, 0, 0.36), 0 1px 4px rgba(0, 0, 0, 0.24);
+  --thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--page-bg);
+  color: var(--page-text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 240ms ease, color 240ms ease;
+}
+
+.tabular { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+button { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+a { color: inherit; }
+
+
+/* ==========================================================================
+   2. Stage — 纯黑舞台、一屏一意、无导航 chrome
+   ========================================================================== */
+/* 舞台主题：默认深色；data-stage="light" 时整屏换浅色，手机里的 app 主题同步跟随 */
+:root {
+  --stage-bg: #000000;
+  --stage-ink: #F5F5F7;
+  --stage-sub: #86868B;
+  --stage-line: rgba(245, 245, 247, 0.22);
+  --stage-ctl: rgba(255, 255, 255, 0.08);
+  --stage-hover: rgba(255, 255, 255, 0.14);
+  --stage-btn: #F5F5F7;
+  --stage-btn-ink: #000000;
+}
+[data-stage="light"] {
+  --stage-bg: #F5F5F7;
+  --stage-ink: #1D1D1F;
+  --stage-sub: #6E6E73;
+  --stage-line: rgba(29, 29, 31, 0.22);
+  --stage-ctl: rgba(0, 0, 0, 0.06);
+  --stage-hover: rgba(0, 0, 0, 0.11);
+  --stage-btn: #1D1D1F;
+  --stage-btn-ink: #F5F5F7;
+}
+
+html, body { background: var(--stage-bg); transition: background-color 320ms ease; }
+
+.stage { position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg); transition: background-color 320ms ease; }
+
+/* 大字：semibold、极紧字距；split = 左栏，center = 满屏居中 */
+.headline {
+  position: absolute;
+  left: 8%; width: 38%; top: 50%;
+  transform: translateY(calc(-50% + var(--ty, 0px)));
+  font-size: clamp(30px, 3.5vw, 62px);
+  line-height: 1.14;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--stage-ink);
+  transition: color 320ms ease;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+.headline.center {
+  left: 50%; width: 88%;
+  transform: translate(-50%, calc(-50% + var(--ty, 0px)));
+  text-align: center;
+  font-size: clamp(40px, 7vw, 118px);
+  letter-spacing: -0.03em;
+}
+.headline.xl { font-size: clamp(44px, 5.6vw, 98px); letter-spacing: -0.04em; }
+.headline .sub {
+  display: block; margin-top: 0.55em;
+  font-size: 0.3em; font-weight: 500; letter-spacing: 0.01em; line-height: 1.4;
+  color: var(--stage-sub);
+  transition: color 320ms ease;
+}
+
+/* 片尾：只有标题、副标题和两个按钮 */
+.outro {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  opacity: 0; will-change: opacity, transform;
+}
+.outro-word { font-size: clamp(56px, 10vw, 168px); line-height: 0.95; font-weight: 600; letter-spacing: -0.045em; color: var(--stage-ink); transition: color 320ms ease; }
+.outro-sub { margin-top: 18px; font-size: clamp(15px, 1.7vw, 24px); font-weight: 500; color: var(--stage-sub); letter-spacing: 0.02em; transition: color 320ms ease; }
+.outro-links { margin-top: 40px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.outro-links a {
+  text-decoration: none; font-size: 15px; font-weight: 500;
+  padding: 11px 22px; border-radius: 999px;
+  color: var(--stage-ink); border: 1px solid var(--stage-line);
+  transition: transform 160ms ease, opacity 160ms ease, background-color 160ms ease, color 320ms ease, border-color 320ms ease;
+}
+.outro-links a:hover { opacity: 0.86; }
+.outro-links a:active { transform: scale(0.97); }
+.outro-links a.primary { background: var(--stage-btn); border-color: transparent; color: var(--stage-btn-ink); }
+
+/* 控件：只在鼠标移到左上角热区时出现，移走立即消失；半透明小图标，无文字、无底板 */
+.ctl {
+  position: absolute; left: 0; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 4px;
+  padding: 20px 24px;            /* 热区比图标大一圈，鼠标不用精确对位 */
+  opacity: 0;
+  transition: opacity 90ms ease;
+}
+.ctl:hover, .ctl:has(button:focus-visible) { opacity: 1; transition-duration: 160ms; }
+.ctl button {
+  width: 32px; height: 32px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--stage-ink);
+  opacity: 0.5;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.ctl button:hover { opacity: 1; }
+.ctl button:active { transform: scale(0.9); }
+.ctl svg { width: 18px; height: 18px; display: block; }
+.ctl[data-state="playing"] .i-play, .ctl[data-state="paused"] .i-pause { display: none; }
+
+
+/* ==========================================================================
+   5. Macro gauge (hero / scale / overspeed) — same geometry as SpeedGauge.kt
+   ========================================================================== */
+.mg {
+  position: relative;
+  width: var(--size); height: var(--size);
+  --sign: calc(var(--size) * 0.213);
+}
+.mg-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.mg-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding-top: calc(var(--size) * 0.055);
+}
+.mg-speed {
+  font-size: calc(var(--size) * 0.35);
+  line-height: 0.94;
+  font-weight: 300;
+  letter-spacing: -0.04em;
+  color: var(--text);
+}
+.mg-speed.over { color: var(--red); }
+.mg-speed.searching { color: var(--muted); }
+.mg-unit {
+  margin-top: calc(var(--size) * 0.04);
+  font-size: calc(var(--size) * 0.042);
+  font-weight: 500;
+  letter-spacing: 0.26em;
+  padding-left: 0.26em;
+  color: var(--muted);
+}
+.mg-badge-slot { margin-top: calc(var(--size) * 0.055); height: calc(var(--size) * 0.095); display: flex; align-items: center; }
+
+.limit-sign {
+  position: absolute; left: 50%; top: 50%;
+  width: var(--sign, 58px); height: var(--sign, 58px);
+  margin-left: calc(var(--sign, 58px) / -2);
+  margin-top: calc(var(--sign, 58px) / -2);
+  border-radius: 50%;
+  background: #FFFFFF;
+  border: calc(var(--sign, 58px) * 0.112) solid var(--sign-red, #FF3B30);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--sign, 58px) * 0.414);
+  font-weight: 700;
+  color: var(--sign-ink);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.limit-sign.visible { opacity: 1; }
+
+.status-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 5px 14px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; line-height: 1;
+  background: var(--red-dim); color: var(--red);
+  opacity: 0; transform: scale(0.92);
+}
+.status-badge.visible { opacity: 1; transform: scale(1); }
+.status-badge.severe { background: var(--red); color: #FFFFFF; }
+.mg .status-badge { font-size: calc(var(--size) * 0.042); padding: calc(var(--size) * 0.018) calc(var(--size) * 0.05); }
+
+/* ==========================================================================
+   9. SlmSegmented / SlmSwitch (1:1 ui/component/Slm*.kt)
+   ========================================================================== */
+.slm-seg {
+  position: relative;
+  display: flex;
+  background: var(--surface2);
+  border-radius: 10px;
+  padding: 3px;
+}
+.slm-seg-thumb {
+  position: absolute; top: 3px; bottom: 3px; left: 3px;
+  width: calc((100% - 6px) / var(--n, 3));
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--thumb-shadow);
+  will-change: transform;
+}
+.slm-seg span {
+  position: relative; z-index: 1;
+  flex: 1 1 0; min-width: 0;
+  padding: 9px 0;
+  text-align: center;
+  font-size: 13px; font-weight: 600; line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.slm-seg span.sel { color: var(--text); }
+
+.slm-switch {
+  position: relative;
+  width: 46px; height: 27px;
+  border-radius: 999px;
+  background: var(--surface3);
+  border: 0.5px solid var(--hairline);
+  flex-shrink: 0;
+}
+.slm-switch::after {
+  content: "";
+  position: absolute; top: 50%; left: 3px;
+  width: 21px; height: 21px; margin-top: -10.5px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: var(--thumb-shadow);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.slm-switch.on { background: var(--accent); }
+.slm-switch.on::after { transform: translateX(19px); }
+
+/* ==========================================================================
+   13. Phone frame — 360 x 780 dp canvas, 1:1 app metrics
+   ========================================================================== */
+.phone-wrap {
+  position: absolute;
+  left: var(--phone-cx);
+  top: 50%;
+  transform: translate(-50%, -50%) scale(var(--ps));
+  transform-origin: 50% 50%;
+  opacity: 0;
+  z-index: 20;
+  will-change: opacity, transform;
+}
+.phone-note {
+  position: absolute;
+  left: var(--phone-cx);
+  top: calc(50% + 401px * var(--ps) + 14px);
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: var(--page-dim);
+  white-space: nowrap;
+  opacity: 0;
+  z-index: 21;
+}
+
+/* iPhone 外框：平直金属边、极窄且均匀的边框、侧边按键 */
+.phone-bezel {
+  position: relative;
+  width: 372px; height: 792px;
+  padding: 6px;
+  border-radius: 58px;
+  background: linear-gradient(160deg, #34343B 0%, #1D1D21 44%, #141417 100%);
+  box-shadow: var(--phone-shadow), inset 0 0 0 1px rgba(255, 255, 255, 0.17), inset 0 0 0 2.5px rgba(0, 0, 0, 0.55);
+  user-select: none;
+}
+.phone-btn {
+  position: absolute; width: 3px; border-radius: 2px;
+  background: linear-gradient(180deg, #3C3C43, #1E1E22);
+}
+.phone-btn.action { left: -3px; top: 146px; height: 32px; }
+.phone-btn.vol-up { left: -3px; top: 204px; height: 60px; }
+.phone-btn.vol-down { left: -3px; top: 280px; height: 60px; }
+.phone-btn.power { right: -3px; top: 236px; height: 96px; }
+.phone-screen {
+  position: relative;
+  width: 360px; height: 780px;
+  border-radius: 52px;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  isolation: isolate;
+  transition: background-color 240ms ease, color 240ms ease;
+}
+
+.status-bar {
+  position: absolute; top: 0; left: 0; right: 0; height: 40px;
+  padding: 4px 26px 0;
+  display: flex; align-items: center; justify-content: space-between;
+  z-index: 90; pointer-events: none;
+  font-size: 12.5px; font-weight: 600; color: var(--text);
+}
+.dynamic-island {
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+  width: 112px; height: 32px; border-radius: 16px;
+  background: #000000;
+}
+.status-icons { display: flex; align-items: center; gap: 6px; }
+.home-indicator {
+  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  width: 118px; height: 4px; border-radius: 999px;
+  background: var(--text); opacity: 0.22; z-index: 95; pointer-events: none;
+}
+
+.slm-card {
+  background: var(--surface-card);
+  border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--float-shadow);
+}
+
+/* Layer 1 — continuous map (same view scaled 0.38 -> 1.0) */
+.map-layer { position: absolute; inset: 0; z-index: 10; transform-origin: 100% 0%; will-change: transform; background: transparent; }
+.map-canvas { width: 100%; height: 100%; display: block; }
+.map-feather-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 12; }
+
+/* Layer 2 — cruise home */
+.cruise-layer {
+  position: absolute; inset: 0; z-index: 20; pointer-events: none;
+  transition: opacity 240ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cruise-layer.hidden { opacity: 0; transform: scale(0.98); }
+
+.corner-hotspot { position: absolute; top: 40px; right: 0; width: 158px; height: 268px; z-index: 25; }
+
+.gauge-anchor { position: absolute; left: 0; right: 0; top: 206px; display: flex; justify-content: center; align-items: center; }
+.gauge-with-sign { position: relative; width: 308px; height: 308px; display: flex; align-items: center; justify-content: center; }
+.gauge-box { position: relative; width: 272px; height: 272px; display: flex; align-items: center; justify-content: center; will-change: transform; }
+.gauge-canvas { position: absolute; inset: 0; width: 272px; height: 272px; }
+.gauge-center { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; margin-top: 8px; }
+.gauge-speed {
+  font-size: 98px; line-height: 0.94; font-weight: 300; letter-spacing: -0.04em; color: var(--text);
+}
+.gauge-speed.over { color: var(--red); }
+.gauge-speed.searching { color: var(--muted); }
+.gauge-unit { margin-top: 11px; padding-left: 1.5px; font-size: 11.5px; line-height: 1; font-weight: 500; letter-spacing: 3px; color: var(--muted); }
+.gauge-badge-slot { margin-top: 15px; height: 26px; display: flex; align-items: center; justify-content: center; }
+
+.cruise-lower {
+  position: absolute; left: 16px; right: 16px; bottom: 24px;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 10px;
+}
+.cruise-lower.tier-compact { gap: 8px; }
+
+.avg-pair-row {
+  display: flex; align-items: center; justify-content: center; gap: 0;
+  max-height: 0; opacity: 0; transform: scale(0.92); overflow: visible;
+  transition: max-height 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.avg-pair-row.paired { gap: 14px; }
+.avg-pair-row #pairedTlWrap { display: none; }
+.avg-pair-row.paired #pairedTlWrap { display: block; }
+.avg-pair-row.visible { max-height: 140px; opacity: 1; transform: scale(1); }
+
+.interval-circle { position: relative; width: 112px; height: 112px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1), height 280ms cubic-bezier(0.22, 1, 0.36, 1); }
+.cruise-lower.tier-compact .interval-circle { width: 90px; height: 90px; }
+.interval-circle canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.interval-circle-inner { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; }
+.interval-avg-num { font-size: 33px; line-height: 0.95; font-weight: 300; letter-spacing: -0.03em; color: var(--text); }
+.cruise-lower.tier-compact .interval-avg-num { font-size: 27px; }
+.interval-avg-num.over { color: var(--red); }
+.interval-avg-label { margin-top: 3px; font-size: 10.5px; color: var(--muted); font-weight: 500; }
+
+.camera-capsule-wrap { max-height: 0; opacity: 0; transform: translateY(8px) scale(0.94); overflow: hidden; transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.camera-capsule-wrap.visible { max-height: 70px; opacity: 1; transform: translateY(0) scale(1); overflow: visible; }
+.camera-capsule {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px 8px 9px; border-radius: 999px;
+  background: var(--surface); border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--float-shadow); white-space: nowrap;
+}
+.cruise-lower.tier-compact .camera-capsule { gap: 8px; padding: 6px 14px 6px 7px; }
+.camera-text { font-size: 13.5px; line-height: 1.2; }
+.cruise-lower.tier-compact .camera-text { font-size: 12.5px; }
+.camera-dist { font-weight: 700; color: var(--text); }
+.camera-label { color: var(--muted); font-weight: 400; }
+
+.mini-sign {
+  border-radius: 50%; background: #FFFFFF;
+  border-style: solid; border-color: var(--sign);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; color: var(--sign-ink); flex-shrink: 0; line-height: 1;
+}
+
+.tl-wrap { max-height: 0; opacity: 0; transform: translateY(8px) scale(0.94); overflow: hidden; transition: max-height 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.tl-wrap.visible { max-height: 120px; opacity: 1; transform: translateY(0) scale(1); overflow: visible; }
+.tl-capsule {
+  display: inline-flex; flex-direction: column; gap: 5px;
+  padding: 9px 15px; border-radius: 999px;
+  background: var(--surface-card); border: 0.5px solid var(--hairline-strong);
+  box-shadow: var(--float-shadow);
+}
+.tl-capsule.multi { border-radius: 20px; padding: 8px 13px; }
+.tl-row { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tl-dot { width: 11px; height: 11px; border-radius: 50%; background: rgba(128, 128, 128, 0.18); }
+.tl-capsule.compact .tl-dot { width: 9.5px; height: 9.5px; }
+.tl-dot.red { background: var(--red); }
+.tl-dot.amber { background: var(--amber); }
+.tl-dot.green { background: var(--green); }
+.tl-state-txt { font-size: 11px; font-weight: 600; margin-left: 1px; }
+.tl-sec { font-size: 16px; font-weight: 600; color: var(--text); margin-left: 2px; min-width: 18px; text-align: right; }
+.tl-capsule.compact .tl-sec { font-size: 14px; }
+
+/* Layer 3 — expanded map chrome */
+.map-chrome { position: absolute; inset: 0; z-index: 30; opacity: 0; pointer-events: none; transition: opacity 280ms ease; }
+.map-chrome.visible { opacity: 1; }
+.mc-topbar { position: absolute; top: 48px; left: 16px; right: 16px; display: flex; align-items: center; gap: 8px; }
+.mc-circle-btn { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); flex-shrink: 0; transition: transform 160ms ease; }
+.mc-search-pill { margin-left: auto; height: 44px; padding: 0 16px; border-radius: 999px; display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 13.5px; font-weight: 600; transition: transform 160ms ease; }
+.mc-speed-card { position: absolute; left: 16px; bottom: 28px; border-radius: 20px; padding: 11px 16px; display: flex; align-items: center; gap: 12px; }
+.mc-speed-val { font-size: 34px; line-height: 0.95; font-weight: 300; letter-spacing: -0.03em; color: var(--text); }
+.mc-speed-unit { font-size: 10px; letter-spacing: 1.5px; color: var(--muted); margin-top: 3px; }
+.mc-util-stack { position: absolute; right: 16px; bottom: 28px; display: flex; flex-direction: column; gap: 10px; }
+.mc-util-btn { width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent); transition: transform 160ms ease, background-color 220ms ease, color 220ms ease; }
+.mc-util-btn.traffic-on { background: var(--accent-dim); border-color: var(--accent); }
+
+/* Layer 4 — search + route preview */
+.search-layer {
+  position: absolute; inset: 0; z-index: 40;
+  background: var(--bg);
+  padding: 48px 16px 24px;
+  display: flex; flex-direction: column;
+  opacity: 0; transform: translateY(28px); pointer-events: none;
+  transition: opacity 220ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.search-layer.visible { opacity: 1; transform: translateY(0); }
+.search-layer.instant-exit { transition: none; opacity: 0; }
+.search-header { display: flex; align-items: center; gap: 8px; }
+.search-back { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); background: var(--surface); border: 0.5px solid var(--hairline-strong); flex-shrink: 0; }
+.search-input-box { flex: 1; height: 44px; border-radius: 14px; background: var(--surface); border: 1px solid var(--accent); padding: 0 12px; display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--text); }
+.search-cursor { display: inline-block; width: 1.5px; height: 16px; background: var(--accent); }
+.search-results { margin-top: 12px; display: flex; flex-direction: column; opacity: 0; transform: translateY(8px); transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.search-results.ready { opacity: 1; transform: translateY(0); }
+.poi-item { padding: 12px 2px; border-bottom: 0.5px solid var(--hairline); }
+.poi-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.poi-name { font-size: 15px; font-weight: 600; color: var(--text); }
+.poi-dist { font-size: 12px; color: var(--muted); flex-shrink: 0; }
+.poi-addr { margin-top: 3px; font-size: 12px; color: var(--muted); }
+.sub-chips { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 6px; }
+.sub-chip { font-size: 11.5px; font-weight: 500; padding: 5px 10px; border-radius: 999px; background: var(--surface); border: 0.5px solid var(--hairline-strong); color: var(--text); transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
+.sub-chip.selected { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.preview-pane { flex: 1; display: none; flex-direction: column; margin-top: 10px; min-height: 0; }
+.preview-pane.visible { display: flex; }
+.preview-chip-bar { display: flex; gap: 6px; overflow: hidden; margin-bottom: 10px; }
+.preview-map-box { position: relative; flex: 1; border-radius: 20px; overflow: hidden; border: 0.5px solid var(--hairline); background: var(--map-bg); }
+.preview-map-box canvas { width: 100%; height: 100%; display: block; }
+.route-tabs { margin-top: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.route-tab { border-radius: 14px; padding: 9px; background: var(--surface); border: 0.5px solid var(--hairline-strong); display: flex; flex-direction: column; gap: 2px; }
+.route-tab.active { background: var(--accent-dim); border: 1px solid var(--accent); }
+.rt-tag { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.route-tab.active .rt-tag { color: var(--accent); }
+.rt-time { font-size: 14px; font-weight: 600; color: var(--text); }
+.rt-meta { font-size: 10.5px; color: var(--muted); }
+.start-nav-cta { margin-top: 10px; height: 46px; border-radius: 999px; background: var(--accent); color: #FFFFFF; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; transition: transform 140ms ease; }
+
+.starting-nav-pill {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%) scale(0.94);
+  z-index: 45; padding: 11px 20px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 600; color: var(--text);
+  opacity: 0; pointer-events: none;
+  transition: opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.starting-nav-pill.visible { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+/* Layer 5 — NavHud */
+.nav-hud { position: absolute; inset: 0; z-index: 50; opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+.nav-hud.visible { opacity: 1; }
+.nav-top-card { position: absolute; top: 44px; left: 12px; right: 12px; border-radius: 24px; overflow: hidden; }
+.nav-turn-row { display: flex; align-items: center; gap: 12px; padding: 10px 15px; }
+.nav-turn-icon { width: 48px; height: 48px; flex-shrink: 0; color: var(--accent); }
+.nav-turn-info { flex: 1; min-width: 0; }
+.nav-turn-dist-row { display: flex; align-items: baseline; }
+.nav-turn-dist { font-size: 35px; line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; color: var(--text); }
+.nav-turn-unit { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+.nav-turn-road { margin-top: 2px; font-size: 15px; font-weight: 600; color: var(--text); opacity: 0.88; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-divider { height: 0.5px; background: var(--hairline); }
+.nav-lane-tray { background: var(--surface2); padding: 7px 10px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.nav-lane-cell { width: 42px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--text); opacity: 0.34; }
+.phone-screen[data-app="dark"] .nav-lane-cell:not(.rec) { opacity: 0.44; }
+.nav-lane-cell.rec { background: var(--accent); color: #FFFFFF; opacity: 1; }
+.nav-alert-expand { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease; }
+.nav-alert-expand.visible { grid-template-rows: 1fr; opacity: 1; }
+.nav-alert-inner { overflow: hidden; }
+.nav-alert-row { min-height: 56px; background: var(--red-dim); padding: 7px 14px; display: flex; align-items: center; gap: 9px; }
+.nav-alert-label { flex: 1; font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-alert-dist { font-size: 17.5px; font-weight: 700; color: var(--red); white-space: nowrap; }
+
+.nav-bottom { position: absolute; left: 14px; right: 14px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; }
+.nav-mid-row { display: flex; align-items: flex-end; justify-content: space-between; }
+.nav-left-stack { display: flex; flex-direction: column; align-items: flex-start; }
+.nav-metric-slot { display: grid; grid-template-rows: 0fr; opacity: 0; transform: scale(0.94); transform-origin: left bottom; transition: grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+.nav-metric-slot.visible { grid-template-rows: 1fr; opacity: 1; transform: scale(1); }
+.nav-metric-slot-inner { overflow: hidden; padding-bottom: 8px; }
+.nav-metric-card { width: 78px; min-height: 70px; border-radius: 20px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.nav-metric-num { font-size: 33px; line-height: 0.96; font-weight: 500; letter-spacing: -0.03em; color: var(--text); will-change: transform, opacity; }
+.nav-metric-num.avg { font-size: 31px; }
+.nav-metric-num.over { color: var(--red); }
+.nav-metric-sub { margin-top: 3px; padding-left: 0.7px; font-size: 10px; font-weight: 500; letter-spacing: 1.4px; color: var(--muted); }
+.nav-recenter-pill { height: 44px; padding: 0 15px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text); opacity: 0; transform: translateY(8px) scale(0.94); transition: opacity 200ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.nav-recenter-pill.visible { opacity: 1; transform: translateY(0) scale(1); }
+.eta-strip { border-radius: 24px; padding: 10px; display: flex; align-items: center; gap: 8px; }
+.eta-info { flex: 1; min-width: 0; padding-left: 6px; }
+.eta-dur { font-size: 19px; font-weight: 600; color: var(--text); line-height: 1.15; }
+.eta-sub { margin-top: 3px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eta-btn { height: 42px; padding: 0 14px; border-radius: 14px; font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: var(--surface2); border: 0.5px solid transparent; color: var(--text); transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease; flex-shrink: 0; }
+.eta-btn.overview-active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.eta-btn.exit { background: var(--red-dim); border-color: rgba(255, 59, 48, 0.32); color: var(--red); }
+
+.severe-edge-glow {
+  position: absolute; inset: 0; z-index: 60; pointer-events: none; border-radius: 52px;
+  opacity: 0; transition: opacity 220ms ease;
+  box-shadow: inset 0 0 34px 10px rgba(255, 59, 48, 0.42);
+}
+.phone-screen[data-app="dark"] .severe-edge-glow { box-shadow: inset 0 0 36px 12px rgba(255, 69, 58, 0.46); }
+
+.dialog-scrim { position: absolute; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.40); display: flex; align-items: center; justify-content: center; padding: 0 22px; opacity: 0; pointer-events: none; transition: opacity 200ms ease; }
+.dialog-scrim.visible { opacity: 1; }
+.dialog-card { width: 100%; max-width: 300px; border-radius: 24px; padding: 18px 18px 14px; transform: scale(0.94); transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dialog-scrim.visible .dialog-card { transform: scale(1); }
+.dialog-title { font-size: 16.5px; font-weight: 600; color: var(--text); }
+.dialog-body { margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.dialog-actions { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dialog-btn { padding: 10px 0; text-align: center; font-size: 15px; font-weight: 600; border-radius: 12px; color: var(--muted); }
+.dialog-btn.destructive { color: var(--red); }
+
+/* Layer 6 — settings (rebuilt from SettingsScreen.kt + DESIGN_SYSTEM.md) */
+.settings-layer {
+  position: absolute; inset: 0; z-index: 75;
+  background: var(--bg);
+  opacity: 0; pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.settings-layer.visible { opacity: 1; }
+.settings-layer::before, .accel-layer::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 40px;
+  background: var(--bg); z-index: 3;
+}
+.slm-topbar { position: relative; z-index: 3; height: 56px; margin-top: 40px; padding: 0 16px; display: flex; align-items: center; gap: 10px; background: var(--bg); }
+.slm-back { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); background: var(--surface); border: 0.5px solid var(--hairline-strong); flex-shrink: 0; }
+.slm-title { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.slm-topbar .spacer { flex: 1; }
+.settings-scroll { position: absolute; left: 0; right: 0; top: 96px; bottom: 0; padding: 6px 16px 24px; overflow: hidden; }
+.settings-inner { will-change: transform; }
+.st-section { margin-top: 20px; }
+.st-section-title { font-size: 12px; font-weight: 500; color: var(--muted); padding: 0 0 6px 16px; }
+.st-card { border-radius: 20px; background: var(--surface); border: 0.5px solid var(--hairline); }
+.st-divider { height: 0.5px; background: var(--hairline); margin: 0 16px; }
+.st-seg-row { padding: 13px 10px; display: flex; flex-direction: column; gap: 10px; }
+.st-row-title { font-size: 14px; font-weight: 500; color: var(--text); padding-left: 6px; }
+.st-hint { font-size: 11px; color: var(--muted); padding-left: 6px; line-height: 1.45; }
+.st-toggle-row, .st-nav-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 16px; font-size: 14px; font-weight: 500; color: var(--text); }
+.st-nav-row { justify-content: flex-start; }
+.st-nav-row .grow { flex: 1; }
+.st-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.st-trailing { font-size: 12px; color: var(--accent); white-space: nowrap; }
+.st-trailing.muted { color: var(--muted); }
+.st-chevron { width: 16px; height: 16px; flex-shrink: 0; color: var(--dim); }
+.st-version { font-size: 12px; color: var(--muted); }
+
+/* Layer 7 — 0-100 acceleration (rebuilt from AccelScreen + docs/images/zero100.png) */
+.accel-layer { position: absolute; inset: 0; z-index: 76; background: var(--bg); opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+.accel-layer.visible { opacity: 1; }
+.accel-aux { font-size: 12px; font-weight: 500; color: var(--text); background: var(--surface); border: 0.5px solid var(--hairline-strong); border-radius: 999px; padding: 7px 12px; white-space: nowrap; }
+.accel-aux b { color: var(--accent); font-weight: 600; margin-left: 4px; }
+.accel-gauge { position: absolute; left: 50%; top: 168px; width: 300px; height: 300px; margin-left: -150px; }
+.accel-gauge canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.accel-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-top: 10px; }
+.accel-num { font-size: 84px; line-height: 0.95; font-weight: 300; letter-spacing: -0.04em; color: var(--text); }
+.accel-unit { margin-top: 12px; font-size: 11.5px; letter-spacing: 3px; color: var(--muted); font-weight: 500; }
+.accel-target { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.accel-status { position: absolute; left: 0; right: 0; top: 496px; text-align: center; font-size: 13px; color: var(--muted); }
+.accel-card { position: absolute; left: 16px; right: 16px; top: 540px; border-radius: 20px; background: var(--surface); border: 0.5px solid var(--hairline); display: grid; grid-template-columns: repeat(3, 1fr); }
+.accel-cell { padding: 14px 0; text-align: center; }
+.accel-cell + .accel-cell { border-left: 0.5px solid var(--hairline); }
+.accel-cell b { display: block; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+.accel-cell span { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.accel-cell.best b { color: var(--accent); }
+.accel-actions { position: absolute; left: 16px; right: 16px; bottom: 30px; display: flex; align-items: center; gap: 12px; }
+.accel-again { flex: 1; height: 46px; border-radius: 999px; background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent); font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
+.accel-reset { font-size: 13.5px; color: var(--muted); padding: 0 12px; }
+
+/* Simulated fingertip */
+.sim-cursor {
+  position: absolute; left: 0; top: 0; width: 32px; height: 32px; margin: -16px 0 0 -16px;
+  border-radius: 50%; z-index: 85; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(0, 122, 255, 0.28) 60%, rgba(0, 122, 255, 0) 100%);
+  box-shadow: 0 0 0 1.5px rgba(0, 122, 255, 0.72), 0 4px 12px rgba(0, 0, 0, 0.22);
+  will-change: transform, opacity;
+}
+.sim-cursor.visible { opacity: 1; }
+.sim-cursor.pressed {
+  background: radial-gradient(circle, rgba(0, 122, 255, 0.85) 0%, rgba(0, 122, 255, 0.35) 65%, rgba(0, 122, 255, 0) 100%);
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.95), 0 2px 8px rgba(0, 122, 255, 0.35);
+}
+.sim-ripple {
+  position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  border-radius: 50%; border: 2px solid var(--accent); z-index: 84; pointer-events: none; opacity: 0;
+}
+.pressed-ui { transform: scale(0.955) !important; }
+
+
+/* 主体定位覆盖：手机与放大表盘都由镜头写 transform；主体在标题之下 */
+.phone-wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; z-index: 1; will-change: transform, opacity; }
+.phone-note { display: none; }
+.macro {
+  position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0; z-index: 1;
+  width: var(--size); height: var(--size);
+  will-change: transform, opacity;
+}
+.macro .mg { position: absolute; inset: 0; }
+.macro { --text: var(--stage-ink); --muted: var(--stage-sub); --red: #FF453A; --red-dim: rgba(255, 69, 58, 0.18); }
+[data-stage="light"] .macro { --red: #FF3B30; --red-dim: rgba(255, 59, 48, 0.12); }
+.headline, .outro { z-index: 2; }
+
+
+/* 手机竖屏特写镜头的顶部柔化遮罩：桌面端完全不渲染 */
+.portrait-fade { display: none; }
+
+/* 触摸设备：左上角极简小图标保持轻度可见（尊重安全区，无底板无文字），方便点按暂停/重播/明暗 */
+@media (hover: none) and (pointer: coarse) {
+  .ctl {
+    opacity: 0.62;
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-left));
+  }
+  .ctl button { opacity: 0.85; }
+}
+
+/* ==========================================================================
+   4. Responsive — 手机竖屏与手机横屏（严格隔离，不影响桌面横屏）
+   ========================================================================== */
+@media (max-width: 820px) and (orientation: portrait) {
+  .headline, .headline.xl {
+    left: 6%; width: 88%; top: max(6.5%, env(safe-area-inset-top) + 26px);
+    transform: translateY(var(--ty, 0px));
+    text-align: center;
+    font-size: clamp(24px, 7.2vw, 40px);
+    z-index: 3;
+  }
+  .headline.center { top: 50%; transform: translate(-50%, calc(-50% + var(--ty, 0px))); }
+  .headline .sub { font-size: 0.42em; }
+  .outro { z-index: 3; }
+  .outro-word { font-size: clamp(46px, 14vw, 84px); }
+  .outro-links a { font-size: 14px; padding: 10px 18px; }
+  .macro { --size: min(46vh, 76vw, 340px) !important; }
+  .portrait-fade {
+    display: block;
+    position: absolute; left: 0; right: 0; top: 0;
+    height: calc(var(--p-top, 170px) + 42px);
+    z-index: 2; pointer-events: none;
+    background: linear-gradient(to bottom, var(--stage-bg) 0%, var(--stage-bg) 68%, transparent 100%);
+    opacity: 0;
+    transition: opacity 240ms ease;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .headline {
+    left: max(6%, env(safe-area-inset-left) + 20px);
+    width: 42%;
+    font-size: clamp(20px, 6.2vh, 36px);
+    line-height: 1.16;
+  }
+  .headline.xl { font-size: clamp(26px, 8.2vh, 48px); }
+  .headline.center {
+    left: 50%; width: 84%;
+    font-size: clamp(28px, 10vh, 56px);
+  }
+  .headline .sub { font-size: 0.40em; margin-top: 0.45em; }
+  .outro-word { font-size: clamp(36px, 14vh, 72px); }
+  .outro-sub { margin-top: 10px; font-size: clamp(13px, 3.8vh, 18px); }
+  .outro-links { margin-top: 20px; gap: 10px; }
+  .outro-links a { font-size: 13px; padding: 8px 18px; }
+  .macro { --size: min(74vh, 38vw, 320px) !important; }
+}
+
+</style>
+</head>
+<body>
+<noscript>
+  <div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:15px;line-height:1.7;background:#000;color:#F5F5F7">
+    这支产品短片需要 JavaScript 才能播放。<br>也可以打开同目录的 <a href="./interactive.html" style="color:#F5F5F7">interactive.html</a> 交互演示。
+  </div>
+</noscript>
+<div class="stage" id="stage">
+
+    <!-- Shared phone (scenes 03, 06–10) -->
+    <div class="phone-wrap" id="phoneWrap">
+      <div class="phone-bezel">
+        <i class="phone-btn action"></i>
+        <i class="phone-btn vol-up"></i>
+        <i class="phone-btn vol-down"></i>
+        <i class="phone-btn power"></i>
+        <div class="phone-screen" id="phoneScreen">
+
+          <div class="status-bar">
+            <span class="tabular">09:41</span>
+            <div class="dynamic-island"></div>
+            <div class="status-icons">
+              <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor" aria-hidden="true">
+                <rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="4.9" y="5.6" width="3.2" height="6.4" rx="1"/><rect x="9.8" y="2.8" width="3.2" height="9.2" rx="1"/><rect x="14.7" y="0" width="3.2" height="12" rx="1"/>
+              </svg>
+              <svg width="17" height="12" viewBox="0 0 17 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M1.3 4.3C3.1 2.6 5.7 1.6 8.5 1.6s5.4 1 7.2 2.7"/><path d="M4 7C5.2 5.9 6.8 5.3 8.5 5.3s3.3.6 4.5 1.7"/>
+                <circle cx="8.5" cy="10.1" r="1.2" fill="currentColor" stroke="none"/>
+              </svg>
+              <svg width="27" height="13" viewBox="0 0 27 13" fill="none" aria-hidden="true">
+                <rect x="0.6" y="0.6" width="22" height="11.8" rx="3.4" stroke="currentColor" stroke-opacity="0.42"/>
+                <rect x="2.2" y="2.2" width="15" height="8.6" rx="2.1" fill="currentColor"/>
+                <path d="M24.2 4.3v4.4c.8-.3 1.3-1.1 1.3-2.2s-.5-1.9-1.3-2.2Z" fill="currentColor" fill-opacity="0.42"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Layer 1: continuous vector map (stand-in for Baidu TextureMapView) -->
+          <div class="map-layer" id="mapLayer">
+            <canvas class="map-canvas" id="mapCanvas"></canvas>
+            <div class="map-feather-overlay" id="mapFeather"></div>
+          </div>
+
+          <!-- Layer 2: cruise home -->
+          <div class="cruise-layer" id="cruiseLayer">
+            <div class="corner-hotspot" id="cornerHotspot" aria-hidden="true"></div>
+            <div class="gauge-anchor">
+              <div class="gauge-with-sign">
+                <div class="gauge-box" id="gaugeBox">
+                  <canvas class="gauge-canvas" id="gaugeCanvas"></canvas>
+                  <div class="gauge-center">
+                    <div class="gauge-speed tabular" id="gaugeSpeed">80</div>
+                    <div class="gauge-unit">KM/H</div>
+                    <div class="gauge-badge-slot"><div class="status-badge" id="statusBadge">超速</div></div>
+                  </div>
+                </div>
+                <div class="limit-sign tabular" id="limitSign" style="--sign:58px">80</div>
+              </div>
+            </div>
+
+            <div class="cruise-lower" id="cruiseLower">
+              <div class="avg-pair-row" id="avgPairRow">
+                <div class="interval-circle" id="intervalCircle">
+                  <canvas id="intervalCanvas"></canvas>
+                  <div class="interval-circle-inner">
+                    <div class="interval-avg-num tabular" id="intervalAvgNum">75</div>
+                    <div class="interval-avg-label">区间平均</div>
+                  </div>
+                </div>
+                <div class="tl-wrap" id="pairedTlWrap"></div>
+              </div>
+              <div class="camera-capsule-wrap" id="cameraCapsuleWrap">
+                <div class="camera-capsule" id="cameraCapsule">
+                  <div class="mini-sign tabular" id="camMiniSign" style="width:36px;height:36px;border-width:4.3px;font-size:15.5px;">60</div>
+                  <span id="camIconSlot" style="display:inline-flex;color:var(--red);"></span>
+                  <span class="camera-text tabular"><span class="camera-dist" id="camDist">420 m</span><span class="camera-label" id="camLabel"> 后 · 测速拍照</span></span>
+                </div>
+              </div>
+              <div class="tl-wrap" id="standaloneTlWrap"></div>
+            </div>
+          </div>
+
+          <!-- Layer 3: expanded map chrome -->
+          <div class="map-chrome" id="mapChrome">
+            <div class="mc-topbar">
+              <div class="mc-circle-btn slm-card" id="mcCollapseBtn">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="mc-search-pill slm-card" id="mcSearchBtn">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="color:var(--muted)"><circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.8"/><path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span>搜索目的地</span>
+              </div>
+              <div class="mc-circle-btn slm-card" id="mcSettingsBtn">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
+                </svg>
+              </div>
+            </div>
+
+            <div class="mc-speed-card slm-card">
+              <div>
+                <div class="mc-speed-val tabular" id="mcSpeedVal">64</div>
+                <div class="mc-speed-unit">KM/H</div>
+              </div>
+              <div class="mini-sign tabular" style="width:44px;height:44px;border-width:5.2px;font-size:19px;">80</div>
+            </div>
+
+            <div class="mc-util-stack">
+              <div class="mc-util-btn slm-card" id="mcTrafficBtn" style="color:var(--muted)">
+                <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+                  <rect x="5" y="1.5" width="10" height="17" rx="4.2" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="10" cy="5.7" r="1.9" fill="currentColor" opacity="0.72"/>
+                  <circle cx="10" cy="10" r="1.9" fill="currentColor" opacity="0.72"/>
+                  <circle cx="10" cy="14.3" r="1.9" fill="currentColor" opacity="0.72"/>
+                </svg>
+              </div>
+              <div class="mc-util-btn slm-card" id="mcRecenterBtn">
+                <svg width="20" height="20" viewBox="0 0 22 22" fill="none">
+                  <circle cx="11" cy="11" r="4.6" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="11" cy="11" r="1.4" fill="currentColor"/>
+                  <path d="M11 2V5M11 17V20M2 11H5M17 11H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Layer 4: search + sub-POI + route preview -->
+          <div class="search-layer" id="searchLayer">
+            <div class="search-header">
+              <div class="search-back">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="search-input-box" id="searchInputBox">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="color:var(--muted);flex-shrink:0;"><circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.8"/><path d="M10.8 10.8L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span id="searchQueryText"></span><span class="search-cursor" id="searchCursor"></span>
+              </div>
+            </div>
+
+            <div class="search-results" id="searchResults">
+              <div class="poi-item">
+                <div class="poi-top"><span class="poi-name">昆山南站</span><span class="poi-dist tabular">24.6 公里</span></div>
+                <div class="poi-addr">苏州市昆山市创业路 · 火车站</div>
+                <div class="sub-chips">
+                  <span class="sub-chip" id="subChipMain">南广场进站口</span>
+                  <span class="sub-chip">P1 地下停车场</span>
+                  <span class="sub-chip">落客平台</span>
+                  <span class="sub-chip">北广场</span>
+                </div>
+              </div>
+              <div class="poi-item">
+                <div class="poi-top"><span class="poi-name">昆山南站·北广场</span><span class="poi-dist tabular">24.9 公里</span></div>
+                <div class="poi-addr">苏州市昆山市中华园路 · 广场</div>
+              </div>
+              <div class="poi-item">
+                <div class="poi-top"><span class="poi-name">昆山南站出租车上客点</span><span class="poi-dist tabular">24.7 公里</span></div>
+                <div class="poi-addr">苏州市昆山市昆山南站南广场西侧</div>
+              </div>
+            </div>
+
+            <div class="preview-pane" id="previewPane">
+              <div class="preview-chip-bar">
+                <span class="sub-chip">昆山南站</span>
+                <span class="sub-chip selected" id="previewChipActive">南广场进站口</span>
+                <span class="sub-chip">P1 停车场</span>
+                <span class="sub-chip">落客平台</span>
+              </div>
+              <div class="preview-map-box"><canvas id="previewCanvas"></canvas></div>
+              <div class="route-tabs" id="routeTabs">
+                <div class="route-tab active"><span class="rt-tag">推荐</span><span class="rt-time tabular">26 分钟</span><span class="rt-meta tabular">24.6 公里 · 11灯</span></div>
+                <div class="route-tab"><span class="rt-tag">大路多</span><span class="rt-time tabular">29 分钟</span><span class="rt-meta tabular">26.1 公里 · 8灯</span></div>
+                <div class="route-tab"><span class="rt-tag">少红绿灯</span><span class="rt-time tabular">31 分钟</span><span class="rt-meta tabular">27.4 公里 · 6灯</span></div>
+              </div>
+              <div class="start-nav-cta" id="startNavBtn">开始导航</div>
+            </div>
+          </div>
+
+          <div class="starting-nav-pill slm-card" id="startingNavPill">正在进入导航…</div>
+
+          <!-- Layer 5: NavHud -->
+          <div class="nav-hud" id="navHud">
+            <div class="nav-top-card slm-card">
+              <div class="nav-turn-row">
+                <div class="nav-turn-icon" id="navTurnIcon"></div>
+                <div class="nav-turn-info">
+                  <div class="nav-turn-dist-row"><span class="nav-turn-dist tabular" id="navTurnDist">680</span><span class="nav-turn-unit" id="navTurnUnit">米</span></div>
+                  <div class="nav-turn-road" id="navTurnRoad">前进西路</div>
+                </div>
+              </div>
+              <div class="nav-divider"></div>
+              <div class="nav-lane-tray" id="navLaneTray"></div>
+              <div class="nav-alert-expand" id="navAlertExpand">
+                <div class="nav-alert-inner">
+                  <div class="nav-divider"></div>
+                  <div class="nav-alert-row">
+                    <div class="mini-sign tabular" id="navAlertSign" style="width:34px;height:34px;border-width:4px;font-size:14.5px;">80</div>
+                    <span id="navAlertIcon" style="display:inline-flex;color:var(--red);"></span>
+                    <span class="nav-alert-label" id="navAlertLabel">前方测速拍照</span>
+                    <span class="nav-alert-dist tabular" id="navAlertDist">540 m</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="nav-bottom">
+              <div class="nav-mid-row">
+                <div class="nav-left-stack">
+                  <div class="nav-metric-slot visible" id="navLimitSlot">
+                    <div class="nav-metric-slot-inner">
+                      <div class="nav-metric-card slm-card">
+                        <div class="mini-sign tabular" id="navRoadLimitSign" style="width:38px;height:38px;border-width:4.5px;font-size:16.5px;">80</div>
+                        <div class="nav-metric-sub">限速</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="nav-metric-slot" id="navAvgSlot">
+                    <div class="nav-metric-slot-inner">
+                      <div class="nav-metric-card slm-card">
+                        <div class="nav-metric-num avg tabular" id="navAvgVal">76</div>
+                        <div class="nav-metric-sub">均速</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="nav-metric-card slm-card">
+                    <div class="nav-metric-num tabular" id="navSpeedVal">76</div>
+                    <div class="nav-metric-sub">KM/H</div>
+                  </div>
+                </div>
+                <div class="nav-recenter-pill slm-card" id="navRecenterPill">
+                  <svg width="17" height="17" viewBox="0 0 22 22" fill="none" style="color:var(--accent)"><circle cx="11" cy="11" r="4.6" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="11" r="1.4" fill="currentColor"/><path d="M11 2V5M11 17V20M2 11H5M17 11H20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span>回正</span>
+                </div>
+              </div>
+              <div class="eta-strip slm-card">
+                <div class="eta-info">
+                  <div class="eta-dur tabular" id="etaDur">26 分钟</div>
+                  <div class="eta-sub tabular" id="etaSub">23.4 公里 · 10:07 到达</div>
+                </div>
+                <div class="eta-btn" id="etaOverviewBtn">总览</div>
+                <div class="eta-btn exit" id="etaExitBtn">退出</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="severe-edge-glow" id="severeEdgeGlow"></div>
+
+          <div class="dialog-scrim" id="exitDialog">
+            <div class="dialog-card slm-card">
+              <div class="dialog-title">退出导航？</div>
+              <div class="dialog-body">将结束当前路线引导并返回地图浏览。</div>
+              <div class="dialog-actions">
+                <div class="dialog-btn">取消</div>
+                <div class="dialog-btn destructive" id="dialogConfirmExit">退出</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Layer 6: settings (rebuilt from SettingsScreen.kt) -->
+          <div class="settings-layer" id="settingsLayer">
+            <div class="slm-topbar">
+              <div class="slm-back" id="settingsBack">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="slm-title">设置</div>
+            </div>
+            <div class="settings-scroll" id="settingsScroll">
+              <div class="settings-inner" id="settingsInner">
+              <div class="st-section">
+                <div class="st-section-title">提醒</div>
+                <div class="st-card">
+                  <div class="st-seg-row">
+                    <div class="st-row-title">超速阈值</div>
+                    <div class="slm-seg" id="segThreshold" style="--n:5">
+                      <div class="slm-seg-thumb"></div>
+                      <span>+0%</span><span>+5%</span><span class="sel">+10%</span><span>+15%</span><span>+20%</span>
+                    </div>
+                  </div>
+                  <div class="st-divider"></div>
+                  <div class="st-toggle-row"><span>超速提示音</span><div class="slm-switch on"></div></div>
+                  <div class="st-divider"></div>
+                  <div class="st-toggle-row"><span>导航语音播报</span><div class="slm-switch on"></div></div>
+                  <div class="st-divider"></div>
+                  <div class="st-seg-row">
+                    <div class="st-row-title">播报内容</div>
+                    <div class="slm-seg" style="--n:2"><div class="slm-seg-thumb"></div><span class="sel">精简播报</span><span>百度原生</span></div>
+                  </div>
+                  <div class="st-divider"></div>
+                  <div class="st-seg-row">
+                    <div class="st-row-title">播报音色</div>
+                    <div class="slm-seg" style="--n:5"><div class="slm-seg-thumb"></div><span class="sel">默认</span><span>冰糖</span><span>茉莉</span><span>苏打</span><span>白桦</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="st-section">
+                <div class="st-section-title">显示</div>
+                <div class="st-card">
+                  <div class="st-toggle-row"><span>保持屏幕常亮</span><div class="slm-switch on"></div></div>
+                  <div class="st-divider"></div>
+                  <div class="st-seg-row">
+                    <div class="st-row-title">外观模式</div>
+                    <div class="slm-seg" id="segAppearance" style="--n:3">
+                      <div class="slm-seg-thumb"></div>
+                      <span class="sel" data-i="0">跟随系统</span><span data-i="1">浅色模式</span><span data-i="2">深色模式</span>
+                    </div>
+                  </div>
+                  <div class="st-divider"></div>
+                  <div class="st-seg-row">
+                    <div class="st-row-title">导航视角高度</div>
+                    <div class="slm-seg" style="--n:4"><div class="slm-seg-thumb"></div><span class="sel">自动</span><span>高视角</span><span>标准</span><span>近景</span></div>
+                    <div class="st-hint">近景可清晰显示地面车道线，高速行驶建议用自动或标准</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="st-section">
+                <div class="st-section-title">工具与服务</div>
+                <div class="st-card">
+                  <div class="st-nav-row" id="rowAccel">
+                    <span class="grow">零百加速</span>
+                    <svg class="st-chevron" viewBox="0 0 16 16" fill="none"><path d="M5.8 3.5L10.5 8L5.8 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                  <div class="st-divider"></div>
+                  <div class="st-nav-row">
+                    <span class="grow">数据服务与密钥</span>
+                    <i class="st-dot"></i>
+                    <svg class="st-chevron" viewBox="0 0 16 16" fill="none"><path d="M5.8 3.5L10.5 8L5.8 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="st-section">
+                <div class="st-section-title">关于</div>
+                <div class="st-card">
+                  <div class="st-toggle-row"><span>Velora</span><span class="st-version tabular">v3.0.0</span></div>
+                  <div class="st-divider"></div>
+                  <div class="st-nav-row">
+                    <span class="grow">GitHub</span>
+                    <span class="st-trailing">github.com/zouhhx/Velora</span>
+                    <svg class="st-chevron" viewBox="0 0 16 16" fill="none"><path d="M5.8 3.5L10.5 8L5.8 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </div>
+                </div>
+              </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Layer 7: 0-100 acceleration -->
+          <div class="accel-layer" id="accelLayer">
+            <div class="slm-topbar">
+              <div class="slm-back">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M12.4 4L6.8 10L12.4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </div>
+              <div class="slm-title">零百加速</div>
+              <div class="spacer"></div>
+              <div class="accel-aux">加速度计辅助计算<b>开</b></div>
+            </div>
+            <div class="accel-gauge">
+              <canvas id="accelCanvas"></canvas>
+              <div class="accel-center">
+                <div class="accel-num tabular" id="accelNum">5.42</div>
+                <div class="accel-unit">SEC</div>
+                <div class="accel-target">100 km/h</div>
+              </div>
+            </div>
+            <div class="accel-status">测试完成 · GPS 精度 2.8 m</div>
+            <div class="accel-card">
+              <div class="accel-cell"><b class="tabular">2.68 s</b><span>0-60</span></div>
+              <div class="accel-cell"><b class="tabular">5.42 s</b><span>0-100</span></div>
+              <div class="accel-cell best"><b class="tabular">5.42 s</b><span>历史最佳</span></div>
+            </div>
+            <div class="accel-actions">
+              <div class="accel-again">再来一次</div>
+              <div class="accel-reset">重置</div>
+            </div>
+          </div>
+
+          <div class="sim-cursor" id="simCursor"></div>
+          <div class="sim-ripple" id="simRipple"></div>
+          <div class="home-indicator"></div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-note" id="phoneNote">底图为矢量示意 · 实机为百度地图 SDK</div>
+
+    <!-- 放大表盘：限速牌沿弧滑动（主体之一） -->
+    <div class="macro" id="macro" style="--size: min(58vh, 42vw, 560px)">
+      <div class="mg" id="macroGauge">
+        <canvas class="mg-canvas"></canvas>
+        <div class="mg-center">
+          <div class="mg-speed tabular">40</div>
+          <div class="mg-unit">KM/H</div>
+          <div class="mg-badge-slot"><div class="status-badge">超速</div></div>
+        </div>
+        <div class="limit-sign tabular">40</div>
+      </div>
+    </div>
+
+    <div class="portrait-fade" id="portraitFade" aria-hidden="true"></div>
+    <div class="headline" id="headline"></div>
+
+    <div class="outro" id="outro">
+      <div class="outro-word">Velora</div>
+      <div class="outro-sub">极简巡航限速与导航仪表</div>
+      <div class="outro-links">
+        <a class="primary" href="https://github.com/zouhhx/Velora/releases" target="_blank" rel="noopener">下载 APK</a>
+        <a href="https://github.com/zouhhx/Velora" target="_blank" rel="noopener">GitHub 仓库</a>
+      </div>
+    </div>
+
+    <div class="ctl" id="ctl" data-state="playing">
+      <button type="button" id="ctlPlay" aria-label="暂停或继续">
+        <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="5" width="3.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="3.4" height="14" rx="1.2"/></svg>
+        <svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.4v13.2a1 1 0 0 0 1.53.85l10.6-6.6a1 1 0 0 0 0-1.7L9.53 4.55A1 1 0 0 0 8 5.4Z"/></svg>
+      </button>
+      <button type="button" id="ctlReplay" aria-label="从头重播">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 5V1.6L7 6.3l5 4.7V7.4c3.1 0 5.6 2.5 5.6 5.6S15.1 18.6 12 18.6 6.4 16.1 6.4 13H4.4c0 4.2 3.4 7.6 7.6 7.6s7.6-3.4 7.6-7.6S16.2 5.4 12 5.4Z"/></svg>
+      </button>
+      <button type="button" id="ctlTheme" aria-label="切换浅色或深色背景">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.3"/><path d="M12 3.7a8.3 8.3 0 0 1 0 16.6Z" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+  </div>
+
+<script>
+(() => {
+'use strict';
+
+/* ========================================================================
+   1. Utilities, easing, springs (SlmMotion tokens from ui/theme/Motion.kt)
+   ======================================================================== */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+const easeInOutCubic = (t) => { const x = clamp(t, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
+function severePulseAt(now) { return 0.78 + 0.22 * Math.cos((now / 900) * Math.PI); }
+/* 舞台主题（与手机里的 app 主题无关）：只影响背景、标题和放大表盘 */
+function stageDark() { return document.documentElement.getAttribute('data-stage') !== 'light'; }
+
+const MOTION = {
+  gauge: { d: 0.90, k: 110 },        // GaugeSpring
+  accel: { d: 0.90, k: 220 },        // AccelGaugeSpring
+  interactive: { d: 0.88, k: 420 },  // InteractiveSpring
+  map: { d: 1.0, k: 170 },           // MapTransitionSpring
+  snappy: { d: 0.82, k: 620 },       // SnappySpring
+  press: { d: 0.70, k: 900 },        // PressSpring
+};
+function mkSpring(spec, x = 0) { return { x, v: 0, target: x, d: spec.d, k: spec.k }; }
+function stepSpring(s, dt) {
+  if (REDUCED) { s.x = s.target; s.v = 0; return; }
+  const n = Math.max(1, Math.ceil(dt / 0.008));
+  const h = dt / n;
+  const c = 2 * s.d * Math.sqrt(s.k);
+  for (let i = 0; i < n; i++) {
+    const a = -s.k * (s.x - s.target) - c * s.v;
+    s.v += a * h;
+    s.x += s.v * h;
+  }
+  if (Math.abs(s.x - s.target) < 0.0005 && Math.abs(s.v) < 0.0005) { s.x = s.target; s.v = 0; }
+}
+function settleSprings(list) { list.forEach((s) => { s.x = s.target; s.v = 0; }); }
+
+/* ========================================================================
+   2. Palette for canvas-drawn surfaces
+   ======================================================================== */
+function palette(dark = stageDark()) {
+  return dark ? {
+    bg: '#000000', surface: '#1C1C1E', track: '#1F1F21', text: '#FFFFFF',
+    accent: '#0A84FF', blue: '#64D2FF', red: '#FF453A', green: '#30D158', amber: '#FF9F0A',
+    mapBg: '#0C0D10', mapBlock: '#14161B', mapPark: '#162419', mapWater: '#102235',
+    mapRoadMinor: '#1F222A', mapRoadMajor: '#2C303A', mapRoadCasing: '#181A20',
+    mapHighway: '#363C4A', mapLabel: 'rgba(255,255,255,0.42)',
+  } : {
+    bg: '#F2F2F7', surface: '#FFFFFF', track: '#D1D1D8', text: '#000000',
+    accent: '#007AFF', blue: '#32ADE6', red: '#FF3B30', green: '#34C759', amber: '#FF9500',
+    mapBg: '#ECEEF2', mapBlock: '#E2E5EC', mapPark: '#D7EAD7', mapWater: '#CDE2F7',
+    mapRoadMinor: '#FFFFFF', mapRoadMajor: '#FFFFFF', mapRoadCasing: '#CFD4DF',
+    mapHighway: '#F7DF9C', mapLabel: 'rgba(28,32,42,0.52)',
+  };
+}
+function hexToRgb(hex) { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; }
+function lerpColor(a, b, t) {
+  const x = hexToRgb(a), y = hexToRgb(b);
+  return `rgb(${Math.round(lerp(x[0], y[0], t))},${Math.round(lerp(x[1], y[1], t))},${Math.round(lerp(x[2], y[2], t))})`;
+}
+
+function setupHiDpi(canvas, w, h) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const cw = Math.max(1, Math.round(w * dpr)), ch = Math.max(1, Math.round(h * dpr));
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return ctx;
+}
+
+/* ========================================================================
+   3. Vector glyphs (LaneGuide.kt / CameraCapsule.kt paths)
+   ======================================================================== */
+function laneSvg(kind, size = 26) {
+  const paths = {
+    STRAIGHT: 'M 50 88 L 50 20 M 29 40 L 50 18 L 71 40',
+    LEFT: 'M 68 88 L 68 54 Q 68 38 52 38 L 22 38 M 38 21 L 20 38 L 38 55',
+    RIGHT: 'M 32 88 L 32 54 Q 32 38 48 38 L 78 38 M 62 21 L 80 38 L 62 55',
+    FORK_LEFT: 'M 65 88 L 65 18 M 50 34 L 65 17 L 80 34 M 65 66 Q 65 49 47 49 L 16 49 M 31 36 L 16 49 L 31 62',
+    FORK_RIGHT: 'M 35 88 L 35 18 M 20 34 L 35 17 L 50 34 M 35 66 Q 35 49 53 49 L 84 49 M 69 36 L 84 49 L 69 62',
+    UTURN_LEFT: 'M 72 88 L 72 44 Q 72 25 53 25 L 18 25 M 31 13 L 16 25 L 31 37 M 72 64 C 72 44 34 44 34 62 L 34 80 M 21 68 L 34 82 L 47 68',
+  };
+  const d = paths[kind] || paths.STRAIGHT;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" fill="none"><path d="${d}" stroke="currentColor" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function camSvg(isInterval, size = 20) {
+  if (isInterval) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9V13L14.6 14.6M9.5 3H14.5M12 3V5.5"/></svg>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10L21 8V16L16 14Z"/><circle cx="9.5" cy="12" r="2.4"/></svg>`;
+}
+function flowSvg(flow, size = 12) {
+  const map = {
+    STRAIGHT: 'M10 17V4M10 4L6 8M10 4L14 8',
+    LEFT: 'M17 10H3M3 10L7.5 5.5M3 10L7.5 14.5',
+    RIGHT: 'M3 10H17M17 10L12.5 5.5M17 10L12.5 14.5',
+  };
+  return `<svg width="${size}" height="${size}" viewBox="0 0 20 20" fill="none" style="color:var(--text);opacity:0.66"><path d="${map[flow] || map.STRAIGHT}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function trafficLightHtml(rows, compact) {
+  if (!rows || !rows.length) return '';
+  const multi = rows.length > 1;
+  const cls = `tl-capsule${multi ? ' multi' : ''}${compact ? ' compact' : ''}`;
+  const lines = rows.map((r) => {
+    const txt = r.state === 'RED' ? '红' : r.state === 'YELLOW' ? '黄' : '绿';
+    const clr = r.state === 'RED' ? 'var(--red)' : r.state === 'YELLOW' ? 'var(--amber)' : 'var(--green)';
+    return `<div class="tl-row">${r.flow ? flowSvg(r.flow, compact ? 11 : 13) : ''}
+      <span class="tl-dot${r.state === 'RED' ? ' red' : ''}"></span>
+      <span class="tl-dot${r.state === 'YELLOW' ? ' amber' : ''}"></span>
+      <span class="tl-dot${r.state === 'GREEN' ? ' green' : ''}"></span>
+      <span class="tl-state-txt" style="color:${clr}">${txt}</span>
+      <span class="tl-sec tabular">${r.sec}</span></div>`;
+  }).join('');
+  return `<div class="${cls}">${lines}</div>`;
+}
+
+/* ========================================================================
+   4. Vector street map — a stand-in for the Baidu TextureMapView
+   ======================================================================== */
+const NAV_ROUTE_START_Y = 160;
+const NAV_DEST_Y = -1580;
+const CROSS_ROAD_NAMES = ['创业路', '昆太路', '中华园路', '江浦路', '玉山大道', '柏庐路', '同丰西路'];
+
+/* 路线几何（世界坐标，道路网格 step = 140）。推荐沿中轴大道直行；
+   备选在路口拐进相邻街道再拐回——拐点全部落在网格道路上，不斜穿街区。 */
+const ROUTE_PATHS = [
+  [[0, 160], [0, -1580]],                                                        /* 推荐 */
+  [[0, 160], [0, -980], [140, -980], [140, -1260], [280, -1260], [280, -1400], [0, -1400], [0, -1580]],   /* 大路多 */
+  [[0, 160], [0, -700], [-140, -700], [-140, -1120], [-280, -1120], [-280, -1400], [0, -1400], [0, -1580]],   /* 少红绿灯 */
+];
+function routeXAt(idx, y) {
+  const pts = ROUTE_PATHS[idx];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    if (y <= y0 && y >= y1) return y0 === y1 ? x0 : x0 + (x1 - x0) * ((y0 - y) / (y0 - y1));
+  }
+  return 0;
+}
+/* 沿路线描一段 [yTo, yFrom] 区间（y 沿行驶方向单调递减），用于已走过 / 未走过 / 区间测速各段 */
+function traceRoute(ctx, idx, yFrom, yTo) {
+  const pts = ROUTE_PATHS[idx];
+  ctx.beginPath();
+  let pen = false;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    const hi = Math.min(y0, yFrom), lo = Math.max(y1, yTo);
+    if (hi < lo) continue;
+    const span = y0 - y1;
+    const xa = span ? x0 + (x1 - x0) * ((y0 - hi) / span) : x0;
+    const xb = span ? x0 + (x1 - x0) * ((y0 - lo) / span) : x1;
+    if (!pen) { ctx.moveTo(xa, hi); pen = true; }
+    ctx.lineTo(xb, lo);
+  }
+}
+
+function blockHash(gx, gy) {
+  let n = (gx * 374761393 + gy * 668265263) | 0;
+  n = ((n ^ (n >> 13)) * 1274126177) | 0;
+  return ((n ^ (n >> 16)) >>> 0) % 100;
+}
+
+function drawDotMarker(ctx, x, y, color, hasCenterDot, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.20;
+  ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.beginPath(); ctx.arc(0, 0, 8.6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.8; ctx.stroke();
+  if (hasCenterDot) { ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(0, 0, 2.8, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawVectorMap(ctx, w, h, o) {
+  const P = palette(o.dark);
+  ctx.save();
+  ctx.fillStyle = P.mapBg;
+  ctx.fillRect(0, 0, w, h);
+
+  const z = Math.max(o.zoom || 1.0, 0.14);
+  const tilt = clamp(o.tilt || 0, 0, 1);
+  const ovT = clamp(o.overviewT || 0, 0, 1);
+  const tiltScaleY = lerp(1, 0.72, tilt);
+  const camY = o.camWorldY || 0;
+  const carY = o.carWorldY || 0;
+  const routeStartY = o.routeStartY != null ? o.routeStartY : NAV_ROUTE_START_Y;
+  const destY = o.destWorldY != null ? o.destWorldY : NAV_DEST_Y;
+
+  const cx = w * 0.5 + (o.panX || 0);
+  const baseCyFrac = o.cyFrac != null ? o.cyFrac : lerp(0.50, 0.56, ovT);
+  const cy = h * lerp(baseCyFrac, 0.64, tilt) + (o.panY || 0);
+
+  ctx.translate(cx, cy);
+  ctx.scale(z, z * tiltScaleY);
+  ctx.translate(0, -camY);
+
+  const halfW = (w * 0.75 + Math.abs(o.panX || 0)) / z + 280;
+  const halfH = (h * 0.85 + Math.abs(o.panY || 0)) / (z * tiltScaleY) + 320;
+  const minX = -halfW, maxX = halfW, minY = camY - halfH, maxY = camY + halfH;
+  const step = 140;
+  const gxMin = Math.floor(minX / step) - 1, gxMax = Math.ceil(maxX / step) + 1;
+  const gyMin = Math.floor(minY / step) - 1, gyMax = Math.ceil(maxY / step) + 1;
+
+  // Parks
+  ctx.fillStyle = P.mapPark;
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    for (let gx = gxMin; gx <= gxMax; gx++) {
+      if (blockHash(gx, gy) < 20) {
+        const leftPad = gx === 0 ? 22 : 14;
+        const rightPad = gx === -1 ? 22 : 14;
+        ctx.beginPath();
+        ctx.roundRect(gx * step + leftPad, gy * step + 14, step - leftPad - rightPad, step - 28, 14);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Canals
+  ctx.strokeStyle = P.mapWater;
+  ctx.lineWidth = 30;
+  ctx.lineCap = 'round';
+  const canalStart = Math.floor(gyMin / 10) * 10 - 3;
+  for (let gy = canalStart; gy <= gyMax + 10; gy += 10) {
+    const cyRiver = gy * step + 70;
+    ctx.beginPath();
+    ctx.moveTo(minX, cyRiver + 24);
+    ctx.bezierCurveTo(minX * 0.3, cyRiver - 38, maxX * 0.3, cyRiver + 42, maxX, cyRiver - 18);
+    ctx.stroke();
+  }
+
+  // Minor grid
+  ctx.strokeStyle = P.mapRoadCasing;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  for (let gx = gxMin; gx <= gxMax; gx++) { if (gx === 0) continue; ctx.moveTo(gx * step, minY); ctx.lineTo(gx * step, maxY); }
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    if (((gy % 4) + 4) % 4 === 0) continue;
+    ctx.moveTo(minX, gy * step); ctx.lineTo(maxX, gy * step);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = P.mapRoadMinor;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+
+  // Major cross avenues
+  ctx.strokeStyle = P.mapRoadCasing;
+  ctx.lineWidth = 20;
+  ctx.beginPath();
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    if (((gy % 4) + 4) % 4 !== 0) continue;
+    ctx.moveTo(minX, gy * step); ctx.lineTo(maxX, gy * step);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = P.mapRoadMajor;
+  ctx.lineWidth = 15;
+  ctx.stroke();
+
+  // Central avenue
+  ctx.strokeStyle = P.mapRoadCasing;
+  ctx.lineWidth = 28;
+  ctx.beginPath(); ctx.moveTo(0, minY); ctx.lineTo(0, maxY); ctx.stroke();
+  ctx.strokeStyle = P.mapRoadMajor;
+  ctx.lineWidth = 22;
+  ctx.stroke();
+
+  // Optional traffic overlay (stand-in for the Baidu traffic layer)
+  const traffic = clamp(o.traffic || 0, 0, 1);
+  if (traffic > 0.01) {
+    ctx.save();
+    ctx.globalAlpha = traffic * 0.92;
+    ctx.lineCap = 'round';
+    const seg = 140;
+    const start = Math.floor(minY / seg) * seg;
+    for (let y = start; y < maxY; y += seg) {
+      const h1 = blockHash(7, Math.round(y / seg));
+      ctx.strokeStyle = h1 < 52 ? P.green : h1 < 80 ? P.amber : P.red;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(-7, y + 8); ctx.lineTo(-7, y + seg - 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(7, y + 8); ctx.lineTo(7, y + seg - 8); ctx.stroke();
+    }
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      if (((gy % 4) + 4) % 4 !== 0) continue;
+      const h2 = blockHash(Math.round(gy / 4), 3);
+      ctx.strokeStyle = h2 < 60 ? P.green : h2 < 85 ? P.amber : P.red;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(minX, gy * step); ctx.lineTo(maxX, gy * step); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Ground lane dashes
+  const dashAlpha = clamp((z - 0.50) / 0.36, 0, 1);
+  if (dashAlpha > 0.01) {
+    const dashPeriod = 28;
+    const dashStart = Math.floor(minY / dashPeriod) * dashPeriod;
+    const dashEnd = Math.ceil(maxY / dashPeriod) * dashPeriod;
+    ctx.save();
+    ctx.globalAlpha = dashAlpha;
+    ctx.strokeStyle = o.dark ? 'rgba(255,255,255,0.18)' : 'rgba(130,140,160,0.32)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([14, 14]);
+    ctx.beginPath();
+    ctx.moveTo(-5.5, dashStart); ctx.lineTo(-5.5, dashEnd);
+    ctx.moveTo(5.5, dashStart); ctx.lineTo(5.5, dashEnd);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Labels
+  const labelAlpha = clamp((z - 0.24) / 0.32, 0.35, 1);
+  ctx.save();
+  ctx.globalAlpha = labelAlpha;
+  ctx.fillStyle = P.mapLabel;
+  ctx.font = '600 12px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+  for (let gy = gyMin; gy <= gyMax; gy++) {
+    const mod4 = ((gy % 4) + 4) % 4;
+    if (mod4 === 0) {
+      const idx = ((Math.floor(gy / 4) % CROSS_ROAD_NAMES.length) + CROSS_ROAD_NAMES.length) % CROSS_ROAD_NAMES.length;
+      ctx.fillText(CROSS_ROAD_NAMES[idx], -118, gy * step - 14);
+    }
+    if (((gy % 3) + 3) % 3 === 0) ctx.fillText('前进西路', 20, gy * step + 54);
+  }
+  ctx.restore();
+
+  // Route
+  if (o.showRoute) {
+    const casingW = o.routeW != null ? o.routeW * 1.72 : lerp(13, 24, ovT);
+    const mainW = o.routeW != null ? o.routeW : lerp(7.5, 14, ovT);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const idx = o.routeIdx || 0;
+    if (o.navMode) {
+      if (carY < routeStartY) {
+        ctx.strokeStyle = o.dark ? 'rgba(142,142,147,0.35)' : 'rgba(142,142,147,0.30)';
+        ctx.lineWidth = mainW;
+        traceRoute(ctx, idx, routeStartY, carY); ctx.stroke();
+      }
+      ctx.strokeStyle = o.dark ? 'rgba(48,209,88,0.28)' : 'rgba(52,199,89,0.22)';
+      ctx.lineWidth = casingW;
+      traceRoute(ctx, idx, carY, destY); ctx.stroke();
+      ctx.strokeStyle = P.green;
+      ctx.lineWidth = mainW;
+      traceRoute(ctx, idx, carY, destY); ctx.stroke();
+      const ambStart = -980, ambEnd = -1240;
+      if (carY > ambEnd) {
+        ctx.strokeStyle = P.amber;
+        ctx.lineWidth = mainW;
+        traceRoute(ctx, idx, Math.min(carY, ambStart), ambEnd); ctx.stroke();
+      }
+    } else {
+      /* 路线预览：三套方案同时在图上，选中的高亮，切换方案时交叉淡入淡出 */
+      const sel = o.routeSel || [1, 0, 0];
+      [0, 1, 2].sort((a, b) => sel[a] - sel[b]).forEach((i) => {
+        const s = sel[i];
+        ctx.save();
+        ctx.globalAlpha = (1 - s) * 0.85;
+        ctx.strokeStyle = 'rgb(142,142,147)';
+        ctx.lineWidth = mainW * 0.7;
+        traceRoute(ctx, i, routeStartY, destY); ctx.stroke();
+        ctx.globalAlpha = s;
+        ctx.strokeStyle = o.dark ? 'rgba(10,132,255,0.32)' : 'rgba(0,122,255,0.22)';
+        ctx.lineWidth = casingW;
+        traceRoute(ctx, i, routeStartY, destY); ctx.stroke();
+        ctx.strokeStyle = P.accent;
+        ctx.lineWidth = mainW;
+        traceRoute(ctx, i, routeStartY, destY); ctx.stroke();
+        ctx.restore();
+      });
+    }
+    drawDotMarker(ctx, 0, destY, P.red, true, o.markerScale != null ? o.markerScale : lerp(1.0, 2.25, ovT));
+  }
+
+  // Car marker
+  const markerScale = o.markerScale != null ? o.markerScale : lerp(1.0, 2.15, ovT);
+  const carX = routeXAt(o.routeIdx || 0, carY);
+  if (o.navMode) {
+    ctx.save();
+    ctx.translate(carX, carY);
+    ctx.scale(markerScale, markerScale);
+    ctx.fillStyle = o.dark ? 'rgba(10,132,255,0.24)' : 'rgba(0,122,255,0.18)';
+    ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = 'rgba(0,0,0,0.22)';
+    ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = P.accent;
+    ctx.beginPath(); ctx.moveTo(0, -8.5); ctx.lineTo(7, 6.5); ctx.lineTo(0, 3.2); ctx.lineTo(-7, 6.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  } else {
+    drawDotMarker(ctx, carX, carY, P.accent, false, markerScale);
+  }
+
+  ctx.restore();
+}
+
+/* ========================================================================
+   5. Gauges — SpeedGauge.kt / IntervalAvgCircle.kt geometry
+   ======================================================================== */
+function drawGauge(ctx, size, frac, overT, pulseAlpha, hasSpeed, searchAlpha, dark) {
+  const P = palette(dark);
+  ctx.clearRect(0, 0, size, size);
+  const stroke = size * 0.0405;
+  const r = (size - stroke) / 2;
+  const c = size / 2;
+  const startRad = (45 * Math.PI) / 180;
+  const fullSweep = (270 * Math.PI) / 180;
+
+  ctx.save();
+  ctx.globalAlpha = hasSpeed ? 1 : searchAlpha;
+  ctx.strokeStyle = P.track;
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(c, c, r, startRad, startRad + fullSweep, false); ctx.stroke();
+  ctx.restore();
+
+  if (hasSpeed && frac > 0.002) {
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, lerpColor(P.accent, P.red, overT));
+    grad.addColorStop(1, lerpColor(P.blue, P.red, overT));
+    ctx.save();
+    ctx.globalAlpha = pulseAlpha;
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = stroke;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(c, c, r, startRad, startRad + fullSweep * clamp(frac, 0, 1), false); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawIntervalRing(ctx, diameter, frac, overT, pulseAlpha, dark) {
+  const P = palette(dark);
+  ctx.clearRect(0, 0, diameter, diameter);
+  const stroke = diameter * 0.0667;
+  const r = (diameter - stroke) / 2;
+  const c = diameter / 2;
+  ctx.strokeStyle = P.track;
+  ctx.lineWidth = stroke;
+  ctx.beginPath(); ctx.arc(c, c, r, 0, Math.PI * 2); ctx.stroke();
+  if (frac > 0.002) {
+    ctx.save();
+    ctx.globalAlpha = pulseAlpha;
+    ctx.strokeStyle = lerpColor(P.accent, P.red, overT);
+    ctx.lineWidth = stroke;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(c, c, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(frac, 0, 1), false); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawAccelGauge(ctx, size, frac, dark) {
+  const P = palette(dark);
+  ctx.clearRect(0, 0, size, size);
+  const stroke = size * 0.0405;
+  const r = (size - stroke) / 2;
+  const c = size / 2;
+  const startRad = (45 * Math.PI) / 180;
+  const fullSweep = (270 * Math.PI) / 180;
+  ctx.strokeStyle = P.track;
+  ctx.lineWidth = stroke;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(c, c, r, startRad, startRad + fullSweep, false); ctx.stroke();
+  if (frac > 0.002) {
+    ctx.strokeStyle = P.accent;
+    ctx.beginPath(); ctx.arc(c, c, r, startRad, startRad + fullSweep * clamp(frac, 0, 1), false); ctx.stroke();
+  }
+}
+
+/* ========================================================================
+   6. Macro gauge (film-scale SpeedGauge + orbiting LimitSign)
+   ======================================================================== */
+class MacroGauge {
+  constructor(root) {
+    this.root = root;
+    this.canvas = root.querySelector('.mg-canvas');
+    this.speedEl = root.querySelector('.mg-speed');
+    this.badge = root.querySelector('.status-badge');
+    this.sign = root.querySelector('.limit-sign');
+    this.frac = mkSpring(MOTION.gauge, 0);
+    this.angle = mkSpring(MOTION.snappy, 180);
+    this.pop = mkSpring(MOTION.snappy, 1);
+    this.overT = { x: 0 };
+    this.prevSevere = false;
+    this.size = 0;
+    this.signSize = 0;
+    this.springs = [this.frac, this.angle, this.pop];
+  }
+  measure() {
+    /* offsetWidth：不受场景缩放（镜头缓推 / 淡入）影响，否则弧线与限速牌会按缩放后的尺寸错位 */
+    this.size = this.root.offsetWidth || 0;
+    this.signSize = this.sign.offsetWidth || this.size * 0.213;
+  }
+  set(s, dt) {
+    if (!this.size) this.measure();
+    const size = this.size;
+    const ctx = setupHiDpi(this.canvas, size, size);
+    const isOver = s.hasSpeed && (s.over === 'OVER' || s.over === 'SEVERE');
+    const isSevere = s.hasSpeed && s.over === 'SEVERE';
+
+    this.frac.target = s.hasSpeed ? clamp(s.speed / 160, 0, 1) : 0;
+    stepSpring(this.frac, dt);
+    this.overT.x = lerp(this.overT.x, isOver ? 1 : 0, clamp(dt * 9, 0, 1));
+    if (isSevere && !this.prevSevere) { this.pop.x = 1.035; this.pop.v = 0; }
+    this.prevSevere = isSevere;
+    stepSpring(this.pop, dt);
+
+    const pulse = isSevere ? s.pulse : 1;
+    drawGauge(ctx, size, this.frac.x, this.overT.x, pulse, s.hasSpeed, s.searchPulse, stageDark());
+
+    this.speedEl.textContent = s.hasSpeed ? String(Math.round(s.speed)) : '—';
+    this.speedEl.className = `mg-speed tabular${!s.hasSpeed ? ' searching' : isOver ? ' over' : ''}`;
+    this.speedEl.style.opacity = s.hasSpeed ? pulse.toFixed(3) : s.searchPulse.toFixed(3);
+    this.root.style.transform = `scale(${this.pop.x.toFixed(4)})`;
+
+    this.badge.classList.toggle('visible', isOver);
+    this.badge.classList.toggle('severe', isSevere);
+    this.badge.textContent = isSevere ? '超速 · 前方测速' : '超速';
+    this.badge.style.opacity = isOver ? pulse.toFixed(3) : '';
+
+    const hasLimit = s.limit != null && s.limit > 0;
+    if (hasLimit) {
+      this.angle.target = 45 + 270 * clamp(s.limit / 160, 0, 1);
+      this.sign.textContent = String(s.limit);
+    }
+    if (typeof s.signAngle === 'number') {
+      /* 场景直接给出角度：限速牌与码表用同一条缓动、同一个时长滑行 */
+      this.angle.x = s.signAngle; this.angle.target = s.signAngle; this.angle.v = 0;
+    } else {
+      stepSpring(this.angle, dt);
+    }
+    this.sign.classList.toggle('visible', hasLimit);
+    const orbitR = size * 0.47975 - this.signSize * 0.20;
+    const rad = (this.angle.x * Math.PI) / 180;
+    this.sign.style.transform = `translate3d(${(Math.cos(rad) * orbitR).toFixed(1)}px, ${(Math.sin(rad) * orbitR).toFixed(1)}px, 0) scale(${hasLimit ? 1 : 0.7})`;
+  }
+}
+
+/* ========================================================================
+   7. Phone — DOM refs, state, per-frame apply
+   ======================================================================== */
+const el = {
+  phoneWrap: $('phoneWrap'), phoneNote: $('phoneNote'), phoneScreen: $('phoneScreen'),
+  mapLayer: $('mapLayer'), mapFeather: $('mapFeather'), mapCanvas: $('mapCanvas'),
+  cruiseLayer: $('cruiseLayer'), gaugeBox: $('gaugeBox'), gaugeCanvas: $('gaugeCanvas'),
+  gaugeSpeed: $('gaugeSpeed'), statusBadge: $('statusBadge'), limitSign: $('limitSign'),
+  cruiseLower: $('cruiseLower'), avgPairRow: $('avgPairRow'), intervalCircle: $('intervalCircle'),
+  intervalCanvas: $('intervalCanvas'), intervalAvgNum: $('intervalAvgNum'),
+  pairedTlWrap: $('pairedTlWrap'),
+  cameraCapsuleWrap: $('cameraCapsuleWrap'), camMiniSign: $('camMiniSign'), camIconSlot: $('camIconSlot'),
+  camDist: $('camDist'), camLabel: $('camLabel'), standaloneTlWrap: $('standaloneTlWrap'),
+  mapChrome: $('mapChrome'), mcSearchBtn: $('mcSearchBtn'), mcSettingsBtn: $('mcSettingsBtn'),
+  mcTrafficBtn: $('mcTrafficBtn'), mcSpeedVal: $('mcSpeedVal'),
+  searchLayer: $('searchLayer'), searchQueryText: $('searchQueryText'), searchCursor: $('searchCursor'),
+  searchResults: $('searchResults'), subChipMain: $('subChipMain'), previewPane: $('previewPane'),
+  previewCanvas: $('previewCanvas'), routeTabs: $('routeTabs'), startNavBtn: $('startNavBtn'),
+  startingNavPill: $('startingNavPill'),
+  navHud: $('navHud'), navTurnIcon: $('navTurnIcon'), navTurnDist: $('navTurnDist'),
+  navTurnUnit: $('navTurnUnit'), navTurnRoad: $('navTurnRoad'), navLaneTray: $('navLaneTray'),
+  navAlertExpand: $('navAlertExpand'), navAlertSign: $('navAlertSign'), navAlertIcon: $('navAlertIcon'),
+  navAlertLabel: $('navAlertLabel'), navAlertDist: $('navAlertDist'),
+  navAvgSlot: $('navAvgSlot'), navAvgVal: $('navAvgVal'), navSpeedVal: $('navSpeedVal'),
+  navRecenterPill: $('navRecenterPill'), etaDur: $('etaDur'), etaSub: $('etaSub'),
+  etaOverviewBtn: $('etaOverviewBtn'), etaExitBtn: $('etaExitBtn'),
+  severeEdgeGlow: $('severeEdgeGlow'), exitDialog: $('exitDialog'), dialogConfirmExit: $('dialogConfirmExit'),
+  settingsLayer: $('settingsLayer'), settingsScroll: $('settingsScroll'), settingsInner: $('settingsInner'), settingsBack: $('settingsBack'),
+  segAppearance: $('segAppearance'), rowAccel: $('rowAccel'),
+  accelLayer: $('accelLayer'), accelCanvas: $('accelCanvas'), accelNum: $('accelNum'),
+  simCursor: $('simCursor'), simRipple: $('simRipple'),
+};
+
+const NAV_LANES = [
+  { kind: 'LEFT', rec: false }, { kind: 'STRAIGHT', rec: true },
+  { kind: 'FORK_RIGHT', rec: true }, { kind: 'RIGHT', rec: false },
+];
+el.navTurnIcon.innerHTML = laneSvg('STRAIGHT', 48);
+el.navLaneTray.innerHTML = NAV_LANES.map((l) => `<div class="nav-lane-cell${l.rec ? ' rec' : ''}">${laneSvg(l.kind, 26)}</div>`).join('');
+
+const S = {
+  gaugeFrac: mkSpring(MOTION.gauge, 80 / 160),
+  limitAngle: mkSpring(MOTION.gauge, 180),
+  intervalFrac: mkSpring(MOTION.gauge, 0),
+  mapExpand: mkSpring(MOTION.map, 0),
+  severePop: mkSpring(MOTION.snappy, 1),
+  navSeverePop: mkSpring(MOTION.snappy, 1),
+};
+const ALL_SPRINGS = [S.gaugeFrac, S.limitAngle, S.intervalFrac, S.mapExpand, S.severePop, S.navSeverePop];
+const smooth = { overT: 0, intervalOverT: 0, traffic: 0, scroll: 0, seg: 0, accel: 0 };
+
+/* Per-frame phone state, written by the active scene. */
+const ph = {
+  dark: true,
+  cruise: false, hasSpeed: true, speed: 80, limit: 80, over: 'NORMAL',
+  intervalAvg: null, camera: null, tl: null,
+  mapExpand: 0, mapChrome: false, mcSpeed: 64, trafficOn: false,
+  search: false, searchInstantExit: false, query: '', resultsReady: false,
+  chipSelected: false, preview: false, routeTab: 0, routeSel: [1, 0, 0],
+  startingPill: false,
+  navHud: false, navBanner: null, navSpeed: 76, navSpeedState: 'NORMAL', navAvg: null,
+  navOverview: false, navDetached: false, navTurnDist: '1.9', navTurnUnit: '公里',
+  navRoad: '沿前进西路直行', etaDur: '26 分钟', etaSub: '23.4 公里 · 10:07 到达',
+  dialog: false,
+  settings: false, settingsScroll: 0, appearanceIdx: 0,
+  accel: false, accelT: 0,
+  cursor: null,
+};
+const mapCam = {
+  zoom: 1.0, tilt: 0, overviewT: 0, camWorldY: 0, carWorldY: 0,
+  routeStartY: NAV_ROUTE_START_Y, destWorldY: NAV_DEST_Y,
+  showRoute: false, navMode: false, routeIdx: 0, panX: 0, panY: 0, traffic: 0, dark: true,
+};
+
+let prevSevere = false, prevNavSevere = false;
+let lastCamKey = '', lastTlKey = '', lastNavAlertKey = '', lastRouteTab = -1;
+let rippleStart = -1, rippleX = 0, rippleY = 0;
+
+function renderPreviewMap() {
+  const box = el.previewCanvas.parentElement;
+  if (!box || box.clientWidth === 0) return;
+  const ctx = setupHiDpi(el.previewCanvas, box.clientWidth, box.clientHeight);
+  /* 与导航同一份世界坐标路线：预览里看到的就是导航要走的 */
+  drawVectorMap(ctx, box.clientWidth, box.clientHeight, {
+    zoom: 0.24, tilt: 0, overviewT: 0, cyFrac: 0.5,
+    camWorldY: (NAV_ROUTE_START_Y + NAV_DEST_Y) / 2, carWorldY: NAV_ROUTE_START_Y,
+    routeStartY: NAV_ROUTE_START_Y, destWorldY: NAV_DEST_Y, showRoute: true, navMode: false,
+    routeIdx: ph.routeTab, routeSel: ph.routeSel, routeW: 13, markerScale: 2.2,
+    panX: 0, panY: 0, traffic: 0, dark: ph.dark,
+  });
+}
+
+function applyPhone(dt, now, T) {
+  const severePulse = severePulseAt(now);
+  const searchPulse = 0.615 + 0.165 * Math.cos((now / 1400) * Math.PI);
+
+  el.phoneScreen.setAttribute('data-app', ph.dark ? 'dark' : 'light');
+
+  /* ---- layer visibility ---- */
+  el.cruiseLayer.classList.toggle('hidden', !ph.cruise);
+  el.mapChrome.classList.toggle('visible', ph.mapChrome);
+  el.searchLayer.classList.toggle('instant-exit', !!ph.searchInstantExit);
+  el.searchLayer.classList.toggle('visible', !!ph.search);
+  el.startingNavPill.classList.toggle('visible', !!ph.startingPill);
+  el.navHud.classList.toggle('visible', !!ph.navHud);
+  el.exitDialog.classList.toggle('visible', !!ph.dialog);
+  el.settingsLayer.classList.toggle('visible', !!ph.settings);
+  el.accelLayer.classList.toggle('visible', !!ph.accel);
+
+  /* ---- cruise home ---- */
+  const isOver = ph.cruise && ph.hasSpeed && (ph.over === 'OVER' || ph.over === 'SEVERE');
+  const isSevere = ph.cruise && ph.hasSpeed && ph.over === 'SEVERE';
+  S.gaugeFrac.target = ph.cruise && ph.hasSpeed ? clamp(ph.speed / 160, 0, 1) : 0;
+  stepSpring(S.gaugeFrac, dt);
+  smooth.overT = lerp(smooth.overT, isOver ? 1 : 0, clamp(dt * 9, 0, 1));
+  if (isSevere && !prevSevere) { S.severePop.x = 1.035; S.severePop.v = 0; }
+  prevSevere = isSevere;
+  stepSpring(S.severePop, dt);
+
+  if (ph.cruise) {
+    const pulse = isSevere ? severePulse : 1;
+    const gctx = setupHiDpi(el.gaugeCanvas, 272, 272);
+    drawGauge(gctx, 272, S.gaugeFrac.x, smooth.overT, pulse, ph.hasSpeed, searchPulse, ph.dark);
+    el.gaugeBox.style.transform = `scale(${S.severePop.x.toFixed(4)})`;
+    el.gaugeSpeed.textContent = ph.hasSpeed ? String(Math.round(ph.speed)) : '—';
+    el.gaugeSpeed.className = `gauge-speed tabular${!ph.hasSpeed ? ' searching' : isOver ? ' over' : ''}`;
+    el.gaugeSpeed.style.opacity = ph.hasSpeed ? pulse.toFixed(3) : searchPulse.toFixed(3);
+    el.statusBadge.classList.toggle('visible', isOver);
+    el.statusBadge.classList.toggle('severe', isSevere);
+    el.statusBadge.textContent = isSevere ? '超速 · 前方测速' : '超速';
+    el.statusBadge.style.opacity = isOver ? pulse.toFixed(3) : '';
+
+    const hasLimit = ph.limit != null && ph.limit > 0;
+    if (hasLimit) {
+      S.limitAngle.target = 45 + 270 * clamp(ph.limit / 160, 0, 1);
+      el.limitSign.textContent = String(ph.limit);
+    }
+    stepSpring(S.limitAngle, dt);
+    el.limitSign.classList.toggle('visible', hasLimit);
+    const orbitR = 272 * 0.47975 - 58 * 0.20;
+    const rad = (S.limitAngle.x * Math.PI) / 180;
+    el.limitSign.style.transform = `translate3d(${(Math.cos(rad) * orbitR).toFixed(1)}px, ${(Math.sin(rad) * orbitR).toFixed(1)}px, 0) scale(${hasLimit ? 1 : 0.7})`;
+
+    /* adaptive lower zone (resolveCruiseLowerMetrics) */
+    const hasAvg = !!ph.intervalAvg, hasCam = !!ph.camera, hasTl = !!(ph.tl && ph.tl.length);
+    const pair = hasAvg && hasTl;
+    const compact = pair || ((hasAvg ? 1 : 0) + (hasCam ? 1 : 0) + (hasTl ? 1 : 0) >= 3);
+    el.cruiseLower.classList.toggle('tier-compact', compact);
+
+    el.avgPairRow.classList.toggle('visible', hasAvg);
+    el.avgPairRow.classList.toggle('paired', pair);
+    if (hasAvg) {
+      const iv = ph.intervalAvg;
+      const ivOver = iv.state === 'OVER' || iv.state === 'SEVERE';
+      const ivSevere = iv.state === 'SEVERE';
+      S.intervalFrac.target = clamp(iv.avg / (iv.limit * 1.2), 0, 1);
+      stepSpring(S.intervalFrac, dt);
+      smooth.intervalOverT = lerp(smooth.intervalOverT, ivOver ? 1 : 0, clamp(dt * 9, 0, 1));
+      const ivPulse = ivSevere ? severePulse : 1;
+      const d = compact ? 90 : 112;
+      drawIntervalRing(setupHiDpi(el.intervalCanvas, d, d), d, S.intervalFrac.x, smooth.intervalOverT, ivPulse, ph.dark);
+      el.intervalAvgNum.textContent = String(iv.avg);
+      el.intervalAvgNum.classList.toggle('over', ivOver);
+      el.intervalAvgNum.style.opacity = ivPulse.toFixed(3);
+    }
+
+    el.cameraCapsuleWrap.classList.toggle('visible', hasCam);
+    if (hasCam) {
+      const c = ph.camera;
+      el.camMiniSign.textContent = String(c.limit);
+      const sz = compact ? 32 : 38;
+      el.camMiniSign.style.width = `${sz}px`;
+      el.camMiniSign.style.height = `${sz}px`;
+      el.camMiniSign.style.borderWidth = `${(sz * 0.108 + 0.4).toFixed(1)}px`;
+      el.camMiniSign.style.fontSize = `${(sz * 0.43).toFixed(1)}px`;
+      const camKey = `${c.interval}:${compact}`;
+      if (camKey !== lastCamKey) { lastCamKey = camKey; el.camIconSlot.innerHTML = camSvg(c.interval, compact ? 18 : 21); }
+      el.camDist.textContent = c.dist;
+      el.camLabel.textContent = ` 后 · ${c.label}`;
+    }
+
+    const tlKey = hasTl ? JSON.stringify(ph.tl) + ':' + pair + ':' + compact : 'none';
+    if (tlKey !== lastTlKey) {
+      lastTlKey = tlKey;
+      if (!hasTl) {
+        el.pairedTlWrap.classList.remove('visible'); el.pairedTlWrap.innerHTML = '';
+        el.standaloneTlWrap.classList.remove('visible');
+      } else if (pair) {
+        el.pairedTlWrap.innerHTML = trafficLightHtml(ph.tl, true);
+        el.pairedTlWrap.classList.add('visible');
+        el.standaloneTlWrap.classList.remove('visible');
+      } else {
+        el.standaloneTlWrap.innerHTML = trafficLightHtml(ph.tl, compact);
+        el.standaloneTlWrap.classList.add('visible');
+        el.pairedTlWrap.classList.remove('visible'); el.pairedTlWrap.innerHTML = '';
+      }
+    }
+  }
+
+  /* ---- map chrome ---- */
+  el.mcSpeedVal.textContent = String(ph.mcSpeed);
+  el.mcTrafficBtn.classList.toggle('traffic-on', !!ph.trafficOn);
+  el.mcTrafficBtn.style.color = ph.trafficOn ? 'var(--accent)' : 'var(--muted)';
+
+  /* ---- search / preview ---- */
+  el.searchQueryText.textContent = ph.query;
+  el.searchCursor.style.display = ph.preview ? 'none' : 'inline-block';
+  el.searchResults.style.display = ph.preview ? 'none' : 'flex';
+  el.searchResults.classList.toggle('ready', ph.resultsReady && !ph.preview);
+  el.subChipMain.classList.toggle('selected', !!ph.chipSelected);
+  el.previewPane.classList.toggle('visible', !!ph.preview);
+  if (ph.preview && ph.search) renderPreviewMap();
+  if (ph.routeTab !== lastRouteTab) {
+    lastRouteTab = ph.routeTab;
+    Array.from(el.routeTabs.children).forEach((tab, i) => tab.classList.toggle('active', i === ph.routeTab));
+  }
+
+  /* ---- nav HUD ---- */
+  el.navTurnDist.textContent = ph.navTurnDist;
+  el.navTurnUnit.textContent = ph.navTurnUnit;
+  el.navTurnRoad.textContent = ph.navRoad;
+  el.etaDur.textContent = ph.etaDur;
+  el.etaSub.textContent = ph.etaSub;
+  el.etaOverviewBtn.textContent = ph.navOverview ? '跟随' : '总览';
+  el.etaOverviewBtn.classList.toggle('overview-active', !!ph.navOverview);
+  el.navRecenterPill.classList.toggle('visible', !!ph.navDetached && !ph.navOverview);
+
+  el.navAlertExpand.classList.toggle('visible', !!ph.navBanner);
+  if (ph.navBanner) {
+    el.navAlertSign.textContent = String(ph.navBanner.limit);
+    const key = String(!!ph.navBanner.interval);
+    if (key !== lastNavAlertKey) { lastNavAlertKey = key; el.navAlertIcon.innerHTML = camSvg(ph.navBanner.interval, 19); }
+    el.navAlertLabel.textContent = ph.navBanner.label;
+    el.navAlertDist.textContent = ph.navBanner.dist;
+  }
+
+  const navSevere = !!ph.navHud && (ph.navSpeedState === 'SEVERE' || (ph.navAvg && ph.navAvg.state === 'SEVERE'));
+  if (navSevere && !prevNavSevere) { S.navSeverePop.x = 1.035; S.navSeverePop.v = 0; }
+  prevNavSevere = navSevere;
+  stepSpring(S.navSeverePop, dt);
+  const navPulse = navSevere ? severePulse : 1;
+  el.navSpeedVal.textContent = String(ph.navSpeed);
+  el.navSpeedVal.classList.toggle('over', ph.navSpeedState === 'OVER' || ph.navSpeedState === 'SEVERE');
+  el.navSpeedVal.style.opacity = ph.navSpeedState === 'SEVERE' ? navPulse.toFixed(3) : '1';
+  el.navSpeedVal.style.transform = ph.navSpeedState === 'SEVERE' ? `scale(${S.navSeverePop.x.toFixed(4)})` : 'scale(1)';
+  el.navAvgSlot.classList.toggle('visible', !!ph.navAvg);
+  if (ph.navAvg) {
+    el.navAvgVal.textContent = String(ph.navAvg.val);
+    el.navAvgVal.classList.toggle('over', ph.navAvg.state === 'OVER' || ph.navAvg.state === 'SEVERE');
+    el.navAvgVal.style.opacity = ph.navAvg.state === 'SEVERE' ? navPulse.toFixed(3) : '1';
+    el.navAvgVal.style.transform = ph.navAvg.state === 'SEVERE' ? `scale(${S.navSeverePop.x.toFixed(4)})` : 'scale(1)';
+  }
+  el.severeEdgeGlow.style.opacity = navSevere ? navPulse.toFixed(3) : '0';
+
+  /* ---- settings / accel ---- */
+  smooth.scroll = lerp(smooth.scroll, ph.settingsScroll, clamp(dt * 7, 0, 1));
+  el.settingsInner.style.transform = `translate3d(0, ${(-smooth.scroll).toFixed(1)}px, 0)`;
+  smooth.seg = lerp(smooth.seg, ph.appearanceIdx, clamp(dt * 12, 0, 1));
+  const thumb = el.segAppearance.querySelector('.slm-seg-thumb');
+  thumb.style.transform = `translateX(${(smooth.seg * 100).toFixed(1)}%)`;
+  Array.from(el.segAppearance.querySelectorAll('span')).forEach((s, i) => s.classList.toggle('sel', i === ph.appearanceIdx));
+
+  if (ph.accel) {
+    smooth.accel = clamp(ph.accelT, 0, 1);
+    const e = easeOutCubic(smooth.accel);
+    drawAccelGauge(setupHiDpi(el.accelCanvas, 300, 300), 300, e, ph.dark);
+    el.accelNum.textContent = (5.42 * e).toFixed(2);
+  }
+
+  /* ---- map layer ---- */
+  S.mapExpand.target = ph.mapExpand;
+  stepSpring(S.mapExpand, dt);
+  const mp = clamp(S.mapExpand.x, 0, 1);
+  el.mapLayer.style.transform = `scale(${(0.38 + (1 - 0.38) * mp).toFixed(4)})`;
+  const feather = clamp(1 - mp, 0, 1);
+  if (feather > 0.005) {
+    /* 取屏幕「当前」的计算背景色：主题切换时屏幕底色走 240ms 过渡，羽化边必须同步，否则小地图左/下边缘会露出一条边 */
+    const bg = getComputedStyle(el.phoneScreen).backgroundColor;
+    const bgSoft = `color-mix(in srgb, ${bg} 80%, transparent)`;
+    el.mapFeather.style.opacity = feather.toFixed(3);
+    el.mapFeather.style.background =
+      `linear-gradient(90deg, ${bg} 0%, ${bgSoft} 14%, transparent 45%), ` +
+      `linear-gradient(0deg, ${bg} 0%, ${bgSoft} 10%, transparent 26%)`;
+  } else {
+    el.mapFeather.style.opacity = '0';
+  }
+
+  smooth.traffic = lerp(smooth.traffic, ph.trafficOn ? 1 : 0, clamp(dt * 6, 0, 1));
+  mapCam.traffic = smooth.traffic;
+  mapCam.dark = ph.dark;
+  drawVectorMap(setupHiDpi(el.mapCanvas, 360, 780), 360, 780, mapCam);
+
+  /* ---- simulated fingertip ---- */
+  const c = ph.cursor;
+  if (c && c.visible) {
+    el.simCursor.classList.add('visible');
+    el.simCursor.classList.toggle('pressed', !!c.pressed);
+    el.simCursor.style.transform = `translate3d(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px, 0) scale(${c.pressed ? 0.84 : 1})`;
+  } else {
+    el.simCursor.classList.remove('visible', 'pressed');
+  }
+
+  /* ---- tap ripple + caret blink, driven by timeline time (scrub-safe) ---- */
+  const rp = rippleStart >= 0 ? (T - rippleStart) / 520 : 2;
+  if (rp >= 0 && rp < 1) {
+    el.simRipple.style.opacity = (0.85 * (1 - rp)).toFixed(3);
+    el.simRipple.style.transform = `translate(${rippleX}px, ${rippleY}px) scale(${lerp(0.45, 1.65, easeOutCubic(rp)).toFixed(3)})`;
+  } else {
+    el.simRipple.style.opacity = '0';
+  }
+  el.searchCursor.style.opacity = Math.floor(T / 500) % 2 === 0 ? '1' : '0';
+}
+
+
+/* ========================================================================
+   8. Beats — 一屏一个意思
+   ======================================================================== */
+const macroGauge = new MacroGauge($('macroGauge'));
+const MACRO = [macroGauge];
+const headline = $('headline'), outroEl = $('outro'), ctl = $('ctl');
+const stage = $('stage'), phoneWrap = $('phoneWrap'), macroEl = $('macro');
+
+let cruiseY = 0;
+let frameDt = 0;
+
+function resetPhone() {
+  ph.dark = stageDark();   /* 手机里的 app 主题跟随舞台主题 */
+  ph.cruise = false; ph.hasSpeed = true; ph.speed = 80; ph.limit = 80; ph.over = 'NORMAL';
+  ph.intervalAvg = null; ph.camera = null; ph.tl = null;
+  ph.mapExpand = 0; ph.mapChrome = false; ph.mcSpeed = 64; ph.trafficOn = false;
+  ph.search = false; ph.searchInstantExit = false; ph.query = ''; ph.resultsReady = false;
+  ph.chipSelected = false; ph.preview = false; ph.routeTab = 0; ph.routeSel = [1, 0, 0];
+  ph.startingPill = false;
+  ph.navHud = false; ph.navBanner = null; ph.navSpeed = 76; ph.navSpeedState = 'NORMAL'; ph.navAvg = null;
+  ph.navOverview = false; ph.navDetached = false;
+  ph.navTurnDist = '3.2'; ph.navTurnUnit = '公里'; ph.navRoad = '沿前进西路直行';
+  ph.etaDur = '29 分钟'; ph.etaSub = '26.1 公里 · 10:07 到达';
+  ph.dialog = false;
+  ph.settings = false; ph.settingsScroll = 0; ph.appearanceIdx = 0;
+  ph.accel = false; ph.accelT = 0;
+  ph.cursor = null;
+  mapCam.zoom = 1.0; mapCam.tilt = 0; mapCam.overviewT = 0;
+  mapCam.camWorldY = 0; mapCam.carWorldY = 0;
+  mapCam.routeStartY = NAV_ROUTE_START_Y; mapCam.destWorldY = NAV_DEST_Y;
+  mapCam.showRoute = false; mapCam.navMode = false; mapCam.routeIdx = 0; mapCam.panX = 0; mapCam.panY = 0;
+}
+
+function keyframe(kf, t, ease = easeInOutCubic) {
+  if (t <= kf[0][0]) return kf[0][1];
+  for (let i = 1; i < kf.length; i++) {
+    if (t <= kf[i][0]) {
+      const [t0, v0] = kf[i - 1], [t1, v1] = kf[i];
+      return lerp(v0, v1, ease((t - t0) / Math.max(1, t1 - t0)));
+    }
+  }
+  return kf[kf.length - 1][1];
+}
+
+function cruise(speed) { cruiseY -= speed * 0.45 * frameDt; mapCam.carWorldY = cruiseY; mapCam.camWorldY = cruiseY; }
+
+/* 导航态：车沿选中的路线前进，顶卡与左下三卡按时间出现 */
+function nav(t, opts = {}) {
+  const carY = -(t / 1000) * 46;
+  ph.mapExpand = 1; ph.mapChrome = false; ph.navHud = true;
+  mapCam.navMode = true; mapCam.showRoute = true; mapCam.routeIdx = 1;
+  mapCam.carWorldY = carY; mapCam.camWorldY = carY;
+  mapCam.zoom = 1.06; mapCam.tilt = 1; mapCam.overviewT = 0;
+  const trip = clamp(t / 12000, 0, 1);
+  ph.navTurnDist = lerp(3.2, 1.4, trip).toFixed(1);
+  ph.etaDur = `${Math.round(lerp(29, 25, trip))} 分钟`;
+  ph.etaSub = `${lerp(26.1, 22.6, trip).toFixed(1)} 公里 · 10:07 到达`;
+  ph.navSpeed = opts.speed || 76;
+  ph.navSpeedState = opts.state || 'NORMAL';
+  if (opts.banner != null) {
+    const bp = clamp((t - opts.banner) / 4000, 0, 1);
+    ph.navBanner = { limit: 80, interval: false, label: '前方测速拍照', dist: `${Math.round(lerp(540, 380, bp))} m` };
+  }
+  if (opts.avg != null) ph.navAvg = { val: 76, state: 'NORMAL' };
+}
+
+const BEZEL = 6, PHONE_W = 372, PHONE_H = 792;   /* iPhone 外框尺寸（含 6px 边框） */
+const CAM_HOME = { x: 180, y: 390, z: 0.98, ax: 0.70, ay: 0.5 };
+
+const BEATS = [
+  { id: 'q1', dur: 2400, text: '限速多少？', mode: 'center' },
+  { id: 'q2', dur: 2400, text: '前方有测速吗？', mode: 'center' },
+  { id: 'q3', dur: 2400, text: '这个路口能走吗？', mode: 'center' },
+  { id: 'answer', dur: 3600, text: '只回答这三件事。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 0.96, ax: 0.70, ay: 0.5 }, push: 0.02,
+    phone(t) { ph.cruise = true; ph.speed = 80 * easeOutCubic(clamp((t - 500) / 2400, 0, 1)); ph.limit = t >= 1300 ? 80 : null; cruise(ph.speed); } },
+  { id: 'name', dur: 3800, text: 'Velora', sub: '极简巡航限速与导航仪表', mode: 'split', xl: true, subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.02, ax: 0.70, ay: 0.5 }, push: 0.03,
+    phone() { ph.cruise = true; ph.speed = 80; ph.limit = 80; cruise(80); } },
+  { id: 'limit', dur: 6500, text: '限速，就在表上。', mode: 'split', subject: 'macro', push: 0.02,
+    macro(t) {
+      /* 限速牌先滑到位，弧线随后追上；两段都在网格道路上停住 */
+      const speed = keyframe([[0, 40], [700, 40], [2500, 80], [3100, 80], [4900, 120], [6500, 120]], t, easeOutCubic);
+      const signAngle = keyframe([[0, 112.5], [300, 112.5], [1300, 180], [2500, 180], [3500, 247.5], [6500, 247.5]], t);
+      macroGauge.set({ hasSpeed: true, speed, limit: t < 300 ? 40 : t < 2500 ? 80 : 120, signAngle, over: 'NORMAL', pulse: 1, searchPulse: 1 }, frameDt);
+    } },
+  { id: 'camera', crop: true, dur: 5500, text: '测速，提前知道。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 640, z: 1.9, ax: 0.68, ay: 0.54 }, push: 0.03,
+    phone(t) {
+      ph.cruise = true; ph.speed = 78; ph.limit = 80;
+      ph.camera = { limit: 80, interval: false, dist: `${Math.round(lerp(620, 120, clamp(t / 5200, 0, 1)))} m`, label: '测速拍照' };
+      cruise(78);
+    } },
+  { id: 'interval', crop: true, dur: 5500, text: '区间均速，单独算。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 655, z: 1.85, ax: 0.68, ay: 0.54 }, push: 0.03,
+    phone(t) {
+      /* 瞬时车速不超（表盘保持蓝色），区间均速单独算到 84 并变红——这正是「单独算」的意思 */
+      const rise = easeInOutCubic(clamp((t - 1200) / 2600, 0, 1));
+      const avg = Math.round(lerp(76, 84, rise));
+      ph.cruise = true; ph.speed = 78; ph.limit = 80; ph.over = 'NORMAL';
+      ph.camera = { limit: 80, interval: true, dist: `${lerp(2.6, 1.4, clamp(t / 5500, 0, 1)).toFixed(1)} km`, label: '区间测速' };
+      ph.intervalAvg = { avg, limit: 80, state: avg > 88 ? 'SEVERE' : avg > 80 ? 'OVER' : 'NORMAL' };
+      cruise(78);
+    } },
+  { id: 'lamp', crop: true, dur: 5000, text: '红灯，还剩几秒。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 660, z: 2.0, ax: 0.68, ay: 0.54 }, push: 0.03,
+    phone(t) {
+      /* 只演示一件事：红灯还剩几秒。每秒跳一格，和真实读秒同速；不再横跨绿/黄/红三个状态 */
+      ph.cruise = true; ph.speed = 54; ph.limit = 80;
+      ph.tl = [{ flow: 'STRAIGHT', state: 'RED', sec: Math.max(1, Math.ceil(5 - t / 1000)) }];
+      cruise(54);
+    } },
+  { id: 'calm', dur: 4500, text: '没有测速，不打扰。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.06, ax: 0.70, ay: 0.5 }, push: 0.02,
+    phone() { ph.cruise = true; ph.speed = 92; ph.limit = 80; ph.over = 'NORMAL'; cruise(92); } },
+  { id: 'alert', dur: 5000, text: '有测速，才变红。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.06, ax: 0.70, ay: 0.5 }, push: 0.03,
+    phone(t) {
+      ph.cruise = true; ph.speed = 94; ph.limit = 80; ph.over = 'SEVERE';
+      ph.camera = { limit: 80, interval: false, dist: `${Math.round(lerp(420, 90, clamp(t / 5000, 0, 1)))} m`, label: '测速拍照' };
+      cruise(94);
+    } },
+  { id: 'map', dur: 5000, text: '一张地图，随手展开。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.02, ax: 0.70, ay: 0.5 }, push: 0.02,
+    phone(t) {
+      const expanded = t >= 900;
+      ph.cruise = !expanded; ph.speed = 64; ph.limit = 80;
+      ph.mapExpand = expanded ? 1 : 0; ph.mapChrome = expanded; ph.mcSpeed = 64;
+      mapCam.zoom = 1.0 * Math.pow(0.56 / 1.0, clamp(S.mapExpand.x, 0, 1));
+      cruise(64);
+    } },
+  { id: 'nav', dur: 4200, text: '要导航，它也在。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.02, ax: 0.70, ay: 0.5 }, push: 0.03,
+    phone(t) { nav(t, { banner: 2400, avg: 3400 }); } },
+  { id: 'navtop', crop: true, dur: 3800, text: '导航顶部，一处看全。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 175, z: 1.62, ax: 0.70, ay: 0.52 }, push: 0.04,
+    phone(t) { nav(t + 4200, { banner: 0, avg: 0 }); } },
+  { id: 'severe', dur: 4500, text: '超速，四边都红。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.04, ax: 0.70, ay: 0.5 }, push: 0.03,
+    phone(t) { nav(t + 8000, { speed: 94, state: 'SEVERE', banner: 0, avg: 0 }); } },
+  { id: 'theme', dur: 4200, text: '白天黑夜，都是它。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.02, ax: 0.70, ay: 0.5 }, push: 0.02,
+    phone(t) {
+      ph.cruise = true; ph.speed = 80; ph.limit = 80;
+      if (t >= 1400) ph.dark = !stageDark();   /* 这一拍永远翻到与舞台相反的那一套，两个模式都看得到 */
+      cruise(80);
+    } },
+  { id: 'accel', dur: 4500, text: '0 到 100，测一测。', mode: 'split', subject: 'phone',
+    cam: { x: 180, y: 390, z: 1.18, ax: 0.70, ay: 0.5 }, push: 0.03,
+    phone(t) { ph.mapExpand = 1; ph.mapChrome = false; ph.accel = true; ph.accelT = clamp((t - 500) / 2200, 0, 1); } },
+  { id: 'outro', dur: 5500, outro: true, mode: 'center' },
+];
+
+const TOTAL = BEATS.reduce((s, b) => s + b.dur, 0);
+const STARTS = [];
+BEATS.reduce((acc, b) => { STARTS.push(acc); return acc + b.dur; }, 0);
+
+/* ========================================================================
+   9. Engine — 线性播放；镜头缓动、主体交叉淡入、无可见 chrome
+   ======================================================================== */
+let T = 0;
+let playing = true;
+let lastNow = performance.now();
+let lastBeat = -1;
+const REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function beatAt(ms) {
+  for (let i = BEATS.length - 1; i >= 0; i--) if (ms >= STARTS[i]) return i;
+  return 0;
+}
+
+/* 镜头：上一拍结束时的机位 → 本拍机位（900ms 缓动），再叠一个很慢的推近 */
+function camOf(i, t) {
+  const b = BEATS[i];
+  if (!b.cam) return null;
+  const k = clamp(t / b.dur, 0, 1);
+  const to = b.cam;
+  const from = i > 0 ? camOf(i - 1, BEATS[i - 1].dur) : null;
+  const p = from ? easeInOutCubic(clamp(t / 900, 0, 1)) : 1;
+  const f = from || to;
+  return {
+    x: lerp(f.x, to.x, p), y: lerp(f.y, to.y, p), z: lerp(f.z, to.z, p) * (1 + (b.push || 0) * k),
+    ax: lerp(f.ax, to.ax, p), ay: lerp(f.ay, to.ay, p),
+  };
+}
+
+function render(dt, now) {
+  const i = beatAt(T);
+  const b = BEATS[i];
+  const t = T - STARTS[i];
+
+  if (i !== lastBeat) {
+    lastBeat = i;
+    if (b.text) headline.innerHTML = b.text + (b.sub ? `<span class="sub">${b.sub}</span>` : '');
+    headline.className = `headline${b.mode === 'center' ? ' center' : ''}${b.xl ? ' xl' : ''}`;
+  }
+
+  /* 主体交叉淡入淡出 */
+  const subj = b.subject || 'none';
+  const prevSubj = i > 0 ? (BEATS[i - 1].subject || 'none') : 'none';
+  const fin = easeOutCubic(clamp(t / 450, 0, 1));
+  const fout = 1 - easeInOutCubic(clamp(t / 280, 0, 1));
+  const phoneAlpha = subj === 'phone' ? (prevSubj === 'phone' ? 1 : fin) : (prevSubj === 'phone' ? fout : 0);
+  const macroAlpha = subj === 'macro' ? (prevSubj === 'macro' ? 1 : fin) : (prevSubj === 'macro' ? fout : 0);
+
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const isPortraitMobile = W <= 820 && H > W;
+  const isLandscapeMobile = W > H && H <= 540;
+  const topZone = isPortraitMobile ? Math.round(clamp(H * 0.20, 126, 178)) : 0;
+  if (isPortraitMobile) stage.style.setProperty('--p-top', `${topZone}px`);
+
+  const portraitFadeEl = $('portraitFade');
+  let showPortraitFade = false;
+
+  const cam = camOf(i, t);
+  if (cam) {
+    let z = cam.z, ax = cam.ax, ay = cam.ay, refX = cam.x + BEZEL, refY = cam.y + BEZEL;
+    if (isPortraitMobile) {
+      if (b.crop) {
+        /* 手机竖屏特写镜头：保留放大聚焦产品细节的效果，同时避开顶部标题区 */
+        z = Math.min(cam.z * 0.68, ((W - 12) / PHONE_W) * 1.12);
+        ax = 0.5;
+        if (cam.y < 300) {
+          ay = (topZone + 18 + refY * z) / H;
+        } else {
+          const bottomPad = Math.max(24, H * 0.05);
+          ay = (H - bottomPad - (PHONE_H - refY) * z) / H;
+          showPortraitFade = phoneAlpha > 0.05;
+        }
+      } else {
+        /* 手机竖屏整机镜头：完整居中于标题下方 */
+        const availH = H - topZone - 22;
+        z = Math.min(z, (W - 24) / PHONE_W, availH / PHONE_H);
+        refX = PHONE_W / 2; refY = PHONE_H / 2; ax = 0.5; ay = (topZone + availH * 0.5) / H;
+      }
+    } else if (isLandscapeMobile) {
+      /* 手机横屏：保持左右分栏，按视口高度等比缩放整机与特写镜头，不裁切不压字 */
+      ax = 0.72;
+      if (b.crop) {
+        const hScale = H / 860;
+        z = Math.min(cam.z * hScale, (W * 0.44) / PHONE_W);
+      } else {
+        z = Math.min(z, (H - 20) / PHONE_H, (W * 0.42) / PHONE_W);
+        ay = 0.5;
+      }
+    } else if (!b.crop) {
+      /* 桌面整机镜头：缩放按视口高度封顶，保证手机上下都不被切（与原逻辑完全一致） */
+      z = Math.min(z, (H - 32) / PHONE_H);
+    }
+    const px = W * ax - refX * z, py = H * ay - refY * z;
+    phoneWrap.style.transform = `translate3d(${px.toFixed(2)}px, ${py.toFixed(2)}px, 0) scale(${z.toFixed(4)})`;
+  }
+  phoneWrap.style.opacity = phoneAlpha.toFixed(3);
+  if (portraitFadeEl) portraitFadeEl.style.opacity = showPortraitFade ? '1' : '0';
+
+  const size = macroEl.offsetWidth || 0;
+  if (size) {
+    let z, ax, ay;
+    const pushScale = 1 + (b.push || 0) * clamp(t / b.dur, 0, 1);
+    if (isPortraitMobile) {
+      const availH = H - topZone - 24;
+      z = Math.min(1, (W - 28) / size, availH / size) * pushScale;
+      ax = 0.5; ay = (topZone + availH * 0.5) / H;
+    } else if (isLandscapeMobile) {
+      z = Math.min(1, (H - 28) / size, (W * 0.42) / size) * pushScale;
+      ax = 0.72; ay = 0.52;
+    } else {
+      z = pushScale;
+      ax = 0.70; ay = 0.52;
+    }
+    macroEl.style.transform = `translate3d(${(W * ax - (size / 2) * z).toFixed(2)}px, ${(H * ay - (size / 2) * z).toFixed(2)}px, 0) scale(${z.toFixed(4)})`;
+  }
+  macroEl.style.opacity = macroAlpha.toFixed(3);
+
+  frameDt = dt;
+  resetPhone();
+  if (b.phone) b.phone(t);
+  if (b.macro) b.macro(t);
+  if (phoneAlpha > 0.001) applyPhone(dt, now, T);
+
+  /* 标题：淡入 + 轻微上浮，结尾淡出 */
+  const fadeOut = clamp((t - (b.dur - 260)) / 260, 0, 1);
+  const a = b.text
+    ? Math.min(easeOutCubic(clamp((t - 160) / 520, 0, 1)), 1 - easeInOutCubic(fadeOut))
+    : 0;
+  headline.style.opacity = a.toFixed(3);
+  headline.style.setProperty('--ty', `${((1 - a) * 18).toFixed(1)}px`);
+
+  /* 片尾：标题与两个按钮 */
+  const oa = b.outro ? Math.min(easeOutCubic(clamp((t - 200) / 900, 0, 1)), 1) : 0;
+  outroEl.style.opacity = oa.toFixed(3);
+  outroEl.style.transform = `translate3d(0, ${((1 - oa) * 22).toFixed(1)}px, 0)`;
+
+}
+
+function tick(now) {
+  const dt = clamp((now - lastNow) / 1000, 0.001, 0.25);
+  lastNow = now;
+  if (playing) {
+    T += dt * 1000;
+    if (T >= TOTAL) { T = TOTAL; setPlaying(false); }   /* 播完停在片尾 */
+  }
+  render(dt, now);
+  requestAnimationFrame(tick);
+}
+
+function seek(ms) {
+  const jump = Math.abs(ms - T) > 400;
+  T = clamp(ms, 0, TOTAL - 1);
+  if (jump) { settleSprings(ALL_SPRINGS); rippleStart = -1; }
+  render(jump ? 10 : 0.016, performance.now());
+}
+function togglePlay() {
+  if (T >= TOTAL - 1) return;   /* 播完后重播走左上角重播按钮或 Home */
+  setPlaying(!playing);
+}
+function setPlaying(next) {
+  playing = next;
+  ctl.dataset.state = next ? 'playing' : 'paused';
+}
+
+$('ctlPlay').addEventListener('click', () => togglePlay());
+$('ctlReplay').addEventListener('click', () => { seek(0); setPlaying(true); });
+$('ctlTheme').addEventListener('click', () => {
+  document.documentElement.setAttribute('data-stage', stageDark() ? 'light' : 'dark');
+});
+
+function layout() {
+  MACRO.forEach((g) => { g.size = 0; });
+}
+
+window.addEventListener('resize', () => { layout(); render(0.016, performance.now()); });
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'ArrowRight') { const i = Math.min(BEATS.length - 1, beatAt(T) + 1); seek(STARTS[i]); }
+  else if (e.code === 'ArrowLeft') { const i = beatAt(T); seek(i > 0 && T - STARTS[i] < 1200 ? STARTS[i - 1] : STARTS[i]); }
+  else if (e.code === 'Home') { seek(0); setPlaying(true); }
+});
+
+const params = new URLSearchParams(location.search);
+const CAPTURE = params.has('capture');
+layout();
+if (params.has('t')) T = clamp(Number(params.get('t')) || 0, 0, TOTAL - 1);
+if (REDUCED && !params.has('t')) { playing = false; T = STARTS[4] + 1800; }   /* 减动效：停在产品静帧 */
+if (CAPTURE) playing = false;
+setPlaying(playing);
+render(0.016, performance.now());
+requestAnimationFrame(tick);
+
+/* Deterministic hooks for frame-by-frame capture. */
+window.__film = {
+  total: TOTAL,
+  beats: BEATS.map((b, i) => ({ id: b.id, dur: b.dur, start: STARTS[i] })),
+  seek,
+  play: () => setPlaying(true),
+  pause: () => setPlaying(false),
+  get time() { return T; },
+};
+})();
+
+</script>
+</body>
+</html>
