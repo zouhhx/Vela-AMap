@@ -24,8 +24,8 @@
         android:theme="@style/Theme.SpeedLimitMeter">
 
         <meta-data
-            android:name="com.baidu.lbsapi.API_KEY"
-            android:value="${baiduMapAk}" />
+            android:name="com.amap.api.v2.apikey"
+            android:value="${amapApiKey}" />
 
         <activity
             android:name=".ui.MainActivity"

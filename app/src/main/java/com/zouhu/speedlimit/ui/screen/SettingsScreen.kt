@@ -108,7 +108,7 @@ private val APPEARANCE_MODES = listOf(
 )
 private val APPEARANCE_LABELS = listOf("跟随系统", "浅色模式", "深色模式")
 private val VOICE_SOURCES = listOf(VoiceConfig.SOURCE_COMPACT, VoiceConfig.SOURCE_BAIDU_NATIVE)
-private val VOICE_SOURCE_LABELS = listOf("精简播报", "百度原生")
+private val VOICE_SOURCE_LABELS = listOf("精简播报", "高德原生")
 private val BAIDU_MODES = listOf(
     VoiceConfig.BAIDU_MODE_DETAILED,
     VoiceConfig.BAIDU_MODE_CONCISE,
@@ -444,9 +444,9 @@ private enum class SecretField(
         "粘贴 MiMo Key",
     ),
     MAP(
-        "Android 应用端 AK",
-        "需绑定包名 com.zouhu.speedlimit 与签名 SHA-1，保存后重启生效。",
-        "粘贴 Android 应用端 AK",
+        "高德 Android Key",
+        "需绑定包名 ${BuildConfig.APPLICATION_ID} 与签名 SHA-1，保存后重启生效。",
+        "粘贴高德 Android Key",
     ),
 }
 
@@ -497,15 +497,7 @@ internal fun DataServicesPage(
             ) {
                 SettingsSection(title = "密钥配置") {
                     SecretRow(
-                        label = "服务端 AK",
-                        masked = state.serverAkMasked,
-                        configured = state.serverAkConfigured,
-                        onEdit = { openEditor(SecretField.SERVER_AK) },
-                        onReset = { resetName = SecretField.SERVER_AK.name },
-                    )
-                    SettingsDivider()
-                    SecretRow(
-                        label = "Android 应用端 AK",
+                        label = "高德 Android Key",
                         masked = state.mapAkMasked,
                         configured = state.mapAkConfigured,
                         onEdit = { openEditor(SecretField.MAP) },
@@ -524,11 +516,7 @@ internal fun DataServicesPage(
                 }
 
                 SettingsSection(title = "服务状态") {
-                    ServiceStatusRow("超视距", state.serviceStatus.horizon)
-                    SettingsDivider()
-                    ServiceStatusRow("红绿灯", state.serviceStatus.lamp)
-                    SettingsDivider()
-                    ServiceStatusRow("HTTP 巡航", state.serviceStatus.cruise)
+                    ServiceStatusRow("高德电子狗巡航", state.serviceStatus.cruise)
                 }
 
                 Spacer(Modifier.height(SlmSpace.sectionGap))
@@ -820,20 +808,11 @@ private fun SecurityCodeRow(context: Context, toast: SlmToastState) {
 @Composable
 private fun serviceSummaryColor(state: SettingsUi): Color {
     val colors = LocalSlmColors.current
-    if (!state.serverAkConfigured) return colors.amber
-    val statuses = listOf(
-        state.serviceStatus.cruise,
-        state.serviceStatus.horizon,
-        state.serviceStatus.lamp,
-    )
-    return when {
-        statuses.all { it == ServiceHealth.ACTIVE } -> colors.green
-        statuses.any {
-            it == ServiceHealth.EXPIRED ||
-                it == ServiceHealth.QUOTA ||
-                it == ServiceHealth.UNAVAILABLE
-        } -> colors.amber
-        statuses.any { it == ServiceHealth.CONNECTING } -> colors.blue
+    if (!state.mapAkConfigured) return colors.amber
+    return when (state.serviceStatus.cruise) {
+        ServiceHealth.ACTIVE -> colors.green
+        ServiceHealth.EXPIRED, ServiceHealth.QUOTA, ServiceHealth.UNAVAILABLE -> colors.amber
+        ServiceHealth.CONNECTING -> colors.blue
         else -> colors.dim
     }
 }

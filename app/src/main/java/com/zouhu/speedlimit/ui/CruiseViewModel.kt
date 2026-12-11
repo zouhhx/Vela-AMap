@@ -17,6 +17,7 @@ import com.zouhu.speedlimit.domain.engine.DistanceFormat
 import com.zouhu.speedlimit.domain.engine.IntervalEngine
 import com.zouhu.speedlimit.domain.engine.OverspeedDetector
 import com.zouhu.speedlimit.domain.engine.SpeedFilter
+import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.IntervalPhase
@@ -82,8 +83,10 @@ data class CruiseUiState(
     val mapAk: String = "",
     /** Optional Baidu services health for a gentle Settings status. */
     val serviceStatus: ServiceStatus = ServiceStatus(),
-    /** Live cruise enforcement snapshot (Horizon priority + HTTP fallback) shared with NavHud. */
+    /** Live cruise enforcement snapshot shared with NavHud. */
     val navEnforcement: CruiseEnforcementSnapshot = CruiseEnforcementSnapshot(),
+    /** Active nearby cameras (GCJ-02 coordinates when available) for expanded map display. */
+    val cameras: List<CameraInfo> = emptyList(),
 ) {
     override fun toString(): String =
         "CruiseUiState(speedKmh=$speedKmh, limit=$limit, overSpeed=$overSpeed, " +
@@ -315,5 +318,6 @@ internal fun buildCruiseUiState(
         mapAk = settings.mapAk,
         serviceStatus = serviceStatus,
         navEnforcement = navEnforcement,
+        cameras = if (status.cruiseData) road.cameras else emptyList(),
     )
 }

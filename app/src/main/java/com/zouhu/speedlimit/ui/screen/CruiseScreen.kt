@@ -89,10 +89,11 @@ import com.zouhu.speedlimit.ui.component.SevereEdgeGlow
 import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.component.speedGaugeAngleDeg
-import com.zouhu.speedlimit.data.nav.BaiduNavSource
+import com.zouhu.speedlimit.data.nav.AmapNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.di.AppGraph
+import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.ui.nav.NavHud
@@ -145,7 +146,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val mapProgress = remember { Animatable(0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
-    val navSource = remember { BaiduNavSource() }
+    val navSource = remember { AmapNavSource() }
     // Voice lives at the screen's app scope, but its trigger is inside BaiduNavSource:
     // nav callbacks keep arriving while the Activity is stopped or the screen is locked.
     val appContext = LocalContext.current.applicationContext
@@ -178,6 +179,8 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val shellSettings by shellSettingsFlow.collectAsStateWithLifecycle(initialValue = initialShellSettings)
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
+    val navCarPose by navSource.carPose.collectAsStateWithLifecycle()
+    val navInterval by navSource.navInterval.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
     val sdkNightMode by navSource.sdkNightMode.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
@@ -269,7 +272,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     DisposableEffect(Unit) {
         onDispose {
             cancelPendingStart()
-            navSource.stop()
+            navSource.release()
             viewModel.setNavActive(false)
         }
     }
@@ -301,11 +304,6 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     BoxWithConstraints(Modifier.fillMaxSize().background(LocalSlmColors.current.bg)) {
         val landscape = maxWidth > maxHeight
 
-        // Host the Baidu guide view behind the persistent map. ADD_MAP=false means
-        // it only owns invisible HUD callbacks; keeping it behind our map preserves
-        // map gestures and prevents the SDK view from being detached on recompose.
-        NaviGuideHost(navSource = navSource, modifier = Modifier.fillMaxSize())
-
         val onFinishExitFullView = remember(navSource) { { navSource.finishExitFullViewHandover() } }
         val onNavUserGesture = remember(navSource) { { navSource.onUserNavGestureStarted() } }
         val onNavBrowseChanged = remember { { detached: Boolean -> navDetached = detached } }
@@ -319,13 +317,12 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             loadStatic = mapExpanded,
             landscape = landscape,
             route = realNav.route,
-            // Route fit belongs to the search preview map. Keeping the persistent
-            // map camera untouched avoids changing home/detail zoom continuity.
             fitRoute = false,
             resetKey = sceneRevision,
             navActive = navActive,
             navFullView = navActive && realNav.fullView,
             navCameraHeight = shellSettings.navCameraHeight,
+            navCarPose = navCarPose,
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = resolvedTheme.mapDark,
@@ -438,6 +435,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
                     },
                     navSource = navSource,
                     nav = realNav,
+                    navInterval = navInterval,
                     navActive = navActive,
                     navDark = resolvedTheme.navDark,
                 )
@@ -527,38 +525,6 @@ private fun LocationPermissionCard(visible: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun NaviGuideHost(navSource: BaiduNavSource, modifier: Modifier = Modifier) {
-    val guideView by navSource.guideView.collectAsStateWithLifecycle()
-    AndroidView(
-        factory = { FrameLayout(it) },
-        update = { host ->
-            val view = guideView
-            if (view == null) {
-                if (host.childCount > 0) {
-                    NavTrace.log("HOST", "guideView removed children=${host.childCount}")
-                    host.removeAllViews()
-                }
-            } else if (view.parent !== host) {
-                (view.parent as? ViewGroup)?.removeView(view)
-                NavTrace.log(
-                    "HOST",
-                    "attach guideView=${view.javaClass.simpleName} attached=${view.isAttachedToWindow} " +
-                        "size=${view.width}x${view.height}",
-                )
-                host.addView(
-                    view,
-                    FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                    ),
-                )
-            }
-        },
-        modifier = modifier,
-    )
-}
-
-@Composable
 private fun MapTransitionLayer(
     viewModel: CruiseViewModel,
     progress: Animatable<Float, AnimationVector1D>,
@@ -572,6 +538,7 @@ private fun MapTransitionLayer(
     navActive: Boolean = false,
     navFullView: Boolean = false,
     navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
+    navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
@@ -646,6 +613,7 @@ private fun MapTransitionLayer(
             navActive = navActive,
             navFullView = navFullView,
             navCameraHeight = navCameraHeight,
+            navCarPose = navCarPose,
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = darkMap,
@@ -741,6 +709,7 @@ private data class MapTarget(
     /** Position good enough to follow continuously (avoids chasing a jittering network fix). */
     val follow: Boolean,
     val accuracyM: Float,
+    val cameras: List<CameraInfo>,
 )
 
 private data class MapStatus(
@@ -784,6 +753,7 @@ private fun MapLayerHost(
     navActive: Boolean = false,
     navFullView: Boolean = false,
     navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
+    navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
@@ -796,11 +766,11 @@ private fun MapLayerHost(
 ) {
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
-        MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM)
+        MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM, s.cameras)
     }
     val targetFlow = remember(viewModel) {
         viewModel.state
-            .map { s -> MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM) }
+            .map { s -> MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM, s.cameras) }
             .distinctUntilChanged()
     }
     val target by targetFlow.collectAsStateWithLifecycle(initialValue = initialTarget)
@@ -821,6 +791,8 @@ private fun MapLayerHost(
         navActive = navActive,
         navFullView = navFullView,
         navCameraHeight = navCameraHeight,
+        navCarPose = navCarPose,
+        cameras = target.cameras,
         onFinishExitFullView = onFinishExitFullView,
         onNavUserGesture = onNavUserGesture,
         darkMap = darkMap,
@@ -851,8 +823,9 @@ private fun MapChromeHost(
     onToggleTraffic: () -> Unit,
     navDetached: Boolean,
     onNavRecenter: () -> Unit,
-    navSource: BaiduNavSource,
+    navSource: AmapNavSource,
     nav: NavUiState,
+    navInterval: com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot,
     navActive: Boolean,
     navDark: Boolean,
 ) {
@@ -944,10 +917,21 @@ private fun MapChromeHost(
             exit = fadeOut(exitFade),
         ) {
             val navCruise by viewModel.state.collectAsStateWithLifecycle()
-            val navAlert = remember(nav, navCruise.navEnforcement, navCruise.thresholdPct) {
+            val mergedEnforcement = remember(navCruise.navEnforcement, navInterval) {
+                if (navInterval.interval.phase != IntervalPhase.NONE) {
+                    navCruise.navEnforcement.copy(
+                        interval = navInterval.interval,
+                        intervalSpeedLimit = navInterval.intervalSpeedLimit,
+                        intervalAvgVisible = navInterval.intervalAvgVisible,
+                    )
+                } else {
+                    navCruise.navEnforcement
+                }
+            }
+            val navAlert = remember(nav, mergedEnforcement, navCruise.thresholdPct) {
                 NavAlertResolver.resolve(
                     nav = nav,
-                    cruise = navCruise.navEnforcement,
+                    cruise = mergedEnforcement,
                     thresholdPct = navCruise.thresholdPct,
                 )
             }

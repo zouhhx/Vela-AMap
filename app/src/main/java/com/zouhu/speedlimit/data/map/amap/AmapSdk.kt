@@ -1,0 +1,170 @@
+package com.zouhu.speedlimit.data.map.amap
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.amap.api.location.AMapLocationClient
+import com.amap.api.maps.MapsInitializer
+import com.amap.api.navi.AMapNavi
+import com.amap.api.navi.enums.AimLessMode
+import com.amap.api.services.core.ServiceSettings
+import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.nav.NavTrace
+import com.zouhu.speedlimit.data.settings.SecretStore
+
+/**
+ * Single initialization point for AMap 3D Map + Navi + Location + Search bundle
+ * (`navi-3dmap-location-search` 11.3.x).
+ *
+ * AMap SDK 8.1.0+ strictly requires calling `updatePrivacyShow(ctx, true, true)` and
+ * `updatePrivacyAgree(ctx, true)` on all sub-components before touching any MapView,
+ * Navi, Search, or Location API; skipping any of them causes blank map tiles or runtime
+ * exceptions.
+ */
+object AmapSdk {
+    private const val TAG = "VeloraAmapSdk"
+
+    @Volatile
+    private var ready = false
+
+    val available: Boolean get() = ready
+
+    fun resolveKey(context: Context): String =
+        SecretStore.get(context).current().mapAk.ifBlank { BuildConfig.AMAP_API_KEY }.trim()
+
+    fun initialize(context: Context) {
+        if (ready) return
+        val app = context.applicationContext
+        val key = resolveKey(app)
+        if (key.isBlank()) {
+            Log.w(TAG, "AMap API key is blank; map/navi/cruise disabled")
+            return
+        }
+        runCatching {
+            MapsInitializer.updatePrivacyShow(app, true, true)
+            MapsInitializer.updatePrivacyAgree(app, true)
+            MapsInitializer.setApiKey(key)
+
+            ServiceSettings.updatePrivacyShow(app, true, true)
+            ServiceSettings.updatePrivacyAgree(app, true)
+            ServiceSettings.getInstance().setApiKey(key)
+
+            AMapLocationClient.updatePrivacyShow(app, true, true)
+            AMapLocationClient.updatePrivacyAgree(app, true)
+            AMapLocationClient.setApiKey(key)
+
+            AMapNavi.setApiKey(app, key)
+            ready = true
+            NavTrace.log("AMAP", "sdk initialized version=${runCatching { MapsInitializer.getVersion() }.getOrNull()}")
+        }.onFailure { err ->
+            Log.e(TAG, "AMap SDK init failed: ${err.javaClass.simpleName}: ${err.message}")
+            NavTrace.log("AMAP", "sdk init failed: ${err.javaClass.simpleName}")
+        }
+    }
+}
+
+/**
+ * Coordinates the process-wide [AMapNavi] singleton between AimlessMode (cruise) and
+ * turn-by-turn navigation (`startNavi`).
+ *
+ * AMap's official contract enforces strict mutual exclusion: `startAimlessMode` and
+ * `startNavi` cannot run simultaneously on the shared [AMapNavi] engine. All mode
+ * transitions are serialized on the main looper here.
+ */
+object AmapNaviCoordinator {
+    private const val TAG = "VeloraAmapCoord"
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var naviInstance: AMapNavi? = null
+
+    @Volatile
+    private var cruiseDesired = false
+
+    @Volatile
+    private var aimlessRunning = false
+
+    @Volatile
+    private var navRunning = false
+
+    fun obtain(context: Context): AMapNavi? {
+        if (!AmapSdk.available) {
+            AmapSdk.initialize(context)
+        }
+        if (!AmapSdk.available) return null
+        naviInstance?.let { return it }
+        return synchronized(this) {
+            naviInstance ?: runCatching {
+                val app = context.applicationContext
+                AMapNavi.getInstance(app).also { navi ->
+                    // Never play AMap's built-in TTS audio; Velora has zero overspeed beep
+                    // and routes navigation speech exclusively through MiMo TtsPlayer.
+                    runCatching { navi.setUseInnerVoice(false, true) }
+                    runCatching { navi.setCameraInfoUpdateEnabled(true) }
+                    naviInstance = navi
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "AMapNavi.getInstance failed: ${err.javaClass.simpleName}: ${err.message}")
+                NavTrace.log("AMAP", "AMapNavi.getInstance failed: ${err.javaClass.simpleName}")
+            }.getOrNull()
+        }
+    }
+
+    fun requestAimlessCruise(context: Context, enable: Boolean) {
+        cruiseDesired = enable
+        runOnMain {
+            if (enable) {
+                if (!navRunning) startAimlessLocked(context)
+            } else {
+                stopAimlessLocked()
+            }
+        }
+    }
+
+    fun enterNavigation(context: Context) {
+        navRunning = true
+        stopAimlessLocked()
+    }
+
+    fun exitNavigation(context: Context) {
+        navRunning = false
+        runOnMain {
+            if (cruiseDesired && !navRunning) {
+                startAimlessLocked(context)
+            }
+        }
+    }
+
+    private fun startAimlessLocked(context: Context) {
+        if (aimlessRunning || navRunning) return
+        val navi = obtain(context) ?: return
+        runCatching {
+            navi.setUseInnerVoice(false, true)
+            navi.startAimlessMode(AimLessMode.CAMERA_AND_SPECIALROAD_DETECTED)
+            aimlessRunning = true
+            NavTrace.log("AMAP", "startAimlessMode(3)")
+        }.onFailure { err ->
+            NavTrace.log("AMAP", "startAimlessMode failed: ${err.javaClass.simpleName}")
+        }
+    }
+
+    private fun stopAimlessLocked() {
+        if (!aimlessRunning) return
+        runCatching {
+            naviInstance?.stopAimlessMode()
+            NavTrace.log("AMAP", "stopAimlessMode")
+        }.onFailure { err ->
+            NavTrace.log("AMAP", "stopAimlessMode failed: ${err.javaClass.simpleName}")
+        }
+        aimlessRunning = false
+    }
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+}

@@ -1,0 +1,681 @@
+package com.zouhu.speedlimit.data.nav
+
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.amap.api.navi.AMapNavi
+import com.amap.api.navi.AMapNaviListener
+import com.amap.api.navi.enums.BroadcastMode
+import com.amap.api.navi.enums.CarEnterCameraStatus
+import com.amap.api.navi.enums.NaviType
+import com.amap.api.navi.enums.PathPlanningStrategy
+import com.amap.api.navi.model.AMapCalcRouteResult
+import com.amap.api.navi.model.AMapLaneInfo
+import com.amap.api.navi.model.AMapModelCross
+import com.amap.api.navi.model.AMapNaviCameraInfo
+import com.amap.api.navi.model.AMapNaviCross
+import com.amap.api.navi.model.AMapNaviLocation
+import com.amap.api.navi.model.AMapNaviPath
+import com.amap.api.navi.model.AMapNaviRouteNotifyData
+import com.amap.api.navi.model.AMapNaviTrafficFacilityInfo
+import com.amap.api.navi.model.AMapServiceAreaInfo
+import com.amap.api.navi.model.AimLessModeCongestionInfo
+import com.amap.api.navi.model.AimLessModeStat
+import com.amap.api.navi.model.NaviInfo
+import com.amap.api.navi.model.NaviLatLng
+import com.amap.api.navi.model.NaviPoi
+import com.amap.api.maps.model.LatLng
+import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
+import com.zouhu.speedlimit.data.map.amap.AmapSdk
+import com.zouhu.speedlimit.data.map.baidu.CoordUtil
+import com.zouhu.speedlimit.data.tts.NativeTtsDispatcher
+import com.zouhu.speedlimit.data.tts.NavSpeaker
+import com.zouhu.speedlimit.data.tts.VoiceConfig
+import com.zouhu.speedlimit.data.tts.navVoiceCue
+import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
+import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.IntervalSnapshot
+import com.zouhu.speedlimit.domain.model.NavEta
+import com.zouhu.speedlimit.domain.model.NavPoint
+import com.zouhu.speedlimit.domain.model.NavState
+import com.zouhu.speedlimit.domain.model.NavTurn
+import com.zouhu.speedlimit.domain.model.NavUiState
+import com.zouhu.speedlimit.provider.amap.AmapMappers
+import com.zouhu.speedlimit.provider.amap.AmapNavCamera
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Headless AMap navigation source.
+ *
+ * Uses [AMapNavi] strictly for route planning, turn-by-turn guidance callbacks, structured
+ * lanes (`AMapLaneInfo`), native speed/interval cameras (`updateCameraInfo` /
+ * `updateIntervalCameraInfo`), and speech text (`onGetNavigationText` -> MiMo `TtsPlayer`),
+ * while our own persistent AMap `TextureMapView` + Compose `NavHud` render the map and UI.
+ */
+class AmapNavSource : NavSource {
+    data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
+
+    data class NavCarPose(
+        val lat: Double = 0.0,
+        val lng: Double = 0.0,
+        val bearing: Float = 0f,
+        val valid: Boolean = false,
+    )
+
+    private val _state = MutableStateFlow(NavUiState())
+    override val state: StateFlow<NavUiState> = _state.asStateFlow()
+
+    private val _active = MutableStateFlow(false)
+    val active: StateFlow<Boolean> = _active.asStateFlow()
+
+    private val _status = MutableStateFlow("")
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    private val _routeTabs = MutableStateFlow<List<RouteTab>>(emptyList())
+    val routeTabs: StateFlow<List<RouteTab>> = _routeTabs.asStateFlow()
+
+    private val _selectedRouteIndex = MutableStateFlow(0)
+    val selectedRouteIndex: StateFlow<Int> = _selectedRouteIndex.asStateFlow()
+
+    private val _sceneRevision = MutableStateFlow(0)
+    val sceneRevision: StateFlow<Int> = _sceneRevision.asStateFlow()
+
+    private val _sdkNightMode = MutableStateFlow<Boolean?>(null)
+    val sdkNightMode: StateFlow<Boolean?> = _sdkNightMode.asStateFlow()
+
+    /** Real-time GCJ-02 car pose from AMapNavi for headless 3D TextureMapView camera follow. */
+    private val _carPose = MutableStateFlow(NavCarPose())
+    val carPose: StateFlow<NavCarPose> = _carPose.asStateFlow()
+
+    /** Navigation-time interval speed measurement snapshot supplied by AMapNavi. */
+    private val _navInterval = MutableStateFlow(CruiseEnforcementSnapshot())
+    val navInterval: StateFlow<CruiseEnforcementSnapshot> = _navInterval.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var voiceJob: Job? = null
+    private var nativeTtsDispatcher: NativeTtsDispatcher? = null
+
+    @Volatile
+    private var speaker: NavSpeaker? = null
+    @Volatile
+    private var voiceEnabled: Boolean = true
+    @Volatile
+    private var voiceSource: String = VoiceConfig.SOURCE_COMPACT
+    @Volatile
+    private var nativeVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED
+    @Volatile
+    private var cameraHeightMode: String = NavCameraConfig.MODE_AUTO
+
+    private var hostActivity: Activity? = null
+    private var navi: AMapNavi? = null
+    private var listenerAttached = false
+
+    private var routeIds: List<Int> = emptyList()
+    private var routePaths: List<List<NavPoint>> = emptyList()
+    private var routeReady = false
+    private var pendingPlanCallback: ((Boolean) -> Unit)? = null
+    private var planGeneration = 0
+
+    @Volatile
+    private var guideActive = false
+
+    fun bindHost(activity: Activity) {
+        hostActivity = activity
+    }
+
+    fun attach(activity: Activity) {
+        hostActivity = activity
+        ensureNavi(activity)
+    }
+
+    private fun ensureNavi(activity: Activity): AMapNavi? {
+        navi?.let { existing ->
+            attachListener(existing)
+            return existing
+        }
+        val instance = AmapNaviCoordinator.obtain(activity.applicationContext)
+        if (instance == null) {
+            _status.value = "导航授权失败，请检查高德 Key"
+            return null
+        }
+        navi = instance
+        attachListener(instance)
+        applyBroadcastMode(instance)
+        _status.value = "导航就绪"
+        return instance
+    }
+
+    private fun attachListener(instance: AMapNavi) {
+        if (listenerAttached) return
+        runCatching {
+            instance.addAMapNaviListener(naviListener)
+            instance.setUseInnerVoice(false, true)
+            instance.setCameraInfoUpdateEnabled(true)
+            listenerAttached = true
+        }.onFailure { err ->
+            NavTrace.log("AMAP_NAV", "addAMapNaviListener failed: ${err.javaClass.simpleName}")
+        }
+    }
+
+    fun setThemeState(appDark: Boolean, navDark: Boolean, naviAutoMode: Boolean) {
+        // Headless mode lets ThemePolicy + MapLayer drive AMap.MAP_TYPE_NAVI / MAP_TYPE_NAVI_NIGHT directly.
+    }
+
+    fun setCameraHeightMode(mode: String) {
+        cameraHeightMode = NavCameraConfig.normalize(mode)
+    }
+
+    fun setVoiceSettings(enabled: Boolean, source: String, baiduMode: String) {
+        voiceEnabled = enabled
+        voiceSource = VoiceConfig.normalizeSource(source)
+        nativeVoiceMode = VoiceConfig.normalizeBaiduMode(baiduMode)
+        if (!enabled || voiceSource != VoiceConfig.SOURCE_BAIDU_NATIVE || nativeVoiceMode == VoiceConfig.BAIDU_MODE_MUTE) {
+            nativeTtsDispatcher?.stopAll()
+        }
+        if (!enabled || voiceSource != VoiceConfig.SOURCE_COMPACT) {
+            runCatching { speaker?.stop() }
+        }
+        navi?.let { applyBroadcastMode(it) }
+    }
+
+    private fun applyBroadcastMode(instance: AMapNavi) {
+        val mode = when {
+            !voiceEnabled || voiceSource != VoiceConfig.SOURCE_BAIDU_NATIVE -> BroadcastMode.MUTE
+            nativeVoiceMode == VoiceConfig.BAIDU_MODE_MUTE -> BroadcastMode.MUTE
+            nativeVoiceMode == VoiceConfig.BAIDU_MODE_CONCISE ||
+                nativeVoiceMode == VoiceConfig.BAIDU_MODE_WARNING -> BroadcastMode.CONCISE
+            else -> BroadcastMode.DETAIL
+        }
+        runCatching {
+            instance.setUseInnerVoice(false, true)
+            instance.setBroadcastMode(mode)
+        }
+    }
+
+    fun attachVoice(speaker: NavSpeaker, enabled: () -> Boolean) {
+        this.speaker = speaker
+        voiceJob?.cancel()
+        nativeTtsDispatcher?.close()
+        nativeTtsDispatcher = NativeTtsDispatcher(
+            scope = voiceScope,
+            onSpeakAndWait = { text -> speaker.speakAndWait(text, enabled()) },
+            onStopCurrent = { runCatching { speaker.stop() } },
+            onBeep = {},
+        )
+        var lastCueKey = ""
+        voiceJob = voiceScope.launch {
+            _state
+                .distinctUntilChangedBy { s -> Triple(s.navState, s.turn, s.reroute to s.arrived) }
+                .collectLatest { nav ->
+                    if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) return@collectLatest
+                    val cue = navVoiceCue(nav) ?: return@collectLatest
+                    if (cue.key == lastCueKey) return@collectLatest
+                    lastCueKey = cue.key
+                    speaker.speak(cue.text, true)
+                }
+        }
+    }
+
+    fun detachVoice() {
+        voiceJob?.cancel()
+        voiceJob = null
+        nativeTtsDispatcher?.close()
+        nativeTtsDispatcher = null
+        speaker = null
+    }
+
+    /**
+     * Plan multi-route driving options.
+     *
+     * [start] is WGS-84 from `LocationRepository`; [end] is already GCJ-02 from AMap Search.
+     */
+    fun plan(
+        start: NavPoint,
+        end: NavPoint,
+        endUid: String?,
+        endName: String = "终点",
+        onResult: (Boolean) -> Unit,
+    ) {
+        val act = hostActivity
+        if (act == null) {
+            _status.value = "导航组件不可用"
+            onResult(false)
+            return
+        }
+        val instance = ensureNavi(act)
+        if (instance == null) {
+            onResult(false)
+            return
+        }
+        val (sLat, sLng) = CoordUtil.wgs84ToGcj02(start.lat, start.lng)
+        if (!sLat.isFinite() || !sLng.isFinite() || !end.lat.isFinite() || !end.lng.isFinite()) {
+            onResult(false)
+            return
+        }
+        planGeneration += 1
+        val gen = planGeneration
+        pendingPlanCallback = onResult
+        routeReady = false
+        routeIds = emptyList()
+        routePaths = emptyList()
+        _routeTabs.value = emptyList()
+        _selectedRouteIndex.value = 0
+        _status.value = "规划路线中…"
+
+        val startPoi = NaviPoi("我的位置", LatLng(sLat, sLng), "")
+        val endPoi = NaviPoi(endName.ifBlank { "终点" }, LatLng(end.lat, end.lng), endUid.orEmpty())
+        val started = runCatching {
+            instance.setMultipleRouteNaviMode(true)
+            instance.calculateDriveRoute(
+                startPoi,
+                endPoi,
+                emptyList(),
+                PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_DEFAULT,
+            )
+        }.onFailure { err ->
+            NavTrace.log("AMAP_ROUTE", "calculateDriveRoute threw ${err.javaClass.simpleName}: ${err.message}")
+        }.getOrDefault(false)
+
+        if (!started && gen == planGeneration) {
+            pendingPlanCallback = null
+            _status.value = "算路失败"
+            onResult(false)
+        }
+    }
+
+    fun selectRoute(index: Int) {
+        if (index !in routeIds.indices) return
+        _selectedRouteIndex.value = index
+        routePaths.getOrNull(index)?.let { pts ->
+            _state.update { it.copy(route = pts) }
+        }
+        runCatching { navi?.selectRouteId(routeIds[index]) }
+    }
+
+    fun clearPreviewRoute() {
+        if (guideActive) return
+        planGeneration += 1
+        pendingPlanCallback = null
+        routeReady = false
+        routeIds = emptyList()
+        routePaths = emptyList()
+        _routeTabs.value = emptyList()
+        _selectedRouteIndex.value = 0
+        _state.value = NavUiState()
+        _status.value = ""
+    }
+
+    fun startGuide(): Boolean {
+        val act = hostActivity ?: return false
+        val instance = ensureNavi(act) ?: return false
+        if (!routeReady || routeIds.isEmpty()) {
+            _status.value = "导航启动失败：未算路"
+            return false
+        }
+        val selectedId = routeIds.getOrNull(_selectedRouteIndex.value) ?: routeIds.first()
+        val ok = runCatching {
+            AmapNaviCoordinator.enterNavigation(act)
+            instance.selectRouteId(selectedId)
+            instance.setUseInnerVoice(false, true)
+            instance.setCameraInfoUpdateEnabled(true)
+            applyBroadcastMode(instance)
+            instance.startNavi(NaviType.GPS)
+        }.onFailure { err ->
+            NavTrace.log("AMAP_NAV", "startNavi threw ${err.javaClass.simpleName}: ${err.message}")
+            _status.value = "导航启动失败: ${err.javaClass.simpleName}"
+        }.getOrDefault(false)
+
+        if (ok) {
+            guideActive = true
+            _active.value = true
+            _navInterval.value = CruiseEnforcementSnapshot()
+            _state.update { it.copy(navState = NavState.TURN, arrived = false, reroute = false, fullView = false) }
+            NavTrace.log("AMAP_NAV", "startNavi(GPS) ok routeId=$selectedId")
+        } else {
+            AmapNaviCoordinator.exitNavigation(act)
+        }
+        return ok
+    }
+
+    fun setFullView(fullView: Boolean, deferNativeHandover: Boolean = false) {
+        if (!guideActive) return
+        _state.update { it.copy(fullView = fullView) }
+    }
+
+    fun finishExitFullViewHandover() = Unit
+
+    fun onUserNavGestureStarted() = Unit
+
+    fun stop() {
+        val wasActive = guideActive
+        guideActive = false
+        _active.value = false
+        _carPose.value = NavCarPose()
+        _navInterval.value = CruiseEnforcementSnapshot()
+        nativeTtsDispatcher?.stopAll()
+        runCatching { speaker?.stop() }
+        if (wasActive) {
+            runCatching { navi?.stopNavi() }
+            hostActivity?.let { AmapNaviCoordinator.exitNavigation(it) }
+            _sceneRevision.value += 1
+        }
+        routeReady = false
+        routeIds = emptyList()
+        routePaths = emptyList()
+        _routeTabs.value = emptyList()
+        _selectedRouteIndex.value = 0
+        _state.value = NavUiState()
+        _status.value = ""
+    }
+
+    fun release() {
+        stop()
+        detachVoice()
+        if (listenerAttached) {
+            runCatching { navi?.removeAMapNaviListener(naviListener) }
+            listenerAttached = false
+        }
+        hostActivity = null
+    }
+
+    private fun handleRouteSuccess(ids: IntArray?) {
+        mainHandler.post {
+            val instance = navi
+            val pathsMap = runCatching { instance?.naviPaths }.getOrNull().orEmpty()
+            val orderedIds = ids?.toList()?.filter { pathsMap.containsKey(it) }
+                ?.ifEmpty { pathsMap.keys.toList() }
+                ?: pathsMap.keys.toList()
+
+            if (orderedIds.isEmpty()) {
+                val cb = pendingPlanCallback
+                pendingPlanCallback = null
+                _status.value = "算路失败：无可用路线"
+                cb?.invoke(false)
+                return@post
+            }
+
+            val tabs = ArrayList<RouteTab>(orderedIds.size)
+            val paths = ArrayList<List<NavPoint>>(orderedIds.size)
+            orderedIds.forEachIndexed { idx, id ->
+                val path: AMapNaviPath = pathsMap[id] ?: return@forEachIndexed
+                val label = path.labels?.takeIf { it.isNotBlank() }
+                    ?.substringBefore(",")
+                    ?: "方案 ${idx + 1}"
+                tabs += RouteTab(
+                    label = label,
+                    lengthM = path.allLength,
+                    timeSec = path.allTime,
+                    lights = path.trafficLightCount,
+                )
+                val pts = path.coordList.orEmpty().map { p -> NavPoint(p.latitude, p.longitude) }
+                paths += pts
+            }
+
+            routeIds = orderedIds
+            routePaths = paths
+            routeReady = paths.isNotEmpty()
+            _routeTabs.value = tabs
+            _selectedRouteIndex.value = 0
+            if (paths.isNotEmpty()) {
+                _state.update { it.copy(route = paths[0]) }
+                runCatching { instance?.selectRouteId(orderedIds[0]) }
+            }
+            _status.value = "算路成功"
+            val cb = pendingPlanCallback
+            pendingPlanCallback = null
+            cb?.invoke(routeReady)
+            NavTrace.log("AMAP_ROUTE", "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0}")
+        }
+    }
+
+    private fun handleRouteFailure(code: Int, detail: String?) {
+        mainHandler.post {
+            routeReady = false
+            _status.value = "算路失败 code=$code"
+            val cb = pendingPlanCallback
+            pendingPlanCallback = null
+            cb?.invoke(false)
+            NavTrace.log("AMAP_ROUTE", "failure code=$code detail=${detail.orEmpty()}")
+        }
+    }
+
+    private val naviListener = object : AMapNaviListener {
+        override fun onInitNaviFailure() {
+            mainHandler.post { _status.value = "导航初始化失败" }
+        }
+
+        override fun onInitNaviSuccess() {
+            mainHandler.post { _status.value = "导航就绪" }
+        }
+
+        override fun onStartNavi(type: Int) {
+            NavTrace.log("AMAP_NAV", "onStartNavi type=$type")
+        }
+
+        override fun onTrafficStatusUpdate() = Unit
+
+        override fun onLocationChange(location: AMapNaviLocation?) {
+            if (!guideActive || location == null) return
+            val coord = location.coord ?: return
+            val lat = coord.latitude
+            val lng = coord.longitude
+            if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return
+            val bearing = if (location.bearing.isFinite()) location.bearing else location.roadBearing
+            _carPose.value = NavCarPose(lat = lat, lng = lng, bearing = bearing, valid = true)
+            val spd = location.speed
+            if (spd.isFinite() && spd >= 0f) {
+                _state.update { it.copy(speedKmh = spd.toInt()) }
+            }
+        }
+
+        override fun onGetNavigationText(type: Int, text: String?) {
+            handleNativeSpeech(text)
+        }
+
+        override fun onGetNavigationText(text: String?) {
+            handleNativeSpeech(text)
+        }
+
+        private fun handleNativeSpeech(text: String?) {
+            if (!guideActive ||
+                !voiceEnabled ||
+                voiceSource != VoiceConfig.SOURCE_BAIDU_NATIVE ||
+                nativeVoiceMode == VoiceConfig.BAIDU_MODE_MUTE
+            ) {
+                return
+            }
+            if (!text.isNullOrBlank()) {
+                nativeTtsDispatcher?.submit(text, preempt = false)
+            }
+        }
+
+        override fun onEndEmulatorNavi() = Unit
+
+        override fun onArriveDestination() {
+            if (!guideActive) return
+            _state.update {
+                it.copy(
+                    navState = NavState.ARRIVED,
+                    arrived = true,
+                    lanes = emptyList(),
+                    camera = null,
+                )
+            }
+            _navInterval.value = CruiseEnforcementSnapshot()
+        }
+
+        override fun onCalculateRouteFailure(errorInfo: Int) {
+            handleRouteFailure(errorInfo, null)
+        }
+
+        override fun onCalculateRouteFailure(result: AMapCalcRouteResult?) {
+            handleRouteFailure(result?.errorCode ?: -1, result?.errorDescription)
+        }
+
+        override fun onCalculateRouteSuccess(ids: IntArray?) {
+            handleRouteSuccess(ids)
+        }
+
+        override fun onCalculateRouteSuccess(result: AMapCalcRouteResult?) {
+            handleRouteSuccess(result?.routeid)
+        }
+
+        override fun onReCalculateRouteForYaw() {
+            if (!guideActive) return
+            _state.update { it.copy(navState = NavState.REROUTE, reroute = true) }
+        }
+
+        override fun onReCalculateRouteForTrafficJam() = Unit
+
+        override fun onArrivedWayPoint(wayID: Int) = Unit
+
+        override fun onGpsOpenStatus(enabled: Boolean) = Unit
+
+        override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
+            if (!guideActive || naviInfo == null) return
+            val maneuver = AmapMappers.mapIconTypeToManeuver(naviInfo.iconType)
+            val nextRoad = naviInfo.nextRoadName.orEmpty().trim()
+            val curRoad = naviInfo.currentRoadName.orEmpty().trim()
+            val turn = NavTurn(
+                distanceM = naviInfo.curStepRetainDistance.coerceAtLeast(0),
+                roadName = nextRoad.ifBlank { curRoad },
+                maneuver = maneuver,
+                nextRoad = nextRoad.takeIf { it.isNotBlank() },
+            )
+            val remainSec = naviInfo.pathRetainTime.coerceAtLeast(0)
+            val remainDist = naviInfo.pathRetainDistance.coerceAtLeast(0)
+            val eta = NavEta(
+                remainingSec = remainSec,
+                distanceM = remainDist,
+                arrivalEpoch = System.currentTimeMillis() + remainSec * 1_000L,
+            )
+            val speedKmh = naviInfo.currentSpeed.coerceAtLeast(0)
+            _state.update { cur ->
+                cur.copy(
+                    navState = if (cur.arrived) NavState.ARRIVED else NavState.TURN,
+                    speedKmh = if (speedKmh > 0) speedKmh else cur.speedKmh,
+                    turn = turn,
+                    eta = eta,
+                    reroute = false,
+                )
+            }
+        }
+
+        override fun updateCameraInfo(infoArray: Array<out AMapNaviCameraInfo>?) {
+            if (!guideActive) return
+            val cams = infoArray?.map { c ->
+                AmapNavCamera(
+                    cameraType = c.cameraType,
+                    distanceM = c.cameraDistance,
+                    speedLimitKmh = c.cameraSpeed,
+                    latitude = c.y,
+                    longitude = c.x,
+                )
+            }.orEmpty()
+            val nearest = AmapMappers.selectNearestNavCamera(cams)
+            _state.update { it.copy(camera = nearest) }
+        }
+
+        override fun updateIntervalCameraInfo(
+            start: AMapNaviCameraInfo?,
+            end: AMapNaviCameraInfo?,
+            status: Int,
+        ) {
+            if (!guideActive) return
+            val limit = (start?.cameraSpeed?.takeIf { it > 0 }
+                ?: end?.cameraSpeed?.takeIf { it > 0 })
+            when (status) {
+                CarEnterCameraStatus.UNENTER -> {
+                    val dist = (start?.cameraDistance ?: 0).coerceAtLeast(0).toDouble()
+                    _navInterval.value = CruiseEnforcementSnapshot(
+                        interval = IntervalSnapshot(
+                            phase = IntervalPhase.APPROACH,
+                            distanceToStartM = dist,
+                        ),
+                        intervalSpeedLimit = limit,
+                        intervalAvgVisible = false,
+                    )
+                }
+                CarEnterCameraStatus.ENTER -> {
+                    val remain = (end?.intervalRemainDistance?.takeIf { it > 0 }
+                        ?: end?.cameraDistance ?: 0).coerceAtLeast(0).toDouble()
+                    val avg = (end?.averageSpeed ?: start?.averageSpeed ?: 0).coerceAtLeast(0).toDouble()
+                    val total = (end?.distance ?: 0).coerceAtLeast(remain.toInt()).toDouble()
+                    val effectiveLen = total.coerceAtLeast(remain)
+                    _navInterval.value = CruiseEnforcementSnapshot(
+                        interval = IntervalSnapshot(
+                            phase = IntervalPhase.INSIDE,
+                            avgKmh = avg,
+                            lengthM = effectiveLen,
+                            traveledM = (effectiveLen - remain).coerceAtLeast(0.0),
+                        ),
+                        intervalSpeedLimit = limit,
+                        intervalAvgVisible = avg > 0.0,
+                    )
+                }
+                else -> {
+                    _navInterval.value = CruiseEnforcementSnapshot()
+                }
+            }
+        }
+
+        override fun onServiceAreaUpdate(infoArray: Array<out AMapServiceAreaInfo>?) = Unit
+        override fun showCross(aMapNaviCross: AMapNaviCross?) = Unit
+        override fun hideCross() = Unit
+        override fun showModeCross(aMapModelCross: AMapModelCross?) = Unit
+        override fun hideModeCross() = Unit
+
+        override fun showLaneInfo(
+            laneInfos: Array<out AMapLaneInfo>?,
+            laneBackgroundInfo: ByteArray?,
+            laneRecommendedInfo: ByteArray?,
+        ) {
+            val first = laneInfos?.firstOrNull()
+            if (first != null) showLaneInfo(first)
+        }
+
+        override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
+            if (!guideActive) return
+            if (laneInfo == null) {
+                _state.update { it.copy(lanes = emptyList()) }
+                return
+            }
+            val mapped = AmapMappers.mapAmapLanes(
+                laneCount = laneInfo.laneCount,
+                backgroundLane = laneInfo.backgroundLane,
+                frontLane = laneInfo.frontLane,
+            )
+            _state.update { it.copy(lanes = mapped) }
+        }
+
+        override fun hideLaneInfo() {
+            if (!guideActive) return
+            _state.update { it.copy(lanes = emptyList()) }
+        }
+
+        override fun notifyParallelRoad(parallelRoadType: Int) = Unit
+        override fun OnUpdateTrafficFacility(infos: Array<out AMapNaviTrafficFacilityInfo>?) = Unit
+        override fun OnUpdateTrafficFacility(info: AMapNaviTrafficFacilityInfo?) = Unit
+        override fun updateAimlessModeStatistics(stat: AimLessModeStat?) = Unit
+        override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) = Unit
+        override fun onPlayRing(type: Int) = Unit
+        override fun onNaviRouteNotify(notifyData: AMapNaviRouteNotifyData?) = Unit
+        override fun onGpsSignalWeak(isWeak: Boolean) = Unit
+    }
+
+    companion object {
+        private const val TAG = "VeloraAmapNav"
+    }
+}

@@ -129,7 +129,7 @@ class SettingsRepository(context: Context) {
             },
             serverSk = secret.serverSk.ifBlank { com.zouhu.speedlimit.BuildConfig.HORIZON_SK },
             mimoKey = secret.mimoKey.ifBlank { com.zouhu.speedlimit.BuildConfig.MIMO_API_KEY },
-            mapAk = secret.mapAk.ifBlank { com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK },
+            mapAk = secret.mapAk.ifBlank { com.zouhu.speedlimit.BuildConfig.AMAP_API_KEY },
             debugLog = p[Keys.LOG] ?: false,
             mapTrafficEnabled = p[Keys.MAP_TRAFFIC] ?: false,
             navCameraHeight = NavCameraConfig.normalize(p[Keys.NAV_CAMERA_HEIGHT]),

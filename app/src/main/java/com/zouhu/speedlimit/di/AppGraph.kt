@@ -1,17 +1,14 @@
 package com.zouhu.speedlimit.di
 
 import android.content.Context
-import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.location.LocationRepository
 import com.zouhu.speedlimit.data.log.CameraTrace
-import com.zouhu.speedlimit.data.map.baidu.BaiduCruiseApi
+import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.data.settings.SettingsRepository
 import com.zouhu.speedlimit.provider.NoOpProvider
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
-import com.zouhu.speedlimit.provider.baidu.BaiduCruiseProvider
-import com.zouhu.speedlimit.provider.baidu.BaiduHorizonProvider
-import com.zouhu.speedlimit.provider.baidu.MergedBaiduProvider
+import com.zouhu.speedlimit.provider.amap.AmapCruiseProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +25,8 @@ object AppGraph {
     private var locationRepo: LocationRepository? = null
     @Volatile
     private var settingsRepo: SettingsRepository? = null
+    @Volatile
+    private var appContext: Context? = null
     private var initialized = false
     private var uiOwners = 0
     @Volatile
@@ -48,17 +47,15 @@ object AppGraph {
     private fun initialize(context: Context) {
         if (initialized) return
         initialized = true
-        // Debug-only; no-op in release. Kept here so the trace file exists before the
-        // first cruise request and survives provider switches.
-        CameraTrace.init(context.applicationContext)
+        val app = context.applicationContext
+        appContext = app
+        CameraTrace.init(app)
         scope.launch {
-            // Migrate the old plaintext no-backup AK before the settings flow starts.
-            settingsRepository(context).migrateLegacySecrets()
-            // Direct-only by product decision: no gateway/remote provider path.
-            settingsRepository(context).settings
-                .map { it.directAk }
+            settingsRepository(app).migrateLegacySecrets()
+            settingsRepository(app).settings
+                .map { it.mapAk }
                 .distinctUntilChanged()
-                .collect { ak -> useDirect(ak) }
+                .collect { key -> useAmap(app, key) }
         }
     }
 
@@ -101,7 +98,6 @@ object AppGraph {
 
     fun detachService() {
         serviceActive = false
-        // Invalidate live road data when GPS stops, even if an activity still owns the provider.
         provider.updateLocation(com.zouhu.speedlimit.domain.model.GpsSample())
         stopIfUnused()
     }
@@ -111,29 +107,21 @@ object AppGraph {
         if (old === next) return
         old.stopCruise()
         old.disconnect()
-        // `disconnect` stays reconnectable; `close` terminates the merged collectors so
-        // an AK switch does not leak the previous provider pair (VA-P04).
         old.close()
         providerFlow.value = next
-        // Reset after the old provider's stop callbacks, otherwise a stale
-        // "IDLE" can overwrite the new "CONNECTING"/"UNCONFIGURED" state.
         ServiceStatusStore.reset(configured = next !is NoOpProvider)
         if (active) startProvider(feedCachedFix = serviceActive)
     }
 
-    fun useDirect(ak: String) {
-        if (ak.isBlank()) {
-            android.util.Log.w("VeloraProvider", "cruise AK is empty; limits/lanes/lights disabled")
+    private fun useAmap(context: Context, key: String) {
+        if (key.isBlank()) {
+            android.util.Log.w("VeloraProvider", "AMap key is empty; cruise cameras disabled")
             switchProvider(NoOpProvider())
             return
         }
-        android.util.Log.i("VeloraProvider", "direct cruise AK configured")
-        // Debug builds only: release never initialises the trace, so passing null here
-        // keeps the production data path byte-for-byte identical.
-        val trace = CameraTrace.takeIf { BuildConfig.DEBUG }
-        val http = BaiduCruiseProvider(BaiduCruiseApi(ak, trace = trace), trace = trace)
-        val horizon = BaiduHorizonProvider(ak)
-        switchProvider(MergedBaiduProvider(http, horizon))
+        AmapSdk.initialize(context)
+        if (provider is AmapCruiseProvider) return
+        android.util.Log.i("VeloraProvider", "AMap AimlessMode cruise provider active")
+        switchProvider(AmapCruiseProvider(context))
     }
-
 }

@@ -1,6 +1,6 @@
 # Velora Android 高德实验版 — 决策与红线（草案）
 
-> 状态：**D-01 / D-02 已拍板，独立物理副本已建好，待填入高德 Key 后进入 Phase 1 开发**  
+> 状态：**全高德初版代码已落地，JVM 单测 338/336 通过、Debug APK 编译通过、16 KB 对齐 9/9 通过；待真机装包冒烟（实车道路项全部【未验证】）**  
 > 创建日期：2026-12-11
 
 ---
@@ -31,4 +31,4 @@
 |---|---|---|---|
 | **D-01** | **代码隔离方式** | **已拍板：方式 1（彻底物理复制独立目录，脱离原 Git 仓库）**；原仓库零痕迹、不碰 `main`/`web/`/`docs/*.html`；手机端使用独立 `applicationId`（`com.zouhu.speedlimit.amap`）与独立应用名（`Velora AMap`）双开共存 | ✅ 已拍板 |
 | **D-02** | **数据与导航路线** | **已拍板：方案 A（全高德）**——彻底移除百度地图/导航/搜索/巡航依赖，引入高德一体化合包 `com.amap.api:navi-3dmap-location-search`（V11.3.x，支持 16 KB 对齐）；巡航使用 `startAimlessMode` 获取电子眼位置/距离/限速，导航使用无头 `AMapNavi` + 自有 `TextureMapView` + 现有 `NavHud` + `AMapLaneInfo` 结构化车道 + MiMo TTS | ✅ 已拍板 |
-| **D-03** | **高德个人账号与 Key** | 用户已具备高德个人认证账号；已提取本机 Debug SHA-1，待用户在控制台绑定 `com.zouhu.speedlimit.amap` 并填入本机 `local.properties`（`amap.api.key=`） | ⏳ 待填 Key |
+| **D-03** | **高德个人账号与 Key** | 用户已在高德控制台绑定 `com.zouhu.speedlimit.amap` 并填入本机 `local.properties`（`amap.api.key=`，gitignored） | ✅ 已配置 |

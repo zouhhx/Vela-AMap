@@ -66,28 +66,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.baidu.mapapi.model.LatLng
-import com.baidu.mapapi.search.core.PoiChildrenInfo
-import com.baidu.mapapi.search.core.PoiInfo
-import com.baidu.mapapi.search.geocode.GeoCoder
-import com.baidu.mapapi.search.geocode.OnGetGeoCoderResultListener
-import com.baidu.mapapi.search.geocode.ReverseGeoCodeOption
-import com.baidu.mapapi.search.geocode.ReverseGeoCodeResult
-import com.baidu.mapapi.search.poi.OnGetPoiSearchResultListener
-import com.baidu.mapapi.search.poi.PoiCitySearchOption
-import com.baidu.mapapi.search.poi.PoiDetailResult
-import com.baidu.mapapi.search.poi.PoiDetailSearchOption
-import com.baidu.mapapi.search.poi.PoiDetailSearchResult
-import com.baidu.mapapi.search.poi.PoiIndoorResult
-import com.baidu.mapapi.search.poi.PoiNearbySearchOption
-import com.baidu.mapapi.search.poi.PoiResult
-import com.baidu.mapapi.search.poi.PoiSearch
-import com.baidu.mapapi.search.sug.OnGetSuggestionResultListener
-import com.baidu.mapapi.search.sug.SuggestionResult
-import com.baidu.mapapi.search.sug.SuggestionSearch
-import com.baidu.mapapi.search.sug.SuggestionSearchOption
+import com.amap.api.services.core.LatLonPoint
+import com.amap.api.services.core.PoiItemV2
+import com.amap.api.services.geocoder.GeocodeResult
+import com.amap.api.services.geocoder.GeocodeSearch
+import com.amap.api.services.geocoder.RegeocodeQuery
+import com.amap.api.services.geocoder.RegeocodeResult
+import com.amap.api.services.help.Inputtips
+import com.amap.api.services.help.InputtipsQuery
+import com.amap.api.services.help.Tip
+import com.amap.api.services.poisearch.PoiResultV2
+import com.amap.api.services.poisearch.PoiSearchV2
+import com.amap.api.services.poisearch.SubPoiItemV2
+import com.amap.api.services.poisearch.VisualSearchResult
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
-import com.zouhu.speedlimit.data.nav.BaiduNavSource
+import com.zouhu.speedlimit.data.nav.AmapNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.search.SearchChildPlace
 import com.zouhu.speedlimit.data.search.SearchHistoryStore
@@ -138,21 +131,21 @@ private val SearchPlaceSaver: Saver<SearchPlace?, String> = Saver(
     },
 )
 
-/** One page is 20 POIs; scope = 2 returns `naviLocation`, tags, and child POIs. */
+/** One page is 20 POIs; ShowFields(CHILDREN | NAVI) returns entrance coords & child POIs. */
 private const val POI_PAGE_SIZE = 20
-private const val POI_DETAIL_SCOPE = 2
 private const val NEARBY_RADIUS_M = 5_000
 private const val MAX_CHILDREN_CHIPS = 4
-private const val SUGGEST_DEBOUNCE_MS = 260L
-/** Safety net: publish whatever arrived if one API never calls back. */
+/** Longer debounce + min length protects AMap personal search quota (5,000/month). */
+private const val SUGGEST_DEBOUNCE_MS = 450L
+private const val SUGGEST_MIN_CHARS = 2
 private const val SEARCH_TIMEOUT_MS = 2_500L
-/** Cap on-demand child coordinate lookup so routing never stalls on a slow detail call. */
 private const val CHILD_DETAIL_TIMEOUT_MS = 1_800L
+private const val AMAP_SEARCH_OK = 1000
 
 /** Phase 1: search -> pick POI (or sub-POI) -> multi-route preview on our map -> start navigation. */
 @Composable
 fun NavSearchScreen(
-    source: BaiduNavSource,
+    source: AmapNavSource,
     cruise: CruiseUiState,
     onStartNav: () -> Unit,
     onBack: () -> Unit,
@@ -197,21 +190,7 @@ fun NavSearchScreen(
     val navStatus by source.status.collectAsStateWithLifecycle()
     val progress = remember { Animatable(1f) }
 
-    val geo = remember { GeoCoder.newInstance() }
-    val poiPrimaryHolder = remember { arrayOfNulls<PoiSearch>(1) }
-    val poiSecondaryHolder = remember { arrayOfNulls<PoiSearch>(1) }
-    val detailPoiHolder = remember { arrayOfNulls<PoiSearch>(1) }
-    val suggestionHolder = remember { arrayOfNulls<SuggestionSearch>(1) }
-
-    fun freshPoi(holder: Array<PoiSearch?>): PoiSearch {
-        holder[0]?.let { runCatching { it.destroy() } }
-        return PoiSearch.newInstance().also { holder[0] = it }
-    }
-
-    fun freshSuggestion(): SuggestionSearch {
-        suggestionHolder[0]?.let { runCatching { it.destroy() } }
-        return SuggestionSearch.newInstance().also { suggestionHolder[0] = it }
-    }
+    val geocode = remember(context) { runCatching { GeocodeSearch(context.applicationContext) }.getOrNull() }
 
     fun returnToList(focusInput: Boolean = false) {
         detailSeq += 1
@@ -224,8 +203,6 @@ fun NavSearchScreen(
         }
     }
 
-    // System back returns from route preview to the search list first (preserving query & results),
-    // and exits the search overlay from the list view (VA-F09).
     BackHandler {
         if (selected != null) {
             returnToList(focusInput = false)
@@ -237,91 +214,78 @@ fun NavSearchScreen(
     DisposableEffect(Unit) {
         onDispose {
             NavTrace.log("MAP", "search preview dispose")
-            // Invalidate every async exit before destroying the SDK objects: a pending
-            // timeout or late result must not touch a destroyed searcher (VA-S01).
             disposed.set(true)
             searchSeq += 1
             detailSeq += 1
             searchHandler.removeCallbacksAndMessages(null)
             detailHandler.removeCallbacksAndMessages(null)
-            runCatching { geo.destroy() }
-            listOf(poiPrimaryHolder, poiSecondaryHolder, detailPoiHolder).forEach { h ->
-                h[0]?.let { runCatching { it.destroy() } }
-                h[0] = null
-            }
-            suggestionHolder[0]?.let { runCatching { it.destroy() } }
-            suggestionHolder[0] = null
         }
     }
 
-    fun currentCenterBd09(): LatLng? {
+    fun currentCenterGcj02(): LatLonPoint? {
         if (!cruise.hasPosition) return null
-        val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
-        return LatLng(bdLat, bdLng)
+        val (gLat, gLng) = CoordUtil.wgs84ToGcj02(cruise.latitude, cruise.longitude)
+        if (!gLat.isFinite() || !gLng.isFinite()) return null
+        return LatLonPoint(gLat, gLng)
     }
 
-    fun mapChildren(raw: List<PoiChildrenInfo>?): List<SearchChildPlace> {
+    fun mapChildren(raw: List<SubPoiItemV2>?): List<SearchChildPlace> {
         if (raw.isNullOrEmpty()) return emptyList()
         return raw.mapNotNull { c ->
-            val name = c.name.orEmpty().trim()
-            val show = c.showName.orEmpty().trim()
-            if (name.isEmpty() && show.isEmpty()) return@mapNotNull null
-            val loc = c.location
+            val name = c.title.orEmpty().trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val loc = c.latLonPoint
             SearchChildPlace(
-                name = name.ifEmpty { show },
-                showName = show,
-                uid = c.uid.orEmpty(),
+                name = name,
+                showName = name,
+                uid = c.poiId.orEmpty(),
                 lat = loc?.latitude,
                 lng = loc?.longitude,
-                tag = c.tag.orEmpty(),
-                address = c.address.orEmpty(),
+                tag = c.subTypeDes.orEmpty(),
+                address = c.snippet.orEmpty(),
             )
         }.distinctBy { it.uid.ifBlank { it.displayLabel } }.take(MAX_CHILDREN_CHIPS)
     }
 
-    fun toPlace(p: PoiInfo, center: LatLng?): SearchPlace? {
-        val loc = p.location ?: return null
-        val detail = p.poiDetailInfo
-        val naviLoc = detail?.naviLocation
-        val distance = when {
-            p.distance > 0 -> p.distance
-            (detail?.distance ?: 0) > 0 -> detail!!.distance
-            center != null -> distanceMeters(center.latitude, center.longitude, loc.latitude, loc.longitude)
-            else -> -1
-        }
+    fun toPlace(p: PoiItemV2, center: LatLonPoint?): SearchPlace? {
+        val loc = p.latLonPoint ?: return null
+        val naviLoc = p.poiNavi?.enter
+        val distance = center?.let {
+            distanceMeters(it.latitude, it.longitude, loc.latitude, loc.longitude)
+        } ?: -1
         return SearchPlace(
-            name = p.name.orEmpty(),
-            uid = p.uid.orEmpty(),
+            name = p.title.orEmpty(),
+            uid = p.poiId.orEmpty(),
             lat = loc.latitude,
             lng = loc.longitude,
-            address = p.address.orEmpty(),
-            city = p.city.orEmpty(),
-            area = p.area.orEmpty(),
+            address = p.snippet.orEmpty(),
+            city = p.cityName.orEmpty(),
+            area = p.adName.orEmpty(),
             distanceM = distance,
-            tag = detail?.tag.orEmpty().ifBlank { p.tag.orEmpty() },
+            tag = p.typeDes.orEmpty(),
             naviLat = naviLoc?.latitude,
             naviLng = naviLoc?.longitude,
-            children = mapChildren(detail?.poiChildrenInfoList),
+            children = mapChildren(p.subPois),
         )
     }
 
-    fun toPlace(item: SuggestionResult.SuggestionInfo, center: LatLng?): SearchPlace? {
-        val point = item.pt ?: return null
-        val key = item.key.orEmpty().trim()
-        if (key.isEmpty()) return null
+    fun toPlace(item: Tip, center: LatLonPoint?): SearchPlace? {
+        val point = item.point ?: return null
+        val name = item.name.orEmpty().trim()
+        if (name.isEmpty()) return null
         return SearchPlace(
-            name = key,
-            uid = item.uid.orEmpty(),
+            name = name,
+            uid = item.poiID.orEmpty(),
             lat = point.latitude,
             lng = point.longitude,
             address = item.address.orEmpty(),
-            city = item.city.orEmpty(),
+            city = "",
             area = item.district.orEmpty(),
             distanceM = center?.let {
                 distanceMeters(it.latitude, it.longitude, point.latitude, point.longitude)
             } ?: -1,
-            tag = item.tag.orEmpty(),
-            children = mapChildren(item.poiChildrenInfoList),
+            tag = "",
+            children = emptyList(),
         )
     }
 
@@ -331,219 +295,85 @@ fun NavSearchScreen(
         searchPhase = if (places.isEmpty()) SearchPhase.EMPTY else SearchPhase.IDLE
     }
 
-    /**
-     * City-scoped POI search (`scope = 2`, `center` biased, `cityLimit = false`).
-     * Used directly when the user submits a search, and as a fallback if suggestions return empty.
-     */
-    fun runCityPoi(q: String, inCity: String, center: LatLng?, seq: Int) {
+    fun runPoiV2(q: String, inCity: String, center: LatLonPoint?, nearby: Boolean, seq: Int) {
         if (disposed.get() || seq != searchSeq) return
-        val region = inCity.ifBlank { "全国" }
-        val poi = freshPoi(poiPrimaryHolder)
-        poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
-            override fun onGetPoiResult(result: PoiResult?) {
-                if (disposed.get() || seq != searchSeq) return
-                val places = result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
-                NavTrace.log("SEARCH", "cityFallback q=$q region=$region n=${places.size}")
-                publish(seq, SearchRanking.rank(q, places, emptyList()))
-            }
-
-            override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
-            override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
-            override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
-        })
-        val opt = PoiCitySearchOption()
-            .city(region)
-            .keyword(q)
-            .pageNum(0)
-            .pageCapacity(POI_PAGE_SIZE)
-            .scope(POI_DETAIL_SCOPE)
-            .setExtendChildPoi(true)
-            .cityLimit(false)
-            .apply { if (center != null) setCenter(center) }
-        val started = runCatching { poi.searchInCity(opt) }.getOrDefault(false)
-        if (!started) publish(seq, emptyList())
-    }
-
-    /**
-     * Typing-time suggestion pass (debounced):
-     * - Passes current `city` + `location` with `citylimit(false)` so Baidu's backend can rank
-     *   by intent + popularity + proximity while still allowing cross-city landmarks.
-     * - Only pairs `searchNearby` for explicit nearby category queries (e.g. "充电", "健身房")
-     *   so landmark abbreviations like "昆山南" are not polluted by 5 km local sub-points.
-     */
-    fun runSuggest(q: String, center: LatLng?, inCity: String, seq: Int) {
-        if (disposed.get() || seq != searchSeq) return
-        val isCategory = SearchRanking.isCategoryQuery(q)
-        val nearbyCenter = if (isCategory) center else null
-        val sugList = mutableListOf<SearchPlace>()
-        val nearbyList = mutableListOf<SearchPlace>()
-        var pending = if (nearbyCenter != null) 2 else 1
+        val poiQuery = PoiSearchV2.Query(q, "", inCity).apply {
+            pageNum = 1
+            pageSize = POI_PAGE_SIZE
+            cityLimit = false
+            showFields = PoiSearchV2.ShowFields(
+                PoiSearchV2.ShowFields.CHILDREN or PoiSearchV2.ShowFields.NAVI,
+            )
+            if (center != null) location = center
+        }
+        val searcher = runCatching { PoiSearchV2(context.applicationContext, poiQuery) }.getOrNull()
+        if (searcher == null) {
+            publish(seq, emptyList())
+            return
+        }
+        if (nearby && center != null) {
+            searcher.bound = PoiSearchV2.SearchBound(center, NEARBY_RADIUS_M, true)
+        }
         var settled = false
-
-        fun finish() {
+        fun finish(places: List<SearchPlace>) {
             if (disposed.get() || settled || seq != searchSeq) return
             settled = true
-            val places = SearchRanking.rank(q, sugList, nearbyList)
-            NavTrace.log(
-                "SEARCH",
-                "suggest q=$q city=$inCity cat=$isCategory sug=${sugList.size} nearby=${nearbyList.size} out=${places.size}",
-            )
-            if (places.isNotEmpty()) {
-                publish(seq, places)
-            } else {
-                runCityPoi(q, inCity, center, seq)
-            }
+            publish(seq, SearchRanking.rank(q, places, emptyList()))
         }
-
-        fun done() {
-            if (disposed.get()) return
-            pending -= 1
-            if (pending <= 0) finish()
-        }
-
-        val suggestion = freshSuggestion()
-        suggestion.setOnGetSuggestionResultListener(object : OnGetSuggestionResultListener {
-            override fun onGetSuggestionResult(result: SuggestionResult?) {
-                if (disposed.get() || seq != searchSeq) return
-                sugList += result?.allSuggestions.orEmpty().mapNotNull { toPlace(it, center) }
-                done()
-            }
-        })
-        val sugOpt = SuggestionSearchOption()
-            .keyword(q)
-            .city(inCity.ifBlank { "全国" })
-            .citylimit(false)
-            .apply { if (center != null) location(center) }
-        if (!runCatching { suggestion.requestSuggestion(sugOpt) }.getOrDefault(false)) {
-            NavTrace.log("SEARCH", "suggest rejected q=$q")
-            done()
-        }
-
-        if (nearbyCenter != null) {
-            val poi = freshPoi(poiSecondaryHolder)
-            poi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
-                override fun onGetPoiResult(result: PoiResult?) {
-                    if (disposed.get() || seq != searchSeq) return
-                    nearbyList += result?.allPoi.orEmpty().mapNotNull { toPlace(it, nearbyCenter) }
-                    done()
+        searcher.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
+            override fun onPoiSearched(result: PoiResultV2?, rCode: Int) {
+                val places = if (rCode == AMAP_SEARCH_OK) {
+                    result?.pois.orEmpty().mapNotNull { toPlace(it, center) }
+                } else {
+                    emptyList()
                 }
-
-                override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
-                override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
-                override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
-            })
-            val nearbyOpt = PoiNearbySearchOption()
-                .keyword(q)
-                .location(nearbyCenter)
-                .radius(NEARBY_RADIUS_M)
-                .scope(POI_DETAIL_SCOPE)
-                .setExtendChildPoi(true)
-                .pageNum(0)
-                .pageCapacity(POI_PAGE_SIZE)
-            if (!runCatching { poi.searchNearby(nearbyOpt) }.getOrDefault(false)) {
-                NavTrace.log("SEARCH", "nearby rejected q=$q")
-                done()
+                NavTrace.log("SEARCH", "amap poiV2 q=$q code=$rCode n=${places.size}")
+                finish(places)
             }
-        }
 
-        searchHandler.postDelayed({ if (seq == searchSeq) finish() }, SEARCH_TIMEOUT_MS)
+            override fun onPoiItemSearched(item: PoiItemV2?, rCode: Int) = Unit
+            override fun onVisualSearched(result: VisualSearchResult?, rCode: Int) = Unit
+        })
+        runCatching { searcher.searchPOIAsyn() }.onFailure { finish(emptyList()) }
+        searchHandler.postDelayed({ finish(emptyList()) }, SEARCH_TIMEOUT_MS)
     }
 
-    /**
-     * Explicit submit pass (IME Search action):
-     * Queries full `scope = 2` POIs (`PoiCitySearch` with `center` + `extendChildPoi(true)`) so
-     * results carry street addresses, `naviLocation` guide points, and exact-coordinate child POIs,
-     * paired with `SuggestionSearch` (or `PoiNearbySearch` for category queries) for recall.
-     */
-    fun runFullSearch(q: String, center: LatLng?, inCity: String, seq: Int) {
+    /** Single lightweight Inputtips request while typing to conserve AMap's 5,000/month search quota. */
+    fun runSuggest(q: String, center: LatLonPoint?, inCity: String, seq: Int) {
         if (disposed.get() || seq != searchSeq) return
-        val isCategory = SearchRanking.isCategoryQuery(q)
-        val primaryList = mutableListOf<SearchPlace>()
-        val secondaryList = mutableListOf<SearchPlace>()
-        var pending = 2
+        val tipQuery = InputtipsQuery(q, inCity).apply {
+            cityLimit = false
+            if (center != null) location = center
+        }
+        val tips = Inputtips(context.applicationContext, tipQuery)
         var settled = false
-
-        fun finish() {
+        fun finish(places: List<SearchPlace>) {
             if (disposed.get() || settled || seq != searchSeq) return
             settled = true
-            val places = SearchRanking.rank(q, primaryList, secondaryList)
-            NavTrace.log(
-                "SEARCH",
-                "submit q=$q city=$inCity cat=$isCategory primary=${primaryList.size} secondary=${secondaryList.size} out=${places.size}",
-            )
-            publish(seq, places)
-        }
-
-        fun done() {
-            if (disposed.get()) return
-            pending -= 1
-            if (pending <= 0) finish()
-        }
-
-        // Primary: City POI search with scope=2 + center bias + child POIs (or Nearby for category).
-        val primaryPoi = freshPoi(poiPrimaryHolder)
-        primaryPoi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
-            override fun onGetPoiResult(result: PoiResult?) {
-                if (disposed.get() || seq != searchSeq) return
-                primaryList += result?.allPoi.orEmpty().mapNotNull { toPlace(it, center) }
-                done()
+            val ranked = SearchRanking.rank(q, places, emptyList())
+            NavTrace.log("SEARCH", "amap inputtips q=$q city=$inCity out=${ranked.size}")
+            if (ranked.isNotEmpty()) {
+                publish(seq, ranked)
+            } else {
+                runPoiV2(q, inCity, center, nearby = SearchRanking.isCategoryQuery(q), seq = seq)
             }
-
-            override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
-            override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) = Unit
-            override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
-        })
-        val primaryStarted = if (isCategory && center != null) {
-            runCatching {
-                primaryPoi.searchNearby(
-                    PoiNearbySearchOption()
-                        .keyword(q)
-                        .location(center)
-                        .radius(NEARBY_RADIUS_M)
-                        .scope(POI_DETAIL_SCOPE)
-                        .setExtendChildPoi(true)
-                        .pageNum(0)
-                        .pageCapacity(POI_PAGE_SIZE),
-                )
-            }.getOrDefault(false)
-        } else {
-            runCatching {
-                primaryPoi.searchInCity(
-                    PoiCitySearchOption()
-                        .city(inCity.ifBlank { "全国" })
-                        .keyword(q)
-                        .cityLimit(false)
-                        .scope(POI_DETAIL_SCOPE)
-                        .setExtendChildPoi(true)
-                        .pageNum(0)
-                        .pageCapacity(POI_PAGE_SIZE)
-                        .apply { if (center != null) setCenter(center) },
-                )
-            }.getOrDefault(false)
         }
-        if (!primaryStarted) done()
-
-        // Secondary: SuggestionSearch with city + location for alias/cross-city recall.
-        val suggestion = freshSuggestion()
-        suggestion.setOnGetSuggestionResultListener(object : OnGetSuggestionResultListener {
-            override fun onGetSuggestionResult(result: SuggestionResult?) {
-                if (disposed.get() || seq != searchSeq) return
-                secondaryList += result?.allSuggestions.orEmpty().mapNotNull { toPlace(it, center) }
-                done()
+        tips.setInputtipsListener { list, rCode ->
+            val places = if (rCode == AMAP_SEARCH_OK) {
+                list.orEmpty().mapNotNull { toPlace(it, center) }
+            } else {
+                emptyList()
             }
-        })
-        val sugStarted = runCatching {
-            suggestion.requestSuggestion(
-                SuggestionSearchOption()
-                    .keyword(q)
-                    .city(inCity.ifBlank { "全国" })
-                    .citylimit(false)
-                    .apply { if (center != null) location(center) },
-            )
-        }.getOrDefault(false)
-        if (!sugStarted) done()
+            finish(places)
+        }
+        runCatching { tips.requestInputtipsAsyn() }.onFailure { finish(emptyList()) }
+        searchHandler.postDelayed({ finish(emptyList()) }, SEARCH_TIMEOUT_MS)
+    }
 
-        searchHandler.postDelayed({ if (seq == searchSeq) finish() }, SEARCH_TIMEOUT_MS)
+    /** Explicit IME Search submits PoiSearchV2 with sub-POIs & navigation entrance points. */
+    fun runFullSearch(q: String, center: LatLonPoint?, inCity: String, seq: Int) {
+        val isCategory = SearchRanking.isCategoryQuery(q)
+        runPoiV2(q, inCity, center, nearby = isCategory && center != null, seq = seq)
     }
 
     fun startRoutePlan(place: SearchPlace) {
@@ -576,12 +406,6 @@ fun NavSearchScreen(
         startRoutePlan(place)
     }
 
-    /**
-     * Pick a child POI chip (e.g. "南广场停车场").
-     * When the child came from `PoiSearch` it already has exact coordinates; when it came from
-     * `SuggestionSearch`, its `location` is null, so we resolve `naviLocation`/`location` via
-     * `searchPoiDetail(uid)` with a bounded timeout fallback to the parent coordinates + child uid.
-     */
     fun pickChild(parent: SearchPlace, child: SearchChildPlace) {
         keyboardController?.hide()
         focusManager.clearFocus()
@@ -589,7 +413,7 @@ fun NavSearchScreen(
             planPhase = PlanPhase.NO_POSITION
             return
         }
-        val center = currentCenterBd09()
+        val center = currentCenterGcj02()
         if (child.hasLocation) {
             val dist = center?.let {
                 distanceMeters(it.latitude, it.longitude, child.lat!!, child.lng!!)
@@ -619,27 +443,29 @@ fun NavSearchScreen(
             startRoutePlan(target)
         }
 
-        val detailPoi = freshPoi(detailPoiHolder)
-        detailPoi.setOnGetPoiSearchResultListener(object : OnGetPoiSearchResultListener {
-            override fun onGetPoiResult(result: PoiResult?) = Unit
-            override fun onGetPoiDetailResult(result: PoiDetailResult?) = Unit
-            override fun onGetPoiIndoorResult(result: PoiIndoorResult?) = Unit
+        val searcher = runCatching { PoiSearchV2(context.applicationContext, null) }.getOrNull()
+        if (searcher == null) {
+            finishChild(fallbackPlace)
+            return
+        }
+        searcher.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
+            override fun onPoiSearched(result: PoiResultV2?, rCode: Int) = Unit
+            override fun onVisualSearched(result: VisualSearchResult?, rCode: Int) = Unit
 
-            override fun onGetPoiDetailResult(result: PoiDetailSearchResult?) {
+            override fun onPoiItemSearched(item: PoiItemV2?, rCode: Int) {
                 if (disposed.get() || dSeq != detailSeq) return
-                val info = result?.poiDetailInfoList?.firstOrNull()
-                val loc = info?.location
-                val navi = info?.naviLocation
+                val loc = if (rCode == AMAP_SEARCH_OK) item?.latLonPoint else null
+                val navi = item?.poiNavi?.enter
                 val resolvedPlace = if (loc != null) {
                     val dist = center?.let {
                         distanceMeters(it.latitude, it.longitude, loc.latitude, loc.longitude)
                     } ?: parent.distanceM
                     fallbackPlace.copy(
-                        name = info.name.orEmpty().ifBlank { fallbackPlace.name },
+                        name = item?.title.orEmpty().ifBlank { fallbackPlace.name },
                         lat = loc.latitude,
                         lng = loc.longitude,
-                        address = info.address.orEmpty().ifBlank { fallbackPlace.address },
-                        tag = info.tag.orEmpty().ifBlank { fallbackPlace.tag },
+                        address = item?.snippet.orEmpty().ifBlank { fallbackPlace.address },
+                        tag = item?.typeDes.orEmpty().ifBlank { fallbackPlace.tag },
                         distanceM = dist,
                         naviLat = navi?.latitude,
                         naviLng = navi?.longitude,
@@ -647,19 +473,11 @@ fun NavSearchScreen(
                 } else {
                     fallbackPlace
                 }
-                NavTrace.log("SEARCH", "child detail uid=${child.uid} exact=${loc != null} navi=${navi != null}")
                 finishChild(resolvedPlace)
             }
         })
-
-        val started = runCatching {
-            detailPoi.searchPoiDetail(PoiDetailSearchOption().poiUids(child.uid))
-        }.getOrDefault(false)
-        if (!started) {
-            finishChild(fallbackPlace)
-        } else {
-            detailHandler.postDelayed({ finishChild(fallbackPlace) }, CHILD_DETAIL_TIMEOUT_MS)
-        }
+        runCatching { searcher.searchPOIIdAsyn(child.uid) }.onFailure { finishChild(fallbackPlace) }
+        detailHandler.postDelayed({ finishChild(fallbackPlace) }, CHILD_DETAIL_TIMEOUT_MS)
     }
 
     fun submitSearch() {
@@ -676,11 +494,9 @@ fun NavSearchScreen(
         searchSeq = seq
         searchHandler.removeCallbacksAndMessages(null)
         searchPhase = SearchPhase.SEARCHING
-        runFullSearch(q, currentCenterBd09(), cityRef[0], seq)
+        runFullSearch(q, currentCenterGcj02(), cityRef[0], seq)
     }
 
-    // Auto-focus search input on initial open and when tapping the preview destination header,
-    // without popping the keyboard unexpectedly when backing out of preview to browse results.
     LaunchedEffect(pendingFocus, selected) {
         if (pendingFocus && selected == null) {
             delay(80)
@@ -692,61 +508,57 @@ fun NavSearchScreen(
         }
     }
 
-    // Derive current city once per search session for city-biased suggestions & POI search.
-    // Stored in `cityRef` so late completion does not cause a mid-typing re-search flash.
     LaunchedEffect(cruise.hasPosition) {
         if (!cruise.hasPosition) return@LaunchedEffect
         if (planPhase == PlanPhase.NO_POSITION) planPhase = PlanPhase.IDLE
         if (cityRef[0].isNotBlank()) return@LaunchedEffect
-        geo.setOnGetGeoCodeResultListener(object : OnGetGeoCoderResultListener {
-            override fun onGetGeoCodeResult(result: com.baidu.mapapi.search.geocode.GeoCodeResult?) = Unit
+        val geo = geocode ?: return@LaunchedEffect
+        geo.setOnGeocodeSearchListener(object : GeocodeSearch.OnGeocodeSearchListener {
+            override fun onGeocodeSearched(result: GeocodeResult?, rCode: Int) = Unit
 
-            override fun onGetReverseGeoCodeResult(result: ReverseGeoCodeResult?) {
-                if (disposed.get()) return
-                val resolved = result?.addressDetail?.city.orEmpty()
+            override fun onRegeocodeSearched(result: RegeocodeResult?, rCode: Int) {
+                if (disposed.get() || rCode != AMAP_SEARCH_OK) return
+                val addr = result?.regeocodeAddress
+                val resolved = addr?.city.orEmpty().ifBlank { addr?.province.orEmpty() }
                 if (resolved.isNotBlank()) cityRef[0] = resolved
             }
         })
-        val center = currentCenterBd09() ?: return@LaunchedEffect
-        runCatching { geo.reverseGeoCode(ReverseGeoCodeOption().location(center)) }
+        val center = currentCenterGcj02() ?: return@LaunchedEffect
+        runCatching { geo.getFromLocationAsyn(RegeocodeQuery(center, 200f, GeocodeSearch.AMAP)) }
     }
 
-    // Debounced suggestion pass keyed strictly on `query` so location/city updates never flicker.
     LaunchedEffect(query) {
         if (selected != null) return@LaunchedEffect
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
-            // Clearing the box is an async exit too: invalidate the previous query so
-            // its in-flight callbacks cannot refill the list (VA-S01).
             searchSeq += 1
             searchHandler.removeCallbacksAndMessages(null)
             results = emptyList()
             searchPhase = SearchPhase.IDLE
             return@LaunchedEffect
         }
-        // Invalidate immediately, not after debounce, so typing cannot be clobbered by stale hits.
         val seq = searchSeq + 1
         searchSeq = seq
         searchHandler.removeCallbacksAndMessages(null)
+        if (trimmed.length < SUGGEST_MIN_CHARS) {
+            searchPhase = SearchPhase.IDLE
+            return@LaunchedEffect
+        }
         delay(SUGGEST_DEBOUNCE_MS)
         if (disposed.get() || seq != searchSeq) return@LaunchedEffect
         searchPhase = SearchPhase.SEARCHING
-        runSuggest(trimmed, currentCenterBd09(), cityRef[0], seq)
+        runSuggest(trimmed, currentCenterGcj02(), cityRef[0], seq)
     }
 
     val navFailureHint = remember(navStatus) {
         when {
             navStatus.startsWith("导航启动失败") -> "导航启动失败，请重试"
-            navStatus.startsWith("切换路线失败") -> "切换路线失败，请重试"
-            navStatus.startsWith("导航初始化失败") || navStatus.startsWith("导航初始化异常") ->
-                "导航服务初始化失败，请稍后重试"
-            navStatus.startsWith("导航授权失败") -> "导航授权失败，请检查密钥配置"
-            navStatus == "导航组件不可用" || navStatus == "导航 SDK 未就绪" ->
-                "导航服务暂不可用，请稍后重试"
+            navStatus.startsWith("导航初始化失败") -> "导航服务初始化失败，请稍后重试"
+            navStatus.startsWith("导航授权失败") -> "导航授权失败，请检查高德 Key 配置"
+            navStatus == "导航组件不可用" -> "导航服务暂不可用，请稍后重试"
             else -> ""
         }
     }
-    // Priority-ordered banner resolution prevents concurrent async callbacks from clobbering errors.
     val banner: SearchBanner = when {
         planPhase == PlanPhase.FAILED -> SearchBanner.Error("算路失败，请重试")
         planPhase == PlanPhase.NO_POSITION -> SearchBanner.Error("等待定位后再规划路线")
@@ -759,13 +571,9 @@ fun NavSearchScreen(
         else -> SearchBanner.None
     }
 
-    // Recompute live distances for recent history entries when a position is available.
     val liveCenter = remember(cruise.hasPosition, cruise.latitude, cruise.longitude) {
         if (!cruise.hasPosition) null
-        else {
-            val (bdLat, bdLng) = CoordUtil.wgs84ToBd09(cruise.latitude, cruise.longitude)
-            LatLng(bdLat, bdLng)
-        }
+        else currentCenterGcj02()
     }
 
     Column(

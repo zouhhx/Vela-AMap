@@ -1,0 +1,104 @@
+package com.zouhu.speedlimit.provider.amap
+
+import com.zouhu.speedlimit.domain.model.CameraType
+import com.zouhu.speedlimit.domain.model.LaneDirection
+import com.zouhu.speedlimit.domain.model.NavManeuver
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AmapMappersTest {
+    @Test
+    fun `aimless road data never fills current road speedLimit from camera limit`() {
+        val road = AmapMappers.buildAimlessRoadData(
+            facilities = listOf(
+                AmapTrafficFacility(
+                    broadcastType = AmapMappers.FACILITY_SPEED_CAMERA,
+                    distanceM = 350,
+                    limitSpeedKmh = 80,
+                    latitude = 31.23,
+                    longitude = 121.47,
+                ),
+            ),
+            nowMs = 1_000L,
+        )
+        assertNull("Road limit must stay null in AimlessMode (3-way separation)", road.speedLimit)
+        assertTrue(road.cameraAhead)
+        assertEquals(CameraType.SPEED, road.cameraType)
+        assertEquals(80, road.cameraSpeedLimit)
+        assertEquals(350.0, road.distanceToCameraM, 0.01)
+        assertEquals(1, road.cameras.size)
+        assertEquals(31.23, road.cameras[0].latitude, 1e-6)
+    }
+
+    @Test
+    fun `non-speed aimless facility without limit does not trigger cameraAhead`() {
+        val road = AmapMappers.buildAimlessRoadData(
+            facilities = listOf(
+                AmapTrafficFacility(
+                    broadcastType = 28,
+                    distanceM = 200,
+                    limitSpeedKmh = 0,
+                    latitude = 31.23,
+                    longitude = 121.47,
+                ),
+            ),
+            nowMs = 2_000L,
+        )
+        assertFalse(road.cameraAhead)
+        assertNull(road.cameraSpeedLimit)
+        assertNull(road.speedLimit)
+    }
+
+    @Test
+    fun `nav camera selector picks nearest speed enforcement camera and ignores non-speed`() {
+        val nearest = AmapMappers.selectNearestNavCamera(
+            listOf(
+                AmapNavCamera(AmapMappers.AMAP_CAM_TRAFFICLIGHT, 120, 0, 31.1, 121.1),
+                AmapNavCamera(AmapMappers.AMAP_CAM_FLOWSPEED, 450, 100, 31.2, 121.2),
+                AmapNavCamera(AmapMappers.AMAP_CAM_SPEED, 300, 80, 31.3, 121.3),
+            ),
+        )
+        assertEquals(CameraType.SPEED, nearest?.type)
+        assertEquals(300, nearest?.distanceM)
+        assertEquals(80, nearest?.limit)
+    }
+
+    @Test
+    fun `amap structured lane arrays map directions and recommended flags cleanly`() {
+        val lanes = AmapMappers.mapAmapLanes(
+            laneCount = 3,
+            backgroundLane = intArrayOf(
+                AmapMappers.LANE_LEFT,
+                AmapMappers.LANE_AHEAD_LEFT,
+                AmapMappers.LANE_AHEAD_RIGHT,
+            ),
+            frontLane = intArrayOf(
+                AmapMappers.LANE_NULL,
+                AmapMappers.LANE_AHEAD,
+                AmapMappers.LANE_AHEAD,
+            ),
+        )
+        assertEquals(3, lanes.size)
+        assertEquals(listOf(LaneDirection.LEFT), lanes[0].directions)
+        assertFalse(lanes[0].recommended)
+        assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.LEFT), lanes[1].directions)
+        assertTrue(lanes[1].recommended)
+        assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.RIGHT), lanes[2].directions)
+        assertTrue(lanes[2].recommended)
+    }
+
+    @Test
+    fun `amap icon types map to velora maneuvers`() {
+        assertEquals(NavManeuver.LEFT, AmapMappers.mapIconTypeToManeuver(2))
+        assertEquals(NavManeuver.RIGHT, AmapMappers.mapIconTypeToManeuver(3))
+        assertEquals(NavManeuver.SLIGHT_LEFT, AmapMappers.mapIconTypeToManeuver(4))
+        assertEquals(NavManeuver.SLIGHT_RIGHT, AmapMappers.mapIconTypeToManeuver(5))
+        assertEquals(NavManeuver.UTURN, AmapMappers.mapIconTypeToManeuver(8))
+        assertEquals(NavManeuver.STRAIGHT, AmapMappers.mapIconTypeToManeuver(9))
+        assertEquals(NavManeuver.ROUNDABOUT, AmapMappers.mapIconTypeToManeuver(11))
+        assertEquals(NavManeuver.ARRIVE, AmapMappers.mapIconTypeToManeuver(15))
+    }
+}

@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.zouhu.speedlimit.data.map.baidu.BaiduMapSdk
+import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.di.AppGraph
 import com.zouhu.speedlimit.service.CruiseService
@@ -67,7 +67,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        BaiduMapSdk.initialize(this)
+        AmapSdk.initialize(this)
         // Single crash sink. NavTrace also re-arms itself after the navi SDK replaces
         // the default handler at init (that handler exits the process silently).
         NavTrace.init(this)
