@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.service.ServiceStatus
@@ -107,6 +108,8 @@ private val APPEARANCE_MODES = listOf(
     ThemePolicy.MODE_DARK,
 )
 private val APPEARANCE_LABELS = listOf("跟随系统", "浅色模式", "深色模式")
+private val MAP_STYLE_IDS = AmapMapStyle.OPTIONS.map { it.id }
+private val MAP_STYLE_LABELS = AmapMapStyle.OPTIONS.map { it.label }
 private val VOICE_SOURCES = listOf(VoiceConfig.SOURCE_COMPACT, VoiceConfig.SOURCE_BAIDU_NATIVE)
 private val VOICE_SOURCE_LABELS = listOf("精简播报", "高德原生")
 private val BAIDU_MODES = listOf(
@@ -128,6 +131,7 @@ data class SettingsUi(
     val baiduVoiceMode: String = VoiceConfig.BAIDU_MODE_DETAILED,
     val mimoVoice: String = VoiceConfig.MIMO_VOICE_DEFAULT,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
+    val mapStyle: String = AmapMapStyle.STYLE_VELORA,
     val navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     val serverAkMasked: String = "",
     val serverAkConfigured: Boolean = false,
@@ -150,6 +154,7 @@ fun SettingsScreen(
     onMimoVoice: (String) -> Unit,
     onKeepScreenOn: (Boolean) -> Unit,
     onAppearanceMode: (String) -> Unit,
+    onMapStyle: (String) -> Unit = {},
     onNavCameraHeight: (String) -> Unit = {},
     onOpenDataServices: () -> Unit,
     onClose: () -> Unit,
@@ -224,6 +229,13 @@ fun SettingsScreen(
                         options = APPEARANCE_LABELS,
                         selectedIndex = APPEARANCE_MODES.indexOf(state.appearanceMode),
                         onSelect = { onAppearanceMode(APPEARANCE_MODES[it]) },
+                    )
+                    SettingsDivider()
+                    SegmentRow(
+                        title = "底图风格",
+                        options = MAP_STYLE_LABELS,
+                        selectedIndex = MAP_STYLE_IDS.indexOf(state.mapStyle).coerceAtLeast(0),
+                        onSelect = { onMapStyle(MAP_STYLE_IDS[it]) },
                     )
                     SettingsDivider()
                     SegmentRow(

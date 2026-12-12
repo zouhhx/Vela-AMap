@@ -60,10 +60,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -89,6 +87,7 @@ import com.zouhu.speedlimit.ui.component.SevereEdgeGlow
 import com.zouhu.speedlimit.ui.component.SpeedGauge
 import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.component.speedGaugeAngleDeg
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.nav.AmapNavSource
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.tts.TtsPlayer
@@ -129,7 +128,8 @@ import kotlin.math.sin
 fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val context = LocalContext.current
     var mapExpanded by rememberSaveable { mutableStateOf(false) }
-    var mapSettled by remember { mutableStateOf(false) }
+    var mapSettled by remember { mutableStateOf(mapExpanded) }
+    var homeSettled by remember { mutableStateOf(!mapExpanded) }
     var showSearch by remember { mutableStateOf(false) }
     val startGate = remember { NavStartGate() }
     var pendingStart by remember { mutableStateOf(0) }
@@ -143,7 +143,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     // Conditional navigation recenter state: shown only after manual pan/pinch away from car-follow.
     var navDetached by remember { mutableStateOf(false) }
     var navRecenterKey by remember { mutableStateOf(0) }
-    val mapProgress = remember { Animatable(0f) }
+    val mapProgress = remember { Animatable(if (mapExpanded) 1f else 0f) }
 
     // Navigation lives inside the expanded map page (no separate nav screen).
     val navSource = remember { AmapNavSource() }
@@ -288,7 +288,9 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
 
     LaunchedEffect(mapExpanded, reducedMotion) {
         val expanding = mapExpanded
-        if (!expanding) {
+        if (expanding) {
+            homeSettled = false
+        } else {
             // Immediately disable map drag gestures while collapsing.
             mapSettled = false
         }
@@ -296,8 +298,12 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             targetValue = if (expanding) 1f else 0f,
             animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapTransitionSpring),
         )
-        if (result.endReason == AnimationEndReason.Finished && expanding) {
-            mapSettled = true
+        if (result.endReason == AnimationEndReason.Finished) {
+            if (expanding) {
+                mapSettled = true
+            } else {
+                homeSettled = true
+            }
         }
     }
 
@@ -308,13 +314,15 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
         val onNavUserGesture = remember(navSource) { { navSource.onUserNavGestureStarted() } }
         val onNavBrowseChanged = remember { { detached: Boolean -> navDetached = detached } }
 
-        // One continuous map layer: the same decorative map lives in the corner and expands.
+        // One continuous 1:1 map layer: stays at unified zoom and glides via pure GPU translation
+        // + zero-offscreen feathered curtains between corner mini-map and full-screen map.
         MapTransitionLayer(
             viewModel = viewModel,
             progress = mapProgress,
             pressScaleState = mapPressScaleState,
             showStatic = mapSettled,
             loadStatic = mapExpanded,
+            homeSettled = homeSettled,
             landscape = landscape,
             route = realNav.route,
             fitRoute = false,
@@ -326,6 +334,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = resolvedTheme.mapDark,
+            mapStyle = shellSettings.mapStyle,
             trafficEnabled = shellSettings.mapTrafficEnabled,
             recenterKey = recenterKey,
             recenterZoomReset = true,
@@ -339,14 +348,50 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
         val enterScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapTransitionSpring)
         val exitScale = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.MapFadeOutSpec)
 
-        AnimatedVisibility(
-            visible = !mapExpanded,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(enterFade) + scaleIn(enterScale, initialScale = 0.98f),
-            exit = fadeOut(exitFade) + scaleOut(exitScale, targetScale = 0.98f),
+        // Keep CruiseLayer mounted off-layout while expanded (mirroring MapChromeHost) so
+        // collapsing back to cruise home never pays Frame-0 cold composition/layout of SpeedGauge.
+        val cruiseAlphaState = animateFloatAsState(
+            targetValue = if (!mapExpanded) 1f else 0f,
+            animationSpec = if (!mapExpanded) enterFade else exitFade,
+            label = "cruiseLayerAlpha",
+        )
+        val cruiseScaleState = animateFloatAsState(
+            targetValue = if (!mapExpanded) 1f else 0.98f,
+            animationSpec = if (!mapExpanded) enterScale else exitScale,
+            label = "cruiseLayerScale",
+        )
+        val cruiseVisible by remember {
+            derivedStateOf {
+                isCruiseLayerVisible(
+                    mapExpanded = mapExpanded,
+                    cruiseAlpha = cruiseAlphaState.value,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    if (!cruiseVisible) {
+                        layout(0, 0) {}
+                    } else {
+                        layout(placeable.width, placeable.height) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                }
+                .then(if (!cruiseVisible) Modifier.clearAndSetSemantics {} else Modifier)
+                .graphicsLayer {
+                    alpha = cruiseAlphaState.value
+                    val s = cruiseScaleState.value
+                    scaleX = s
+                    scaleY = s
+                },
         ) {
             CruiseLayer(
                 viewModel = viewModel,
+                visible = cruiseVisible,
                 landscape = landscape,
                 mapHitInteraction = mapHitInteraction,
                 onOpenMap = { mapExpanded = true },
@@ -531,6 +576,7 @@ private fun MapTransitionLayer(
     pressScaleState: State<Float>,
     showStatic: Boolean,
     loadStatic: Boolean,
+    homeSettled: Boolean,
     landscape: Boolean,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
@@ -542,6 +588,7 @@ private fun MapTransitionLayer(
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -549,63 +596,27 @@ private fun MapTransitionLayer(
     onNavBrowseChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val homeScale = if (landscape) 1f else 0.38f
+    val bg = LocalSlmColors.current.bg
+    // Pure GPU 1:1 translation + bg-colored SrcOver feather curtains:
+    // - Zero CompositingStrategy.Offscreen fullscreen FBO copies per frame.
+    // - Zero scale transform on TextureMapView -> identical zoom/LOD/crispness on home & expanded.
     Box(
         modifier
             .fillMaxSize()
             .graphicsLayer {
                 val p = progress.value.coerceIn(0f, 1f)
                 val press = if (p < 0.05f) pressScaleState.value else 1f
-                if (landscape) {
-                    translationX = (1f - p) * size.width / 2f
-                    scaleX = press
-                    scaleY = press
-                    transformOrigin = TransformOrigin(1f, 0.5f)
-                } else {
-                    val scale = (homeScale + (1f - homeScale) * p) * press
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(1f, 0f)
-                }
-                // Release the fullscreen offscreen FBO once fully expanded so browsing and
-                // guidance do not pay extra offscreen VRAM bandwidth every frame.
-                compositingStrategy = if (p < 0.999f) {
-                    CompositingStrategy.Offscreen
-                } else {
-                    CompositingStrategy.Auto
-                }
-            }
-            .drawWithCache {
-                val horizontalFade = Brush.horizontalGradient(
-                    0f to Color.Black,
-                    0.13f to Color.Black.copy(alpha = 0.5f),
-                    0.42f to Color.Transparent,
-                    1f to Color.Transparent,
-                )
-                val verticalFade = Brush.verticalGradient(
-                    0.78f to Color.Transparent,
-                    0.90f to Color.Black.copy(alpha = 0.5f),
-                    1f to Color.Black,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    val a = (1f - progress.value).coerceIn(0f, 1f)
-                    if (a > 0.001f) {
-                        // Erase the map's OWN left/bottom edge alpha to transparent inside
-                        // its offscreen layer so the page background shows through.
-                        drawRect(brush = horizontalFade, alpha = a, blendMode = BlendMode.DstOut)
-                        if (!landscape) {
-                            drawRect(brush = verticalFade, alpha = a, blendMode = BlendMode.DstOut)
-                        }
-                    }
-                }
+                scaleX = press
+                scaleY = press
+                transformOrigin = if (landscape) TransformOrigin(1f, 0.5f) else TransformOrigin(1f, 0f)
             },
     ) {
         MapLayerHost(
             viewModel = viewModel,
             showStatic = showStatic,
             loadStatic = loadStatic,
-            homeScale = homeScale,
+            homeSettled = homeSettled,
+            landscape = landscape,
             progress = progress,
             route = route,
             fitRoute = fitRoute,
@@ -617,24 +628,120 @@ private fun MapTransitionLayer(
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = darkMap,
+            mapStyle = mapStyle,
             trafficEnabled = trafficEnabled,
             recenterKey = recenterKey,
             recenterZoomReset = recenterZoomReset,
             navRecenterKey = navRecenterKey,
             onNavBrowseChanged = onNavBrowseChanged,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val homeFrac = (1f - progress.value).coerceIn(0f, 1f)
+                    if (landscape) {
+                        translationX = size.width * 0.25f * homeFrac
+                        translationY = 0f
+                    } else {
+                        translationX = size.width * 0.31f * homeFrac
+                        translationY = -size.height * 0.31f * homeFrac
+                    }
+                },
         )
+        if (!showStatic) {
+            MapFeatherCurtains(
+                progress = progress,
+                landscape = landscape,
+                bg = bg,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Zero-offscreen feathered reveal curtains painted in [bg] over the bottom-most map layer.
+ * Mathematically equivalent to Offscreen + DstOut over solid [bg], while allocating zero
+ * fullscreen FBOs and zero Brushes per frame during 60/90/120 Hz transitions.
+ */
+@Composable
+private fun MapFeatherCurtains(
+    progress: Animatable<Float, AnimationVector1D>,
+    landscape: Boolean,
+    bg: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = progress.value.coerceIn(0f, 1f)
+                    val sweep = if (landscape) 0.71f else 0.78f
+                    translationX = -p * size.width * sweep
+                    alpha = (1f - p * p).coerceIn(0f, 1f)
+                }
+                .drawWithCache {
+                    val horizontalVeil = if (landscape) {
+                        Brush.horizontalGradient(
+                            0f to bg,
+                            0.50f to bg,
+                            0.565f to bg.copy(alpha = 0.5f),
+                            0.71f to Color.Transparent,
+                            1f to Color.Transparent,
+                        )
+                    } else {
+                        Brush.horizontalGradient(
+                            0f to bg,
+                            0.62f to bg,
+                            0.669f to bg.copy(alpha = 0.5f),
+                            0.78f to Color.Transparent,
+                            1f to Color.Transparent,
+                        )
+                    }
+                    onDrawBehind {
+                        drawRect(brush = horizontalVeil)
+                    }
+                },
+        )
+        if (!landscape) {
+            Spacer(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        translationY = p * size.height * 0.704f
+                        alpha = (1f - p * p).coerceIn(0f, 1f)
+                    }
+                    .drawWithCache {
+                        val verticalVeil = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.296f to Color.Transparent,
+                            0.342f to bg.copy(alpha = 0.5f),
+                            0.38f to bg,
+                            1f to bg,
+                        )
+                        onDrawBehind {
+                            drawRect(brush = verticalVeil)
+                        }
+                    },
+            )
+        }
     }
 }
 
 @Composable
 private fun CruiseLayer(
     viewModel: CruiseViewModel,
+    visible: Boolean,
     landscape: Boolean,
     mapHitInteraction: MutableInteractionSource,
     onOpenMap: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val initialState = remember(viewModel, visible) { viewModel.state.value }
+    val stateFlow = remember(viewModel, visible) {
+        if (!visible) emptyFlow() else viewModel.state
+    }
+    val state by stateFlow.collectAsStateWithLifecycle(initialValue = initialState)
     val view = LocalView.current
     Box(Modifier.fillMaxSize()) {
         if (landscape) {
@@ -668,7 +775,7 @@ private fun CruiseLayer(
                 }
         )
 
-        val severeEdgeActive = state.showSpeed && isCruiseSevereAlertActive(state)
+        val severeEdgeActive = visible && state.showSpeed && isCruiseSevereAlertActive(state)
         val severePulseState = rememberSeverePulseAlpha(
             active = severeEdgeActive,
             label = "cruiseSevereEdge",
@@ -682,6 +789,7 @@ private fun CruiseLayer(
 
 internal data class CruiseShellSettings(
     val appearanceMode: String,
+    val mapStyle: String,
     val ttsEnabled: Boolean,
     val navVoiceSource: String,
     val baiduVoiceMode: String,
@@ -691,6 +799,7 @@ internal data class CruiseShellSettings(
     companion object {
         fun from(state: CruiseUiState): CruiseShellSettings = CruiseShellSettings(
             appearanceMode = state.appearanceMode,
+            mapStyle = state.mapStyle,
             ttsEnabled = state.ttsEnabled,
             navVoiceSource = state.navVoiceSource,
             baiduVoiceMode = state.baiduVoiceMode,
@@ -737,6 +846,9 @@ internal fun shouldTriggerNaviInit(
 internal fun isMapChromeVisible(mapExpanded: Boolean, chromeAlpha: Float): Boolean =
     mapExpanded || chromeAlpha > 0.001f
 
+internal fun isCruiseLayerVisible(mapExpanded: Boolean, cruiseAlpha: Float): Boolean =
+    !mapExpanded || cruiseAlpha > 0.001f
+
 internal fun shouldMountMapChrome(chromeVisible: Boolean, prewarmed: Boolean): Boolean =
     chromeVisible || prewarmed
 
@@ -745,7 +857,8 @@ private fun MapLayerHost(
     viewModel: CruiseViewModel,
     showStatic: Boolean,
     loadStatic: Boolean,
-    homeScale: Float,
+    homeSettled: Boolean,
+    landscape: Boolean,
     progress: Animatable<Float, AnimationVector1D>,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
@@ -757,6 +870,7 @@ private fun MapLayerHost(
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -783,8 +897,10 @@ private fun MapLayerHost(
         accuracyM = target.accuracyM,
         showStatic = showStatic,
         loadStatic = loadStatic,
-        homeScale = homeScale,
+        homeScale = 1f,
         progress = progress,
+        landscape = landscape,
+        homeSettled = homeSettled,
         route = route,
         fitRoute = fitRoute,
         resetKey = resetKey,
@@ -796,6 +912,7 @@ private fun MapLayerHost(
         onFinishExitFullView = onFinishExitFullView,
         onNavUserGesture = onNavUserGesture,
         darkMap = darkMap,
+        mapStyle = mapStyle,
         trafficEnabled = trafficEnabled,
         recenterKey = recenterKey,
         recenterZoomReset = recenterZoomReset,

@@ -762,6 +762,7 @@ fun NavSearchScreen(
                             route = navState.route,
                             fitRoute = navState.route.isNotEmpty(),
                             preview = true,
+                            mapStyle = cruise.mapStyle,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

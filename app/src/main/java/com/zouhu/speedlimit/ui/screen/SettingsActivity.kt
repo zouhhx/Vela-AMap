@@ -53,6 +53,7 @@ class SettingsActivity : ComponentActivity() {
                     onMimoVoice = { v -> lifecycleScope.launch { repo.setMimoVoice(v) } },
                     onKeepScreenOn = { v -> lifecycleScope.launch { repo.setKeepScreenOn(v) } },
                     onAppearanceMode = { v -> lifecycleScope.launch { repo.setAppearanceMode(v) } },
+                    onMapStyle = { v -> lifecycleScope.launch { repo.setMapStyle(v) } },
                     onNavCameraHeight = { v -> lifecycleScope.launch { repo.setNavCameraHeight(v) } },
                     onOpenDataServices = {
                         runCatching {
@@ -133,6 +134,7 @@ private fun AppSettings.toSettingsUi(serviceStatus: ServiceStatus): SettingsUi =
     baiduVoiceMode = baiduVoiceMode,
     mimoVoice = mimoVoice,
     appearanceMode = appearanceMode,
+    mapStyle = mapStyle,
     navCameraHeight = navCameraHeight,
     serverAkMasked = SecretRedaction.mask(directAk),
     serverAkConfigured = directAk.isNotBlank(),

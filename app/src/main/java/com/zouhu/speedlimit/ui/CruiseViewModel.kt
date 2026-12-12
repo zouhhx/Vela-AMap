@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zouhu.speedlimit.data.location.LocationStatus
 import com.zouhu.speedlimit.data.location.LocationTier
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.service.ServiceStatus
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
@@ -68,6 +69,7 @@ data class CruiseUiState(
     val mapTrafficEnabled: Boolean = false,
     val navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
+    val mapStyle: String = AmapMapStyle.STYLE_VELORA,
     /** Any usable position: the map may show. */
     val hasPosition: Boolean = false,
     /** Current link-accurate position: limit / lanes / camera / light may show. */
@@ -161,6 +163,7 @@ class CruiseViewModel(app: Application) : AndroidViewModel(app) {
     fun setMapTrafficEnabled(v: Boolean) { viewModelScope.launch { settingsRepo.setMapTrafficEnabled(v) } }
     fun setNavCameraHeight(v: String) { viewModelScope.launch { settingsRepo.setNavCameraHeight(v) } }
     fun setAppearanceMode(v: String) { viewModelScope.launch { settingsRepo.setAppearanceMode(v) } }
+    fun setMapStyle(v: String) { viewModelScope.launch { settingsRepo.setMapStyle(v) } }
     fun setDirectAk(v: String) { viewModelScope.launch { settingsRepo.setDirectAk(v) } }
     fun setServerSk(v: String) { viewModelScope.launch { settingsRepo.setServerSk(v) } }
     fun setMimoKey(v: String) { viewModelScope.launch { settingsRepo.setMimoKey(v) } }
@@ -308,6 +311,7 @@ internal fun buildCruiseUiState(
         mapTrafficEnabled = settings.mapTrafficEnabled,
         navCameraHeight = settings.navCameraHeight,
         appearanceMode = settings.appearanceMode,
+        mapStyle = settings.mapStyle,
         hasPosition = status.hasPosition,
         showCruiseData = status.cruiseData,
         showSpeed = status.speed,

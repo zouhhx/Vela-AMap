@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -92,6 +94,7 @@ import com.amap.api.maps.AMapOptions
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.UiSettings
+import com.amap.api.maps.model.BitmapDescriptor
 import com.amap.api.maps.model.BitmapDescriptorFactory
 import com.amap.api.maps.model.CameraPosition
 import com.amap.api.maps.model.LatLng
@@ -100,6 +103,7 @@ import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
@@ -129,12 +133,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.log2
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Keep on-screen content scale identical between home mini-map (scale 0.38) and expanded map.
-private const val HOME_MAP_ZOOM = 18f
-private const val MAP_ZOOM_ANIM_MS = 580L
+// Unified camera zoom for both home corner mini-map and expanded full-screen map:
+// keeps road widths, POI density, labels, and car marker at 1:1 scale with zero LOD jump
+// and avoids AMap's 30 fps animateCamera during normal expand/collapse transitions.
+internal const val MAP_DEFAULT_ZOOM = 16.8f
+private const val MAP_CAMERA_RESTORE_MS = 480L
 private const val MAP_RECENTER_ANIM_MS = 450L
 private const val HOME_SNAPSHOT_DELAY_MS = 80L
 private const val PREVIEW_IDLE_ZOOM = 13f
@@ -142,8 +148,72 @@ private const val NAV_DRAG_RECENTER_MS = 6_000L
 private const val NAV_DRIVING_TILT_DEG = 45f
 private const val NAV_AUTO_DEFAULT_ZOOM = 18.2f
 private const val NAV_CAMERA_ANIM_MS = 320L
+private const val AMAP_BOOST_RENDER_FPS = 120
+private const val AMAP_ADAPTIVE_RENDER_FPS = -1
+private const val TOUCH_BOOST_IDLE_MS = 180L
+private const val HOME_CAMERA_ZOOM_EPS = 0.08f
+private const val HOME_CAMERA_TILT_EPS = 0.5f
+private const val HOME_CAMERA_BEARING_EPS = 1.0f
+private const val HOME_CAMERA_POS_EPS_M = 25.0
 
-private fun detailMapZoom(homeScale: Float): Float = HOME_MAP_ZOOM + log2(homeScale)
+internal fun shouldRestoreHomeCamera(
+    currentZoom: Float,
+    currentTilt: Float,
+    currentBearing: Float,
+    currentLat: Double?,
+    currentLng: Double?,
+    targetLat: Double?,
+    targetLng: Double?,
+    defaultZoom: Float = MAP_DEFAULT_ZOOM,
+): Boolean {
+    if (!currentZoom.isFinite() || abs(currentZoom - defaultZoom) > HOME_CAMERA_ZOOM_EPS) {
+        return true
+    }
+    if (!currentTilt.isFinite() || abs(currentTilt) > HOME_CAMERA_TILT_EPS) {
+        return true
+    }
+    val normBearing = ((currentBearing % 360f) + 360f) % 360f
+    val bearingDiff = minOf(normBearing, 360f - normBearing)
+    if (!currentBearing.isFinite() || bearingDiff > HOME_CAMERA_BEARING_EPS) {
+        return true
+    }
+    if (currentLat != null && currentLng != null && targetLat != null && targetLng != null) {
+        val distM = BaiduMappers.haversine(currentLat, currentLng, targetLat, targetLng)
+        if (!distM.isFinite() || distM > HOME_CAMERA_POS_EPS_M) {
+            return true
+        }
+    }
+    return false
+}
+
+internal fun resolveDesiredTraffic(
+    trafficEnabled: Boolean,
+    interactive: Boolean,
+    homeSettled: Boolean,
+    navActive: Boolean,
+    preview: Boolean,
+    lastApplied: Boolean?,
+): Boolean = when {
+    navActive -> true
+    preview -> false
+    interactive -> trafficEnabled
+    homeSettled -> false
+    else -> lastApplied ?: false
+}
+
+/**
+ * AMap SDK defaults to RENDERMODE_WHEN_DIRTY with a 40 fps gesture cap, 30 fps fling/animation
+ * cap, and a hardcoded >= 16 ms Handler timer floor. Switching to RENDERMODE_CONTINUOUSLY ONLY
+ * while a user is touching/dragging/flinging or an explicit camera animation is running lifts
+ * that cap to the display's VSync cadence without spinning the GL thread when idle.
+ */
+internal fun shouldUseContinuousMapRender(
+    touchActive: Boolean,
+    cameraMoving: Boolean,
+    cameraAnimating: Boolean,
+    interactive: Boolean,
+    navActive: Boolean,
+): Boolean = cameraAnimating || ((interactive || navActive) && (touchActive || cameraMoving))
 
 @Composable
 fun MapLayer(
@@ -155,6 +225,8 @@ fun MapLayer(
     loadStatic: Boolean,
     homeScale: Float,
     progress: Animatable<Float, AnimationVector1D>,
+    landscape: Boolean = false,
+    homeSettled: Boolean = !loadStatic && !showStatic,
     follow: Boolean = false,
     accuracyM: Float = 0f,
     route: List<NavPoint> = emptyList(),
@@ -169,6 +241,7 @@ fun MapLayer(
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = LocalSlmDarkTheme.current,
+    mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -187,7 +260,9 @@ fun MapLayer(
         animationSpec = tween(280),
         label = "mapRevealAlpha",
     )
-    val blurReadyTarget = if (snapshotValid && snapshot != null && !loadStatic) 1f else 0f
+    // Only render the frosted corner edge in settled home state; never pay RenderEffect
+    // blur cost during expand/collapse transitions.
+    val blurReadyTarget = if (homeSettled && snapshotValid && snapshot != null && !loadStatic) 1f else 0f
     val blurReadyAlpha by animateFloatAsState(
         targetValue = blurReadyTarget,
         animationSpec = if (blurReadyTarget > 0f && !reducedMotion) {
@@ -216,7 +291,9 @@ fun MapLayer(
                 accuracyM = accuracyM,
                 interactive = showStatic,
                 detail = loadStatic,
-                detailZoom = detailMapZoom(homeScale),
+                landscape = landscape,
+                homeSettled = homeSettled,
+                snapshotValid = snapshotValid,
                 mapAlpha = if (mapVisible) revealAlpha else 0.001f,
                 edgeReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || snapshot != null,
                 onSnapshot = { bitmap ->
@@ -239,6 +316,7 @@ fun MapLayer(
                 onFinishExitFullView = onFinishExitFullView,
                 onNavUserGesture = onNavUserGesture,
                 darkMap = darkMap,
+                mapStyle = mapStyle,
                 trafficEnabled = trafficEnabled,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
@@ -249,12 +327,20 @@ fun MapLayer(
             val edgeImage = snapshotImage
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 !showStatic &&
+                !loadStatic &&
                 mapVisible &&
                 edgeImage != null &&
                 blurReadyAlpha > 0.001f
             ) {
-                MapEdgeBlur(progress, revealAlpha * blurReadyAlpha) {
-                    SnapshotVisual(edgeImage, Modifier.fillMaxSize())
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth(if (landscape) 0.50f else 0.38f)
+                        .fillMaxHeight(if (landscape) 1f else 0.38f),
+                ) {
+                    MapEdgeBlur(progress, revealAlpha * blurReadyAlpha) {
+                        SnapshotVisual(edgeImage, Modifier.fillMaxSize())
+                    }
                 }
             }
         } else {
@@ -344,7 +430,9 @@ private fun LiveAmapView(
     accuracyM: Float,
     interactive: Boolean,
     detail: Boolean,
-    detailZoom: Float,
+    landscape: Boolean,
+    homeSettled: Boolean,
+    snapshotValid: Boolean,
     mapAlpha: Float,
     edgeReady: Boolean,
     onSnapshot: (Bitmap) -> Unit,
@@ -362,6 +450,7 @@ private fun LiveAmapView(
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
+    mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
@@ -381,9 +470,14 @@ private fun LiveAmapView(
     val currentOnNavBrowseChanged by rememberUpdatedState(onNavBrowseChanged)
     val fullViewNow by rememberUpdatedState(navFullView)
     val navActiveNow by rememberUpdatedState(navActive)
+    val interactiveNow by rememberUpdatedState(interactive)
     val detailNow by rememberUpdatedState(detail)
+    val landscapeNow by rememberUpdatedState(landscape)
+    val homeSettledNow by rememberUpdatedState(homeSettled)
+    val snapshotValidNow by rememberUpdatedState(snapshotValid)
     val previewNow by rememberUpdatedState(preview)
     val darkMapNow by rememberUpdatedState(darkMap)
+    val mapStyleNow by rememberUpdatedState(mapStyle)
     val trafficEnabledNow by rememberUpdatedState(trafficEnabled)
 
     val markerIcon = remember(colors.mint) {
@@ -392,6 +486,7 @@ private fun LiveAmapView(
     val endMarkerIcon = remember(colors.red) {
         BitmapDescriptorFactory.fromBitmap(destinationDot(context, colors.red.toArgb()))
     }
+    val cameraPinCache = remember(colors.red) { mutableMapOf<Int?, BitmapDescriptor>() }
     val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
     val markerHolder = remember { arrayOfNulls<Marker>(1) }
     val endMarkerHolder = remember { arrayOfNulls<Marker>(1) }
@@ -401,15 +496,20 @@ private fun LiveAmapView(
     val routeWidth = remember { (6f * context.resources.displayMetrics.density).coerceAtLeast(5f) }
     val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
     val snapshotGeneration = remember { AtomicInteger(0) }
+    val fpsBoostGen = remember { AtomicInteger(0) }
+    val touchIdleGen = remember { AtomicInteger(0) }
     val firstFrameSeen = remember { AtomicBoolean(false) }
     val firstFrameNow = remember { AtomicBoolean(false) }
     val hasPositionNow = remember { AtomicBoolean(false) }
     val cameraMoving = remember { AtomicBoolean(false) }
+    val touchActive = remember { AtomicBoolean(false) }
+    val cameraAnimating = remember { AtomicBoolean(false) }
+    val continuousRenderActive = remember { AtomicBoolean(false) }
     val navDetachedFlag = remember { booleanArrayOf(false) }
     val dragGen = remember { intArrayOf(0) }
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastTrafficApplied = remember { arrayOfNulls<Boolean>(1) }
-    val lastAppliedMapType = remember { arrayOfNulls<Int>(1) }
+    val lastAppliedStyleSig = remember { arrayOfNulls<String>(1) }
     val lastMarkerTarget = remember { arrayOfNulls<LatLng>(1) }
     val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
     val lastCameraSignature = remember { arrayOf("") }
@@ -419,7 +519,8 @@ private fun LiveAmapView(
     var firstFrame by remember { mutableStateOf(false) }
     var revealStarted by remember { mutableStateOf(false) }
     var initialCameraSet by remember { mutableStateOf(false) }
-    var zoomTransitionInitialized by remember { mutableStateOf(false) }
+    var detailTransitionInitialized by remember { mutableStateOf(false) }
+    var orientationInitialized by remember { mutableStateOf(false) }
     var mapSize by remember { mutableStateOf(IntSize.Zero) }
     val createdView = remember { arrayOfNulls<TextureMapView>(1) }
     val mapDestroyed = remember { AtomicBoolean(false) }
@@ -434,10 +535,67 @@ private fun LiveAmapView(
     fun resolveNavZoom(): Float =
         NavCameraConfig.fixedZoomFor(navCameraHeight) ?: NAV_AUTO_DEFAULT_ZOOM
 
+    fun syncRenderMode(aMap: AMap?) {
+        if (aMap == null || !active[0]) return
+        val wantContinuous = shouldUseContinuousMapRender(
+            touchActive = touchActive.get(),
+            cameraMoving = cameraMoving.get(),
+            cameraAnimating = cameraAnimating.get(),
+            interactive = interactiveNow,
+            navActive = navActiveNow,
+        )
+        if (continuousRenderActive.compareAndSet(!wantContinuous, wantContinuous)) {
+            runCatching {
+                if (wantContinuous) {
+                    aMap.setRenderFps(AMAP_BOOST_RENDER_FPS)
+                    aMap.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY)
+                } else {
+                    aMap.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
+                    aMap.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                }
+            }
+        }
+    }
+
+    fun finishCameraAnimationBoost(aMap: AMap?, gen: Int) {
+        if (gen == fpsBoostGen.get()) {
+            cameraAnimating.set(false)
+            syncRenderMode(aMap)
+        }
+    }
+
+    // Temporarily lift AMap's 30/40 fps + 16 ms Handler throttle to VSync continuous rendering
+    // only while an explicit camera animation runs, then immediately return to idle power saving.
+    fun animateCameraSmooth(aMap: AMap, update: com.amap.api.maps.CameraUpdate, durationMs: Long) {
+        val gen = fpsBoostGen.incrementAndGet()
+        cameraAnimating.set(true)
+        syncRenderMode(aMap)
+        aMap.animateCamera(
+            update,
+            durationMs,
+            object : AMap.CancelableCallback {
+                override fun onFinish() {
+                    finishCameraAnimationBoost(aMap, gen)
+                }
+
+                override fun onCancel() {
+                    finishCameraAnimationBoost(aMap, gen)
+                }
+            },
+        )
+        mainHandler.postDelayed({ finishCameraAnimationBoost(aMap, gen) }, durationMs + 250L)
+    }
+
     fun destroyMapOnce(view: TextureMapView) {
         if (mapDestroyed.compareAndSet(false, true)) {
             NavTrace.log("AMAP_VIEW", "destroy id=${System.identityHashCode(view)}")
+            touchActive.set(false)
+            cameraMoving.set(false)
+            cameraAnimating.set(false)
+            continuousRenderActive.set(false)
             runCatching {
+                view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
+                view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
                 markerHolder[0]?.remove()
                 markerHolder[0] = null
                 lastMarkerTarget[0] = null
@@ -445,6 +603,7 @@ private fun LiveAmapView(
                 endMarkerHolder[0] = null
                 cameraMarkers.forEach { it.remove() }
                 cameraMarkers.clear()
+                cameraPinCache.clear()
                 routeHolder[0]?.remove()
                 routeHolder[0] = null
                 view.onPause()
@@ -453,22 +612,40 @@ private fun LiveAmapView(
         }
     }
 
-    val deliverSnapshot: (Bitmap, Int) -> Unit = { bitmap, generation ->
+    val deliverSnapshot: (Bitmap, Int, Boolean) -> Unit = { bitmap, generation, captureLandscape ->
         scope.launch(Dispatchers.Default) {
             val source = if (bitmap.config == Bitmap.Config.HARDWARE) {
                 runCatching { bitmap.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull() ?: bitmap
             } else {
                 bitmap
             }
-            val width = (source.width / 4).coerceAtLeast(1)
-            val height = (source.height / 4).coerceAtLeast(1)
-            val scaled = runCatching { source.scale(width, height) }.getOrNull()
+            // Crop to the exact visible corner sub-region of the translated 1:1 map so
+            // MapEdgeBlur aligns pixel-for-pixel at minimal RenderEffect resolution.
+            val left = (source.width * if (captureLandscape) 0.25f else 0.31f)
+                .roundToInt()
+                .coerceIn(0, (source.width - 1).coerceAtLeast(0))
+            val top = (source.height * if (captureLandscape) 0f else 0.31f)
+                .roundToInt()
+                .coerceIn(0, (source.height - 1).coerceAtLeast(0))
+            val cropW = (source.width * if (captureLandscape) 0.50f else 0.38f)
+                .roundToInt()
+                .coerceIn(1, (source.width - left).coerceAtLeast(1))
+            val cropH = (source.height * if (captureLandscape) 1f else 0.38f)
+                .roundToInt()
+                .coerceIn(1, (source.height - top).coerceAtLeast(1))
+            val cropped = runCatching { Bitmap.createBitmap(source, left, top, cropW, cropH) }
+                .getOrNull() ?: source
+            val width = (cropped.width / 4).coerceAtLeast(1)
+            val height = (cropped.height / 4).coerceAtLeast(1)
+            val scaled = runCatching { cropped.scale(width, height) }.getOrNull()
             withContext(Dispatchers.Main) {
                 if (active[0] &&
                     !detailNow &&
+                    homeSettledNow &&
                     !navActiveNow &&
                     !previewNow &&
                     !cameraMoving.get() &&
+                    captureLandscape == landscapeNow &&
                     generation == snapshotGeneration.get() &&
                     scaled != null
                 ) {
@@ -488,12 +665,14 @@ private fun LiveAmapView(
     val scheduleSnapshot: (TextureMapView, Long) -> Unit = { view, delayMs ->
         pendingSnapshot[0]?.let { view.removeCallbacks(it) }
         pendingSnapshot[0] = null
-        if (!detailNow && !navActiveNow && !previewNow) {
+        if (!detailNow && homeSettledNow && !navActiveNow && !previewNow) {
             val generation = snapshotGeneration.incrementAndGet()
+            val captureLandscape = landscapeNow
             val runnable = Runnable {
                 pendingSnapshot[0] = null
                 if (active[0] &&
                     !detailNow &&
+                    homeSettledNow &&
                     !navActiveNow &&
                     !previewNow &&
                     !cameraMoving.get() &&
@@ -503,11 +682,11 @@ private fun LiveAmapView(
                     runCatching {
                         view.map?.getMapScreenShot(object : AMap.OnMapScreenShotListener {
                             override fun onMapScreenShot(bitmap: Bitmap?) {
-                                if (bitmap != null) deliverSnapshot(bitmap, generation)
+                                if (bitmap != null) deliverSnapshot(bitmap, generation, captureLandscape)
                             }
 
                             override fun onMapScreenShot(bitmap: Bitmap?, status: Int) {
-                                if (bitmap != null) deliverSnapshot(bitmap, generation)
+                                if (bitmap != null) deliverSnapshot(bitmap, generation, captureLandscape)
                             }
                         })
                     }
@@ -522,8 +701,21 @@ private fun LiveAmapView(
         val observer = LifecycleEventObserver { _, event ->
             val view = mapHolder[0] ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_START -> runCatching { view.onResume() }
-                Lifecycle.Event.ON_STOP -> runCatching { view.onPause() }
+                Lifecycle.Event.ON_START -> runCatching {
+                    // AMap's native onResume() resets renderMode to WHEN_DIRTY; keep our flag synced.
+                    continuousRenderActive.set(false)
+                    view.onResume()
+                    syncRenderMode(view.map)
+                }
+                Lifecycle.Event.ON_STOP -> runCatching {
+                    touchActive.set(false)
+                    cameraMoving.set(false)
+                    cameraAnimating.set(false)
+                    continuousRenderActive.set(false)
+                    view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
+                    view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                    view.onPause()
+                }
                 else -> Unit
             }
         }
@@ -566,43 +758,69 @@ private fun LiveAmapView(
         firstFrame = true
     }
 
-    // First fix: park camera immediately at home/detail zoom.
+    // First fix: park camera immediately at unified zoom for both home and expanded views.
     LaunchedEffect(hasPosition, detail, navActive) {
         if (!hasPosition || initialCameraSet || fitRoute || preview || navActive) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
-        aMap.moveCamera(
-            CameraUpdateFactory.newLatLngZoom(
-                target,
-                if (detail) detailZoom else HOME_MAP_ZOOM,
-            ),
-        )
+        aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, MAP_DEFAULT_ZOOM))
         initialCameraSet = true
     }
 
-    // Smooth expand/collapse zoom sync for the persistent home <-> detail map.
-    LaunchedEffect(detail, detailZoom) {
-        if (!zoomTransitionInitialized) {
-            zoomTransitionInitialized = true
+    // Unified-zoom expand/collapse camera policy:
+    // - Expanding keeps the exact camera pose (0 GL zoom/LOD work, full display-rate GPU reveal).
+    // - Collapsing skips camera animation entirely when the user did not pan/zoom/rotate away;
+    //   only restores smoothly (with temporary 60 fps boost) when the user moved the map.
+    LaunchedEffect(detail) {
+        if (!detailTransitionInitialized) {
+            detailTransitionInitialized = true
             return@LaunchedEffect
         }
-        if (!fitRoute && !preview && !navActive) {
-            if (!initialCameraSet) return@LaunchedEffect
-            val view = mapHolder[0] ?: return@LaunchedEffect
-            val aMap = view.map ?: return@LaunchedEffect
-            invalidateSnapshot(view)
-            if (detail) {
-                aMap.animateCamera(CameraUpdateFactory.zoomTo(detailZoom), MAP_ZOOM_ANIM_MS, null)
-            } else {
-                val target = mapTargetGcj02(latitude, longitude)
-                val update = if (target != null) {
-                    CameraUpdateFactory.newCameraPosition(CameraPosition(target, HOME_MAP_ZOOM, 0f, 0f))
-                } else {
-                    CameraUpdateFactory.zoomTo(HOME_MAP_ZOOM)
-                }
-                aMap.animateCamera(update, MAP_ZOOM_ANIM_MS, null)
-                scheduleSnapshot(view, MAP_ZOOM_ANIM_MS + HOME_SNAPSHOT_DELAY_MS)
-            }
+        if (detail || fitRoute || preview || navActive || !initialCameraSet) {
+            return@LaunchedEffect
+        }
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        val aMap = view.map ?: return@LaunchedEffect
+        val target = mapTargetGcj02(latitude, longitude)
+        val cur = aMap.cameraPosition
+        val needsRestore = cur == null || shouldRestoreHomeCamera(
+            currentZoom = cur.zoom,
+            currentTilt = cur.tilt,
+            currentBearing = cur.bearing,
+            currentLat = cur.target?.latitude,
+            currentLng = cur.target?.longitude,
+            targetLat = target?.latitude,
+            targetLng = target?.longitude,
+        )
+        if (!needsRestore) return@LaunchedEffect
+        invalidateSnapshot(view)
+        val update = if (target != null) {
+            CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f))
+        } else {
+            CameraUpdateFactory.zoomTo(MAP_DEFAULT_ZOOM)
+        }
+        animateCameraSmooth(aMap, update, MAP_CAMERA_RESTORE_MS)
+    }
+
+    // Refresh home corner edge-blur snapshot once collapse has fully settled (never mid-flight).
+    LaunchedEffect(homeSettled, firstFrame) {
+        if (!homeSettled || !firstFrame || detailNow || navActiveNow || previewNow) return@LaunchedEffect
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        if (!snapshotValidNow && !cameraMoving.get()) {
+            scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
+        }
+    }
+
+    // Orientation switch changes the home corner crop aspect ratio; refresh edge snapshot cleanly.
+    LaunchedEffect(landscape) {
+        if (!orientationInitialized) {
+            orientationInitialized = true
+            return@LaunchedEffect
+        }
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        invalidateSnapshot(view)
+        if (firstFrameNow.get() && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
+            scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
         }
     }
 
@@ -706,10 +924,17 @@ private fun LiveAmapView(
         currentOnFinishExitFullView()
     }
 
-    // Live traffic layer: expanded browse map (persisted toggle) or active navigation.
-    LaunchedEffect(trafficEnabled, detail, navActive, preview, firstFrame) {
+    // Live traffic layer: never toggle mid-expand/collapse spring to avoid Frame-0 GL stalls.
+    LaunchedEffect(trafficEnabled, interactive, homeSettled, navActive, preview, firstFrame) {
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
-        val showTraffic = navActive || (trafficEnabled && detail && !preview)
+        val showTraffic = resolveDesiredTraffic(
+            trafficEnabled = trafficEnabled,
+            interactive = interactive,
+            homeSettled = homeSettled,
+            navActive = navActive,
+            preview = preview,
+            lastApplied = lastTrafficApplied[0],
+        )
         if (lastTrafficApplied[0] == showTraffic) return@LaunchedEffect
         if (runCatching { aMap.isTrafficEnabled = showTraffic }.isSuccess) {
             lastTrafficApplied[0] = showTraffic
@@ -721,32 +946,25 @@ private fun LiveAmapView(
         if (recenterKey == 0) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
-        val defaultZoom = if (detail) detailZoom else HOME_MAP_ZOOM
         val update = if (recenterZoomReset) {
-            CameraUpdateFactory.newCameraPosition(CameraPosition(target, defaultZoom, 0f, 0f))
+            CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f))
         } else {
             CameraUpdateFactory.newLatLng(target)
         }
-        aMap.animateCamera(update, MAP_RECENTER_ANIM_MS, null)
+        animateCameraSmooth(aMap, update, MAP_RECENTER_ANIM_MS)
     }
 
-    // Sync day/night and browse/navi base-map style via official AMap map types.
-    LaunchedEffect(darkMap, navActive, firstFrame) {
+    // Sync day/night, browse/navi, and user-selected base-map style (offline custom or built-in).
+    LaunchedEffect(darkMap, navActive, mapStyle, firstFrame) {
         val view = mapHolder[0] ?: return@LaunchedEffect
         val aMap = view.map ?: return@LaunchedEffect
-        val desiredType = when {
-            navActive && darkMap -> AMap.MAP_TYPE_NAVI_NIGHT
-            navActive -> AMap.MAP_TYPE_NAVI
-            darkMap -> AMap.MAP_TYPE_NIGHT
-            else -> AMap.MAP_TYPE_NORMAL
-        }
-        if (lastAppliedMapType[0] != desiredType) {
-            runCatching {
-                aMap.mapType = desiredType
-                lastAppliedMapType[0] = desiredType
+        val desiredSig = AmapMapStyle.resolve(mapStyle, darkMap = darkMap, navActive = navActive).signature
+        if (lastAppliedStyleSig[0] != desiredSig) {
+            AmapMapStyle.apply(context, aMap, mapStyle, darkMap = darkMap, navActive = navActive)?.let { applied ->
+                lastAppliedStyleSig[0] = applied
             }
             invalidateSnapshot(view)
-            if (firstFrame && !detailNow && !navActiveNow && !previewNow) {
+            if (firstFrame && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
                 scheduleSnapshot(view, 220)
             }
         }
@@ -763,19 +981,18 @@ private fun LiveAmapView(
             if (mapSize.width > 0 && mapSize.height > 0) {
                 aMap.setPointToCenter(mapSize.width / 2, mapSize.height / 2)
             }
-            val desiredType = if (darkMapNow) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-            aMap.mapType = desiredType
-            lastAppliedMapType[0] = desiredType
+            AmapMapStyle.apply(context, aMap, mapStyleNow, darkMap = darkMapNow, navActive = false)?.let { applied ->
+                lastAppliedStyleSig[0] = applied
+            }
             val showTraffic = trafficEnabledNow && detailNow && !previewNow
             aMap.isTrafficEnabled = showTraffic
             lastTrafficApplied[0] = showTraffic
             val target = mapTargetGcj02(latitude, longitude) ?: aMap.cameraPosition?.target
-            val zoom = if (detail) detailZoom else HOME_MAP_ZOOM
             if (target != null) {
-                aMap.animateCamera(
-                    CameraUpdateFactory.newCameraPosition(CameraPosition(target, zoom, 0f, 0f)),
+                animateCameraSmooth(
+                    aMap,
+                    CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f)),
                     360L,
-                    null,
                 )
             }
         }
@@ -805,10 +1022,10 @@ private fun LiveAmapView(
             view.onCreate(null)
             view.onResume()
             view.map?.apply {
-                val initialType = if (darkMapNow) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-                mapType = initialType
-                lastAppliedMapType[0] = initialType
-                val initialTraffic = trafficEnabledNow && detailNow && !previewNow
+                AmapMapStyle.apply(context, this, mapStyleNow, darkMap = darkMapNow, navActive = navActiveNow)?.let { applied ->
+                    lastAppliedStyleSig[0] = applied
+                }
+                val initialTraffic = trafficEnabledNow && interactive && !previewNow
                 isTrafficEnabled = initialTraffic
                 lastTrafficApplied[0] = initialTraffic
                 showBuildings(false)
@@ -823,12 +1040,7 @@ private fun LiveAmapView(
                 }
                 setInteractive(uiSettings, interactive)
                 mapTargetGcj02(latitude, longitude)?.let { target ->
-                    moveCamera(
-                        CameraUpdateFactory.newLatLngZoom(
-                            target,
-                            if (detail) detailZoom else HOME_MAP_ZOOM,
-                        ),
-                    )
+                    moveCamera(CameraUpdateFactory.newLatLngZoom(target, MAP_DEFAULT_ZOOM))
                 }
                 setOnMapLoadedListener {
                     if (firstFrameSeen.compareAndSet(false, true)) {
@@ -840,18 +1052,42 @@ private fun LiveAmapView(
                 }
                 setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
                     override fun onCameraChange(position: CameraPosition?) {
-                        cameraMoving.set(true)
-                        invalidateSnapshot(view)
+                        // Invalidate once on motion start instead of spamming main-thread
+                        // snapshot cancellations on every frame of a camera animation.
+                        if (cameraMoving.compareAndSet(false, true)) {
+                            invalidateSnapshot(view)
+                            syncRenderMode(this@apply)
+                        }
                     }
 
                     override fun onCameraChangeFinish(position: CameraPosition?) {
                         cameraMoving.set(false)
-                        if (firstFrameNow.get() && !detailNow && !navActiveNow && !previewNow) {
+                        syncRenderMode(this@apply)
+                        if (firstFrameNow.get() && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
                             scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
                         }
                     }
                 })
                 setOnMapTouchListener { ev ->
+                    if (interactiveNow || navActiveNow) {
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> {
+                                touchIdleGen.incrementAndGet()
+                                if (touchActive.compareAndSet(false, true)) {
+                                    syncRenderMode(this)
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                touchActive.set(false)
+                                val idleGen = touchIdleGen.incrementAndGet()
+                                mainHandler.postDelayed({
+                                    if (idleGen == touchIdleGen.get()) {
+                                        syncRenderMode(this)
+                                    }
+                                }, TOUCH_BOOST_IDLE_MS)
+                            }
+                        }
+                    }
                     if (!navActiveNow || fullViewNow) return@setOnMapTouchListener
                     when (ev.actionMasked) {
                         MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN -> {
@@ -880,6 +1116,10 @@ private fun LiveAmapView(
             if (lastInteractiveApplied[0] != interactive) {
                 lastInteractiveApplied[0] = interactive
                 setInteractive(aMap.uiSettings, interactive)
+                if (!interactive) {
+                    touchActive.set(false)
+                }
+                syncRenderMode(aMap)
             }
             hasPositionNow.set(hasPosition)
 
@@ -925,35 +1165,39 @@ private fun LiveAmapView(
                 }
             }
 
-            // Minimal speed-camera markers on expanded map when coordinates are available.
-            val visibleCameras = if (detail && !preview) {
-                cameras.filter {
-                    it.type.isSpeedEnforcement &&
-                        it.latitude.isFinite() && it.longitude.isFinite() &&
-                        (it.latitude != 0.0 || it.longitude != 0.0)
-                }.take(8)
-            } else {
-                emptyList()
-            }
-            val camSig = visibleCameras.joinToString("|") {
-                "${(it.latitude * 1e5).roundToInt()},${(it.longitude * 1e5).roundToInt()},${it.speedLimit ?: 0}"
-            }
-            if (lastCameraSignature[0] != camSig) {
-                lastCameraSignature[0] = camSig
-                cameraMarkers.forEach { it.remove() }
-                cameraMarkers.clear()
-                visibleCameras.forEach { cam ->
-                    val icon = BitmapDescriptorFactory.fromBitmap(
-                        cameraPinBitmap(context, cam.speedLimit, colors.red.toArgb()),
-                    )
-                    aMap.addMarker(
-                        MarkerOptions()
-                            .position(LatLng(cam.latitude, cam.longitude))
-                            .icon(icon)
-                            .anchor(0.5f, 0.5f)
-                            .zIndex(9f)
-                            .setFlat(true),
-                    )?.let { cameraMarkers += it }
+            // Minimal speed-camera markers: sync only when settled (never on expand/collapse Frame 0).
+            if (interactive || homeSettled || preview) {
+                val visibleCameras = if (interactive && !preview) {
+                    cameras.filter {
+                        it.type.isSpeedEnforcement &&
+                            it.latitude.isFinite() && it.longitude.isFinite() &&
+                            (it.latitude != 0.0 || it.longitude != 0.0)
+                    }.take(8)
+                } else {
+                    emptyList()
+                }
+                val camSig = visibleCameras.joinToString("|") {
+                    "${(it.latitude * 1e5).roundToInt()},${(it.longitude * 1e5).roundToInt()},${it.speedLimit ?: 0}"
+                }
+                if (lastCameraSignature[0] != camSig) {
+                    lastCameraSignature[0] = camSig
+                    cameraMarkers.forEach { it.remove() }
+                    cameraMarkers.clear()
+                    visibleCameras.forEach { cam ->
+                        val icon = cameraPinCache.getOrPut(cam.speedLimit) {
+                            BitmapDescriptorFactory.fromBitmap(
+                                cameraPinBitmap(context, cam.speedLimit, colors.red.toArgb()),
+                            )
+                        }
+                        aMap.addMarker(
+                            MarkerOptions()
+                                .position(LatLng(cam.latitude, cam.longitude))
+                                .icon(icon)
+                                .anchor(0.5f, 0.5f)
+                                .zIndex(9f)
+                                .setFlat(true),
+                        )?.let { cameraMarkers += it }
+                    }
                 }
             }
 

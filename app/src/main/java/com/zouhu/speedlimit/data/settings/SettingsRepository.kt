@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.ui.theme.ThemePolicy
@@ -68,6 +69,8 @@ data class AppSettings(
      * DataStore are automatically normalized on read.
      */
     val appearanceMode: String = ThemePolicy.MODE_SYSTEM,
+    /** Runtime-switchable AMap base-map style: "velora" | "navi" | "standard". */
+    val mapStyle: String = AmapMapStyle.STYLE_VELORA,
 ) {
     override fun toString(): String = "AppSettings(providerMode=$providerMode, credentials=redacted)"
 }
@@ -104,6 +107,7 @@ class SettingsRepository(context: Context) {
         val NAV_CAMERA_HEIGHT = stringPreferencesKey("nav_camera_height")
         val DAY_NIGHT = stringPreferencesKey("map_day_night")
         val APPEARANCE = stringPreferencesKey("appearance_mode")
+        val MAP_STYLE = stringPreferencesKey("map_style")
     }
 
     @Volatile
@@ -134,6 +138,7 @@ class SettingsRepository(context: Context) {
             mapTrafficEnabled = p[Keys.MAP_TRAFFIC] ?: false,
             navCameraHeight = NavCameraConfig.normalize(p[Keys.NAV_CAMERA_HEIGHT]),
             appearanceMode = ThemePolicy.normalize(p[Keys.APPEARANCE] ?: p[Keys.DAY_NIGHT]),
+            mapStyle = AmapMapStyle.normalize(p[Keys.MAP_STYLE]),
         )
     }.onEach { latest = it }
 
@@ -241,5 +246,10 @@ class SettingsRepository(context: Context) {
             it[Keys.APPEARANCE] = normalized
             it.remove(Keys.DAY_NIGHT)
         }
+    }
+    suspend fun setMapStyle(v: String) {
+        val normalized = AmapMapStyle.normalize(v)
+        require(normalized in AmapMapStyle.VALID_STYLES)
+        ds.edit { it[Keys.MAP_STYLE] = normalized }
     }
 }

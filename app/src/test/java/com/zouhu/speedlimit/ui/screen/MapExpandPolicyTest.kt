@@ -1,5 +1,7 @@
 package com.zouhu.speedlimit.ui.screen
 
+import com.amap.api.maps.AMap
+import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.ui.CruiseUiState
@@ -108,5 +110,192 @@ class MapExpandPolicyTest {
 
         val trafficToggled = driving.copy(mapTrafficEnabled = true)
         assertNotEquals(CruiseShellSettings.from(driving), CruiseShellSettings.from(trafficToggled))
+    }
+
+    @Test
+    fun `CruiseLayer stays visible through exit fade and hides once fully expanded`() {
+        assertTrue(isCruiseLayerVisible(mapExpanded = false, cruiseAlpha = 1f))
+        assertTrue(isCruiseLayerVisible(mapExpanded = false, cruiseAlpha = 0f))
+        assertTrue(isCruiseLayerVisible(mapExpanded = true, cruiseAlpha = 0.25f))
+        assertFalse(isCruiseLayerVisible(mapExpanded = true, cruiseAlpha = 0.0005f))
+    }
+
+    @Test
+    fun `shouldRestoreHomeCamera skips animation when user did not move map`() {
+        assertFalse(
+            shouldRestoreHomeCamera(
+                currentZoom = MAP_DEFAULT_ZOOM + 0.03f,
+                currentTilt = 0f,
+                currentBearing = 359.6f,
+                currentLat = 31.23000,
+                currentLng = 121.47000,
+                targetLat = 31.23005,
+                targetLng = 121.47005,
+            ),
+        )
+        // Zoomed away
+        assertTrue(
+            shouldRestoreHomeCamera(
+                currentZoom = 14.5f,
+                currentTilt = 0f,
+                currentBearing = 0f,
+                currentLat = 31.23000,
+                currentLng = 121.47000,
+                targetLat = 31.23000,
+                targetLng = 121.47000,
+            ),
+        )
+        // Rotated away
+        assertTrue(
+            shouldRestoreHomeCamera(
+                currentZoom = MAP_DEFAULT_ZOOM,
+                currentTilt = 0f,
+                currentBearing = 12f,
+                currentLat = 31.23000,
+                currentLng = 121.47000,
+                targetLat = 31.23000,
+                targetLng = 121.47000,
+            ),
+        )
+        // Panned far away (> 25 m)
+        assertTrue(
+            shouldRestoreHomeCamera(
+                currentZoom = MAP_DEFAULT_ZOOM,
+                currentTilt = 0f,
+                currentBearing = 0f,
+                currentLat = 31.23200,
+                currentLng = 121.47000,
+                targetLat = 31.23000,
+                targetLng = 121.47000,
+            ),
+        )
+    }
+
+    @Test
+    fun `resolveDesiredTraffic avoids toggling traffic layer mid-transition`() {
+        // Mid-expand (neither settled expanded nor settled home): preserve previous off state
+        assertFalse(
+            resolveDesiredTraffic(
+                trafficEnabled = true,
+                interactive = false,
+                homeSettled = false,
+                navActive = false,
+                preview = false,
+                lastApplied = false,
+            ),
+        )
+        // Settled expanded: enable traffic
+        assertTrue(
+            resolveDesiredTraffic(
+                trafficEnabled = true,
+                interactive = true,
+                homeSettled = false,
+                navActive = false,
+                preview = false,
+                lastApplied = false,
+            ),
+        )
+        // Mid-collapse: preserve previous on state until settled home
+        assertTrue(
+            resolveDesiredTraffic(
+                trafficEnabled = true,
+                interactive = false,
+                homeSettled = false,
+                navActive = false,
+                preview = false,
+                lastApplied = true,
+            ),
+        )
+        // Settled home: turn off cleanly
+        assertFalse(
+            resolveDesiredTraffic(
+                trafficEnabled = true,
+                interactive = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                lastApplied = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `shouldUseContinuousMapRender boosts only during active drag, fling, or camera animation`() {
+        // Home idle & expanded idle: must stay WHEN_DIRTY (no background GPU spin)
+        assertFalse(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+            ),
+        )
+        assertFalse(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = true,
+                navActive = false,
+            ),
+        )
+        // Finger down / drag on expanded map: boost ON
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = true,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = true,
+                navActive = false,
+            ),
+        )
+        // Post-lift inertial fling (touchActive=false, cameraMoving=true): keep boost ON
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = true,
+                cameraAnimating = false,
+                interactive = true,
+                navActive = false,
+            ),
+        )
+        // Explicit camera animation (recenter / collapse restore): boost ON even while collapsing
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = true,
+                interactive = false,
+                navActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `AmapMapStyle resolves offline custom light and dark assets plus built-in styles`() {
+        assertEquals(AmapMapStyle.STYLE_VELORA, AmapMapStyle.normalize(null))
+        assertEquals(AmapMapStyle.STYLE_VELORA, AmapMapStyle.normalize("unknown"))
+        assertEquals(AmapMapStyle.STYLE_NAVI, AmapMapStyle.normalize("navi"))
+
+        val lightBrowse = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = false)
+        assertEquals("map_styles/velora_light", lightBrowse.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NORMAL, lightBrowse.customMapType)
+
+        val darkBrowse = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = false)
+        assertEquals("map_styles/velora_dark", darkBrowse.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NIGHT, darkBrowse.mapType)
+
+        val darkNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = true)
+        assertEquals("map_styles/velora_dark_navi", darkNavi.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NAVI, darkNavi.customMapType)
+
+        val builtInNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_NAVI, darkMap = false, navActive = false)
+        assertEquals(null, builtInNavi.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NAVI, builtInNavi.mapType)
+
+        val builtInStd = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = true, navActive = false)
+        assertEquals(null, builtInStd.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NIGHT, builtInStd.mapType)
     }
 }
