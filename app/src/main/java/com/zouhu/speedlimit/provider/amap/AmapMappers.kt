@@ -73,6 +73,7 @@ object AmapMappers {
     const val LANE_RIGHT_RU_TURN = 12
     const val LANE_LEFT_IN_AHEAD = 13
     const val LANE_LEFT_IN_LEFT_LU_TURN = 14
+    const val LANE_RESERVED = 15
     const val LANE_AHEAD_LEFT_LU_TURN = 16
     const val LANE_RIGHT_RU_TURN_EX = 17
     const val LANE_LEFT_RU_TURN = 18
@@ -196,11 +197,11 @@ object AmapMappers {
         val result = ArrayList<NavLane>(count)
         for (i in 0 until count) {
             val bg = backgroundLane[i]
-            if (bg == LANE_NULL || bg == LANE_EMPTY) continue
+            if (bg == LANE_NULL || bg == LANE_EMPTY || bg == LANE_RESERVED) continue
             val fg = frontLane?.getOrNull(i) ?: LANE_NULL
             val dirs = laneActionToDirections(bg)
             if (dirs.isEmpty()) continue
-            val recommended = fg != LANE_NULL && fg != LANE_EMPTY
+            val recommended = fg >= 0 && fg != LANE_NULL && fg != LANE_EMPTY && fg != LANE_RESERVED
             result += NavLane(directions = dirs, recommended = recommended)
         }
         return result

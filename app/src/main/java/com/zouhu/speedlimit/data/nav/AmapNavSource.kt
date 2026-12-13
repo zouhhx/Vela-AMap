@@ -32,6 +32,7 @@ import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.tts.NativeTtsDispatcher
 import com.zouhu.speedlimit.data.tts.NavSpeaker
+import com.zouhu.speedlimit.data.tts.NavVoiceCue
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.data.tts.navVoiceCue
 import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
@@ -48,11 +49,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -234,16 +237,20 @@ class AmapNavSource : NavSource {
             onStopCurrent = { runCatching { speaker.stop() } },
             onBeep = {},
         )
-        var lastCueKey = ""
         voiceJob = voiceScope.launch {
-            _state
-                .distinctUntilChangedBy { s -> Triple(s.navState, s.turn, s.reroute to s.arrived) }
-                .collectLatest { nav ->
-                    if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) return@collectLatest
-                    val cue = navVoiceCue(nav) ?: return@collectLatest
-                    if (cue.key == lastCueKey) return@collectLatest
-                    lastCueKey = cue.key
-                    speaker.speak(cue.text, true)
+            // Dedupe strictly by `cue?.key` BEFORE `collectLatest` (mirroring BaiduNavSource):
+            // 1 Hz `onNaviInfoUpdate` distance ticks inside the same announcement band
+            // (e.g. 498 m -> 485 m -> 472 m) share the same `cue.key` and must NOT cancel an
+            // in-flight MiMo TTS HTTPS synthesis inside `collectLatest`.
+            compactVoiceCueFlow(_state) { guideActive }
+                .collectLatest { cue ->
+                    if (cue == null) return@collectLatest
+                    if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) {
+                        return@collectLatest
+                    }
+                    NavTrace.log("TTS", "compact cue=${cue.key} text=${cue.text}")
+                    runCatching { speaker.stop() }
+                    runCatching { speaker.speak(cue.text, true) }
                 }
         }
     }
@@ -680,9 +687,10 @@ class AmapNavSource : NavSource {
             handleNativeSpeech(text)
         }
 
-        override fun onGetNavigationText(text: String?) {
-            handleNativeSpeech(text)
-        }
+        // AMap SDK 11.3.100 (`core/s.class`) dispatches `onGetNavigationText(String)` and
+        // `onGetNavigationText(int, String)` back-to-back for the same utterance; consume only
+        // the `(int, String)` overload so native TTS never submits duplicate utterances.
+        override fun onGetNavigationText(text: String?) = Unit
 
         private fun handleNativeSpeech(text: String?) {
             if (!guideActive ||
@@ -873,14 +881,16 @@ class AmapNavSource : NavSource {
         override fun showModeCross(aMapModelCross: AMapModelCross?) = Unit
         override fun hideModeCross() = Unit
 
+        // AMap SDK 11.3.100 (`SinkGuideObserver.b(LaneInfo)`) ALWAYS dispatches
+        // `showLaneInfo(AMapLaneInfo)` FIRST (with full `laneCount` / `backgroundLane` /
+        // `frontLane`) and immediately follows with this deprecated 3-arg overload whose array
+        // items are legacy shells (`laneCount == 0`, `backgroundLane == null`, `frontLane == null`).
+        // Ignore the deprecated overload so it never overwrites valid structured lanes with emptyList().
         override fun showLaneInfo(
             laneInfos: Array<out AMapLaneInfo>?,
             laneBackgroundInfo: ByteArray?,
             laneRecommendedInfo: ByteArray?,
-        ) {
-            val first = laneInfos?.firstOrNull()
-            if (first != null) showLaneInfo(first)
-        }
+        ) = Unit
 
         override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
             if (!guideActive) return
@@ -892,6 +902,12 @@ class AmapNavSource : NavSource {
                 laneCount = laneInfo.laneCount,
                 backgroundLane = laneInfo.backgroundLane,
                 frontLane = laneInfo.frontLane,
+            )
+            NavTrace.log(
+                "AMAP_LANE",
+                "count=${laneInfo.laneCount} bg=${laneInfo.backgroundLane?.joinToString(",")} " +
+                    "fg=${laneInfo.frontLane?.joinToString(",")} -> mapped=${mapped.size} " +
+                    "rec=${mapped.count { it.recommended }}",
             )
             _state.update { it.copy(lanes = mapped) }
         }
@@ -944,6 +960,20 @@ class AmapNavSource : NavSource {
                 emulatorSpeedKmh = null,
             )
         }
+
+        /**
+         * Maps navigation state into deduplicated compact voice cues keyed strictly by `cue.key`.
+         *
+         * Filtering by `cue?.key` before `collectLatest` guarantees 1 Hz distance ticks within the
+         * same announcement bucket (e.g. 498 m -> 485 m -> 472 m) never cancel an in-flight async
+         * TTS request, while resetting cleanly to `null` when navigation stops.
+         */
+        internal fun compactVoiceCueFlow(
+            state: Flow<NavUiState>,
+            isGuideActive: () -> Boolean,
+        ): Flow<NavVoiceCue?> = state
+            .map { nav -> if (isGuideActive()) navVoiceCue(nav) else null }
+            .distinctUntilChangedBy { it?.key }
 
         /**
          * Prevents shared-singleton `AMapNavi` route-calculation callbacks from cross-wiring

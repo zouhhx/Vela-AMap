@@ -91,6 +91,29 @@ class AmapMappersTest {
     }
 
     @Test
+    fun `amap lane mapper ignores reserved or null frontLane values and empty legacy shells`() {
+        val lanes = AmapMappers.mapAmapLanes(
+            laneCount = 3,
+            backgroundLane = intArrayOf(
+                AmapMappers.LANE_AHEAD,
+                AmapMappers.LANE_RESERVED,
+                AmapMappers.LANE_RIGHT,
+            ),
+            frontLane = intArrayOf(
+                AmapMappers.LANE_RESERVED,
+                AmapMappers.LANE_NULL,
+                AmapMappers.LANE_RIGHT,
+            ),
+        )
+        assertEquals(2, lanes.size)
+        assertFalse(lanes[0].recommended)
+        assertTrue(lanes[1].recommended)
+
+        // Legacy 3-arg AMapLaneInfo[] shell has laneCount=0 and null arrays.
+        assertTrue(AmapMappers.mapAmapLanes(0, null, null).isEmpty())
+    }
+
+    @Test
     fun `amap icon types map to velora maneuvers`() {
         assertEquals(NavManeuver.LEFT, AmapMappers.mapIconTypeToManeuver(2))
         assertEquals(NavManeuver.RIGHT, AmapMappers.mapIconTypeToManeuver(3))
