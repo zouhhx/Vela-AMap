@@ -36,7 +36,33 @@ object AmapMapStyle {
         val customAssetDir: String?,
         val customMapType: Int,
         val signature: String,
-    )
+    ) {
+        /**
+         * The underlying native mapType `(mode, time)` that AMap's GL engine actually runs on
+         * after this style is applied: custom styles always drive `AMapCustomStyleManager.i()`
+         * to `customMapType` (`MAP_TYPE_NORMAL` or `MAP_TYPE_NAVI`, both `time = 0`), while
+         * built-in styles drive `mapType` directly.
+         */
+        val effectiveEngineMapType: Int
+            get() = if (customAssetDir != null) customMapType else mapType
+    }
+
+    /**
+     * AMap SDK 11.3.100 (`AMapDelegateImp.a(int)` + `AMapCustomStyleManager.i()`) clobbers a
+     * newly applied custom style when the native engine changes `(mode, time)` in the same GL
+     * frame as `setCustomStyleData` (for example entering/exiting real navigation on the
+     * persistent `TextureMapView`: `velora_light` [mode=0] <-> `velora_light_navi` [mode=2]).
+     *
+     * Whenever switching to a custom style requires changing the underlying engine mapType,
+     * callers must disable custom style + switch `mapType` first, let the GL engine settle
+     * the mode transition, and then apply the custom overlay in a second phase.
+     */
+    internal fun needsTwoPhaseStyleSwitch(
+        previous: ResolvedStyle?,
+        next: ResolvedStyle,
+    ): Boolean = previous != null &&
+        next.customAssetDir != null &&
+        previous.effectiveEngineMapType != next.customMapType
 
     private data class CachedAssets(
         val styleData: ByteArray,
@@ -105,6 +131,42 @@ object AmapMapStyle {
     }
 
     /**
+     * Phase 1 of a cross-mode custom style transition: disables the previous custom style and
+     * switches the native engine to [resolved.customMapType] so the GL thread finishes the
+     * built-in mode switch cleanly before [applyCustomStyleOnly] runs.
+     */
+    internal fun prepareModeSwitch(
+        aMap: AMap,
+        resolved: ResolvedStyle,
+    ): Boolean = runCatching {
+        aMap.setCustomMapStyle(CustomMapStyleOptions().setEnable(false))
+        aMap.mapType = resolved.customMapType
+    }.isSuccess
+
+    /**
+     * Phase 2 of a cross-mode custom style transition: applies the offline custom style bytes
+     * without re-writing `aMap.mapType` (which would otherwise invoke `AMapCustomStyleManager.d()`
+     * and trigger another same-frame native mode switch).
+     */
+    internal fun applyCustomStyleOnly(
+        context: Context,
+        aMap: AMap,
+        resolved: ResolvedStyle,
+    ): String? {
+        val dir = resolved.customAssetDir ?: return null
+        val cached = loadAssets(context, dir) ?: return null
+        val ok = runCatching {
+            val opts = CustomMapStyleOptions()
+                .setEnable(true)
+                .setMapType(resolved.customMapType)
+                .setStyleData(cached.styleData)
+            cached.styleExtraData?.let { opts.setStyleExtraData(it) }
+            aMap.setCustomMapStyle(opts)
+        }.isSuccess
+        return if (ok) resolved.signature else null
+    }
+
+    /**
      * Applies [styleId] to [aMap] synchronously using cached offline bytes (zero network).
      * Returns the applied signature string on success so callers can guard redundant JNI writes.
      */
@@ -117,10 +179,10 @@ object AmapMapStyle {
     ): String? {
         val resolved = resolve(styleId, darkMap, navActive)
         val ok = runCatching {
-            aMap.mapType = resolved.mapType
             val dir = resolved.customAssetDir
             val cached = if (dir != null) loadAssets(context, dir) else null
             if (cached != null) {
+                aMap.mapType = resolved.customMapType
                 val opts = CustomMapStyleOptions()
                     .setEnable(true)
                     .setMapType(resolved.customMapType)
@@ -128,6 +190,7 @@ object AmapMapStyle {
                 cached.styleExtraData?.let { opts.setStyleExtraData(it) }
                 aMap.setCustomMapStyle(opts)
             } else {
+                aMap.mapType = resolved.mapType
                 aMap.setCustomMapStyle(CustomMapStyleOptions().setEnable(false))
             }
         }.isSuccess

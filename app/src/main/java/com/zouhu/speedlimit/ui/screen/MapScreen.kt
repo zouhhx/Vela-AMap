@@ -162,6 +162,7 @@ private const val NAV_CAMERA_ANIM_MS = 320L
 private const val AMAP_BOOST_RENDER_FPS = 120
 private const val AMAP_ADAPTIVE_RENDER_FPS = -1
 private const val TOUCH_BOOST_IDLE_MS = 180L
+private const val STYLE_MODE_SWITCH_SETTLE_MS = 160L
 private const val HOME_CAMERA_ZOOM_EPS = 0.08f
 private const val HOME_CAMERA_TILT_EPS = 0.5f
 private const val HOME_CAMERA_BEARING_EPS = 1.0f
@@ -226,6 +227,19 @@ internal fun shouldUseContinuousMapRender(
     navActive: Boolean,
 ): Boolean = cameraAnimating || ((interactive || navActive) && (touchActive || cameraMoving))
 
+/**
+ * Only the settled home corner mini-map on Android 12+ waits for an edge-blur snapshot before
+ * revealing; route preview, active navigation, and expanded map never capture corner snapshots
+ * and must become edge-ready immediately.
+ */
+internal fun isMapEdgeReady(
+    sdkInt: Int,
+    preview: Boolean,
+    navActive: Boolean,
+    loadStatic: Boolean,
+    hasSnapshot: Boolean,
+): Boolean = preview || navActive || loadStatic || sdkInt < Build.VERSION_CODES.S || hasSnapshot
+
 @Composable
 fun MapLayer(
     ak: String,
@@ -254,6 +268,7 @@ fun MapLayer(
     darkMap: Boolean = LocalSlmDarkTheme.current,
     mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
+    paused: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     navRecenterKey: Int = 0,
@@ -265,7 +280,7 @@ fun MapLayer(
     val reducedMotion = rememberReducedMotion()
     var snapshot by remember { mutableStateOf<Bitmap?>(null) }
     var snapshotValid by remember { mutableStateOf(false) }
-    var mapVisible by remember { mutableStateOf(false) }
+    var mapVisible by remember(preview) { mutableStateOf(preview) }
     val revealAlpha by animateFloatAsState(
         targetValue = if (mapVisible) 1f else 0f,
         animationSpec = tween(280),
@@ -305,8 +320,14 @@ fun MapLayer(
                 landscape = landscape,
                 homeSettled = homeSettled,
                 snapshotValid = snapshotValid,
-                mapAlpha = if (mapVisible) revealAlpha else 0.001f,
-                edgeReady = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || snapshot != null,
+                mapAlpha = if (preview) 1f else if (mapVisible) revealAlpha else 0.001f,
+                edgeReady = isMapEdgeReady(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    preview = preview,
+                    navActive = navActive,
+                    loadStatic = loadStatic,
+                    hasSnapshot = snapshot != null,
+                ),
                 onSnapshot = { bitmap ->
                     if (mapVisible || hasPosition) {
                         snapshot = bitmap
@@ -329,6 +350,7 @@ fun MapLayer(
                 darkMap = darkMap,
                 mapStyle = mapStyle,
                 trafficEnabled = trafficEnabled,
+                paused = paused,
                 recenterKey = recenterKey,
                 recenterZoomReset = recenterZoomReset,
                 navRecenterKey = navRecenterKey,
@@ -463,6 +485,7 @@ private fun LiveAmapView(
     darkMap: Boolean = false,
     mapStyle: String = AmapMapStyle.STYLE_VELORA,
     trafficEnabled: Boolean = false,
+    paused: Boolean = false,
     recenterKey: Int = 0,
     recenterZoomReset: Boolean = true,
     navRecenterKey: Int = 0,
@@ -490,6 +513,7 @@ private fun LiveAmapView(
     val darkMapNow by rememberUpdatedState(darkMap)
     val mapStyleNow by rememberUpdatedState(mapStyle)
     val trafficEnabledNow by rememberUpdatedState(trafficEnabled)
+    val pausedNow by rememberUpdatedState(paused)
 
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
@@ -520,13 +544,14 @@ private fun LiveAmapView(
     val dragGen = remember { intArrayOf(0) }
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastTrafficApplied = remember { arrayOfNulls<Boolean>(1) }
-    val lastAppliedStyleSig = remember { arrayOfNulls<String>(1) }
+    val lastAppliedStyle = remember { arrayOfNulls<AmapMapStyle.ResolvedStyle>(1) }
     val lastMarkerTarget = remember { arrayOfNulls<LatLng>(1) }
     val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
     val lastCameraSignature = remember { arrayOf("") }
     var autoNavRecenterTick by remember { mutableIntStateOf(0) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
+    val mapResumed = remember { AtomicBoolean(false) }
     var firstFrame by remember { mutableStateOf(false) }
     var revealStarted by remember { mutableStateOf(false) }
     var initialCameraSet by remember { mutableStateOf(false) }
@@ -617,7 +642,9 @@ private fun LiveAmapView(
                 cameraPinCache.clear()
                 routeHolder[0]?.remove()
                 routeHolder[0] = null
-                view.onPause()
+                if (mapResumed.compareAndSet(true, false)) {
+                    view.onPause()
+                }
                 view.onDestroy()
             }
         }
@@ -713,10 +740,12 @@ private fun LiveAmapView(
             val view = mapHolder[0] ?: return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_START -> runCatching {
-                    // AMap's native onResume() resets renderMode to WHEN_DIRTY; keep our flag synced.
-                    continuousRenderActive.set(false)
-                    view.onResume()
-                    syncRenderMode(view.map)
+                    if (!pausedNow && mapResumed.compareAndSet(false, true)) {
+                        // AMap's native onResume() resets renderMode to WHEN_DIRTY; keep our flag synced.
+                        continuousRenderActive.set(false)
+                        view.onResume()
+                        syncRenderMode(view.map)
+                    }
                 }
                 Lifecycle.Event.ON_STOP -> runCatching {
                     touchActive.set(false)
@@ -725,7 +754,9 @@ private fun LiveAmapView(
                     continuousRenderActive.set(false)
                     view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
-                    view.onPause()
+                    if (mapResumed.compareAndSet(true, false)) {
+                        view.onPause()
+                    }
                 }
                 else -> Unit
             }
@@ -741,6 +772,33 @@ private fun LiveAmapView(
             mapHolder[0]?.let { destroyMapOnce(it) }
             mapHolder[0] = null
             createdView[0] = null
+        }
+    }
+
+    // Pause the underlying map while a foreground modal (e.g. route-preview search) hosts its
+    // own TextureMapView so two GLMapEngines do not contend for EGL or NetworkProxyManager.
+    LaunchedEffect(paused) {
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        if (paused) {
+            touchActive.set(false)
+            cameraMoving.set(false)
+            cameraAnimating.set(false)
+            continuousRenderActive.set(false)
+            runCatching {
+                view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
+                view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                if (mapResumed.compareAndSet(true, false)) {
+                    view.onPause()
+                }
+            }
+        } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            runCatching {
+                if (mapResumed.compareAndSet(false, true)) {
+                    continuousRenderActive.set(false)
+                    view.onResume()
+                    syncRenderMode(view.map)
+                }
+            }
         }
     }
 
@@ -852,7 +910,7 @@ private fun LiveAmapView(
 
     // Search route preview fit.
     LaunchedEffect(route, fitRoute, preview, mapSize, firstFrame) {
-        if (!firstFrame || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
+        if ((!firstFrame && !preview) || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val pts = route.map { LatLng(it.lat, it.lng) }.filter {
             it.latitude.isFinite() && it.longitude.isFinite() &&
@@ -873,10 +931,10 @@ private fun LiveAmapView(
         runCatching {
             val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
             val pad = (32 * context.resources.displayMetrics.density).toInt()
-            aMap.animateCamera(
+            animateCameraSmooth(
+                aMap,
                 CameraUpdateFactory.newLatLngBoundsRect(bounds, pad, pad, pad, pad),
                 320L,
-                null,
             )
         }
     }
@@ -966,18 +1024,48 @@ private fun LiveAmapView(
     }
 
     // Sync day/night, browse/navi, and user-selected base-map style (offline custom or built-in).
-    LaunchedEffect(darkMap, navActive, mapStyle, firstFrame) {
+    // Cross-mode custom transitions (e.g. velora_light [NORMAL] <-> velora_light_navi [NAVI])
+    // run in two phases so AMap's GL engine finishes the native mode switch before applying the
+    // custom style overlay.
+    LaunchedEffect(darkMap, navActive, mapStyle, firstFrame, paused) {
+        if (paused) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val aMap = view.map ?: return@LaunchedEffect
-        val desiredSig = AmapMapStyle.resolve(mapStyle, darkMap = darkMap, navActive = navActive).signature
-        if (lastAppliedStyleSig[0] != desiredSig) {
-            AmapMapStyle.apply(context, aMap, mapStyle, darkMap = darkMap, navActive = navActive)?.let { applied ->
-                lastAppliedStyleSig[0] = applied
+        val desired = AmapMapStyle.resolve(mapStyle, darkMap = darkMap, navActive = navActive)
+        val previous = lastAppliedStyle[0]
+        if (previous?.signature == desired.signature) return@LaunchedEffect
+
+        val appliedSig = when {
+            AmapMapStyle.needsTwoPhaseStyleSwitch(previous, desired) -> {
+                if (AmapMapStyle.prepareModeSwitch(aMap, desired)) {
+                    lastAppliedStyle[0] = AmapMapStyle.ResolvedStyle(
+                        mapType = desired.customMapType,
+                        customAssetDir = null,
+                        customMapType = desired.customMapType,
+                        signature = "mode:${desired.customMapType}",
+                    )
+                } else {
+                    lastAppliedStyle[0] = null
+                }
+                delay(STYLE_MODE_SWITCH_SETTLE_MS)
+                AmapMapStyle.applyCustomStyleOnly(context, aMap, desired)
             }
-            invalidateSnapshot(view)
-            if (firstFrame && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
-                scheduleSnapshot(view, 220)
+            previous != null &&
+                previous.customAssetDir != null &&
+                desired.customAssetDir != null &&
+                previous.customMapType == desired.customMapType -> {
+                AmapMapStyle.applyCustomStyleOnly(context, aMap, desired)
             }
+            else -> {
+                AmapMapStyle.apply(context, aMap, mapStyle, darkMap = darkMap, navActive = navActive)
+            }
+        }
+        if (appliedSig != null) {
+            lastAppliedStyle[0] = desired
+        }
+        invalidateSnapshot(view)
+        if (firstFrame && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
+            scheduleSnapshot(view, 220)
         }
     }
 
@@ -991,9 +1079,6 @@ private fun LiveAmapView(
         runCatching {
             if (mapSize.width > 0 && mapSize.height > 0) {
                 aMap.setPointToCenter(mapSize.width / 2, mapSize.height / 2)
-            }
-            AmapMapStyle.apply(context, aMap, mapStyleNow, darkMap = darkMapNow, navActive = false)?.let { applied ->
-                lastAppliedStyleSig[0] = applied
             }
             val showTraffic = trafficEnabledNow && detailNow && !previewNow
             aMap.isTrafficEnabled = showTraffic
@@ -1031,10 +1116,13 @@ private fun LiveAmapView(
                 ),
             )
             view.onCreate(null)
-            view.onResume()
+            if (!pausedNow && mapResumed.compareAndSet(false, true)) {
+                view.onResume()
+            }
             view.map?.apply {
-                AmapMapStyle.apply(context, this, mapStyleNow, darkMap = darkMapNow, navActive = navActiveNow)?.let { applied ->
-                    lastAppliedStyleSig[0] = applied
+                val initialStyle = AmapMapStyle.resolve(mapStyleNow, darkMap = darkMapNow, navActive = navActiveNow)
+                if (AmapMapStyle.apply(context, this, mapStyleNow, darkMap = darkMapNow, navActive = navActiveNow) != null) {
+                    lastAppliedStyle[0] = initialStyle
                 }
                 val initialTraffic = trafficEnabledNow && interactive && !previewNow
                 isTrafficEnabled = initialTraffic

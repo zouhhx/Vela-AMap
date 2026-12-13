@@ -325,4 +325,71 @@ class MapExpandPolicyTest {
         assertFalse(resolveStyleMenuOpen(currentlyOpen = false, chromeActive = true))
         assertFalse(resolveStyleMenuOpen(currentlyOpen = false, chromeActive = false))
     }
+
+    @Test
+    fun `AmapMapStyle requests two-phase switch whenever custom style changes underlying engine mode`() {
+        val veloraLight = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = false)
+        val veloraDark = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = false)
+        val veloraLightNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = true)
+        val veloraDarkNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = true)
+        val stdDay = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = false, navActive = false)
+        val stdNight = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = true, navActive = false)
+        val builtInNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_NAVI, darkMap = false, navActive = false)
+
+        // Fresh view cold start (previous == null): single-step
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLight))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLightNavi))
+
+        // Same engine mode custom switches: single-step (instant)
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDark))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraLight))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraDarkNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(stdDay, veloraLight))
+
+        // Entering / exiting real navigation with custom style (NORMAL <-> NAVI): MUST be two-phase
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraLightNavi))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraLight))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
+
+        // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(stdNight, veloraDark))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(builtInNavi, veloraLight))
+
+        // Switching to built-in styles (disabling custom): single-step
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, stdDay))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, builtInNavi))
+    }
+
+    @Test
+    fun `isMapEdgeReady never blocks preview, nav, or expanded map on Android 12+`() {
+        // Home corner mini-map on API 31+ waits for snapshot
+        assertFalse(
+            isMapEdgeReady(
+                sdkInt = 34,
+                preview = false,
+                navActive = false,
+                loadStatic = false,
+                hasSnapshot = false,
+            ),
+        )
+        assertTrue(
+            isMapEdgeReady(
+                sdkInt = 34,
+                preview = false,
+                navActive = false,
+                loadStatic = false,
+                hasSnapshot = true,
+            ),
+        )
+        // Preview, active nav, and expanded map never take corner snapshots -> immediately ready
+        assertTrue(isMapEdgeReady(sdkInt = 34, preview = true, navActive = false, loadStatic = true, hasSnapshot = false))
+        assertTrue(isMapEdgeReady(sdkInt = 34, preview = true, navActive = false, loadStatic = false, hasSnapshot = false))
+        assertTrue(isMapEdgeReady(sdkInt = 34, preview = false, navActive = true, loadStatic = true, hasSnapshot = false))
+        assertTrue(isMapEdgeReady(sdkInt = 34, preview = false, navActive = false, loadStatic = true, hasSnapshot = false))
+        // Pre-API 31 devices never wait for RenderEffect snapshot
+        assertTrue(isMapEdgeReady(sdkInt = 30, preview = false, navActive = false, loadStatic = false, hasSnapshot = false))
+    }
 }
