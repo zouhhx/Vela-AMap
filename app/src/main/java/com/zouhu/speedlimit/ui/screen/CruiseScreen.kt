@@ -474,6 +474,10 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
                     onToggleTraffic = {
                         viewModel.setMapTrafficEnabled(!shellSettings.mapTrafficEnabled)
                     },
+                    mapStyle = shellSettings.mapStyle,
+                    onSelectMapStyle = { styleId ->
+                        viewModel.setMapStyle(styleId)
+                    },
                     navDetached = navDetached,
                     onNavRecenter = {
                         navRecenterKey += 1
@@ -938,6 +942,8 @@ private fun MapChromeHost(
     onRecenter: () -> Unit,
     trafficEnabled: Boolean,
     onToggleTraffic: () -> Unit,
+    mapStyle: String,
+    onSelectMapStyle: (String) -> Unit,
     navDetached: Boolean,
     onNavRecenter: () -> Unit,
     navSource: AmapNavSource,
@@ -1023,6 +1029,9 @@ private fun MapChromeHost(
                 onOpenSettings = onOpenSettings,
                 onOpenSearch = onOpenSearch,
                 onRecenter = onRecenter,
+                mapStyle = mapStyle,
+                onSelectMapStyle = onSelectMapStyle,
+                chromeActive = live && showMapChrome && !showSearch,
                 modifier = Modifier.fillMaxSize(),
             )
         }

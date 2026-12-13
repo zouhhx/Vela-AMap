@@ -12,6 +12,8 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -20,23 +22,32 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1314,6 +1325,9 @@ private fun cameraPinBitmap(context: Context, limit: Int?, redColor: Int): Bitma
     return bitmap
 }
 
+internal fun resolveStyleMenuOpen(currentlyOpen: Boolean, chromeActive: Boolean): Boolean =
+    currentlyOpen && chromeActive
+
 @Composable
 fun MapChrome(
     speedKmh: Int,
@@ -1327,11 +1341,25 @@ fun MapChrome(
     onOpenSettings: () -> Unit,
     onOpenSearch: () -> Unit,
     onRecenter: () -> Unit,
+    mapStyle: String = AmapMapStyle.STYLE_VELORA,
+    onSelectMapStyle: (String) -> Unit = {},
+    chromeActive: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
     val hasValidLimit = limit != null && limit > 0
+    var styleMenuOpen by remember { mutableStateOf(false) }
+
+    // Never allow the style popover to stay stuck open when the persistent off-layout
+    // MapChrome collapses or transitions into search/navigation.
+    LaunchedEffect(chromeActive) {
+        if (!chromeActive) styleMenuOpen = false
+    }
+    BackHandler(enabled = resolveStyleMenuOpen(styleMenuOpen, chromeActive)) {
+        styleMenuOpen = false
+    }
+
     Box(modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -1421,6 +1449,19 @@ fun MapChrome(
             }
         }
 
+        val effectiveMenuOpen = resolveStyleMenuOpen(styleMenuOpen, chromeActive)
+        if (effectiveMenuOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { styleMenuOpen = false },
+                    ),
+            )
+        }
+
         if (!AmapSdk.available) {
             MapLegend(
                 Modifier
@@ -1429,6 +1470,34 @@ fun MapChrome(
                     .padding(end = SlmSpace.screenH, bottom = 18.dp),
             )
         } else {
+            AnimatedVisibility(
+                visible = effectiveMenuOpen,
+                enter = fadeIn(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)) +
+                    scaleIn(
+                        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.SnappySpring),
+                        initialScale = 0.92f,
+                        transformOrigin = TransformOrigin(1f, 0.85f),
+                    ),
+                exit = fadeOut(SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)) +
+                    scaleOut(
+                        animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec),
+                        targetScale = 0.94f,
+                        transformOrigin = TransformOrigin(1f, 0.85f),
+                    ),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = SlmSpace.screenH + 58.dp, bottom = 84.dp),
+            ) {
+                MapStylePopover(
+                    selectedStyleId = AmapMapStyle.normalize(mapStyle),
+                    onSelect = { styleId ->
+                        onSelectMapStyle(styleId)
+                        styleMenuOpen = false
+                    },
+                )
+            }
+
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -1437,14 +1506,172 @@ fun MapChrome(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                MapStyleButton(
+                    expanded = effectiveMenuOpen,
+                    onClick = { styleMenuOpen = !styleMenuOpen },
+                )
                 TrafficToggleButton(
                     enabled = trafficEnabled,
-                    onClick = onToggleTraffic,
+                    onClick = {
+                        styleMenuOpen = false
+                        onToggleTraffic()
+                    },
                 )
-                LocateButton(onClick = onRecenter)
+                LocateButton(
+                    onClick = {
+                        styleMenuOpen = false
+                        onRecenter()
+                    },
+                )
             }
         }
     }
+}
+
+@Composable
+private fun MapStyleButton(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
+    val borderColor by animateColorAsState(
+        targetValue = if (expanded) colors.accent else colors.hairlineStrong,
+        animationSpec = colorSpec,
+        label = "styleBtnBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (expanded) colors.accent else colors.text,
+        animationSpec = colorSpec,
+        label = "styleBtnTint",
+    )
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .slmFloatingCard(shape = CircleShape, strongBorder = true)
+            .background(if (expanded) colors.accentDim else Color.Transparent, CircleShape)
+            .border(if (expanded) 1.dp else 0.5.dp, borderColor, CircleShape)
+            .semantics {
+                contentDescription = "底图风格"
+                stateDescription = if (expanded) "已展开" else "已收起"
+            }
+            .slmPressable(
+                role = Role.Button,
+                onClickLabel = "切换底图风格",
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Spacer(
+            modifier = Modifier
+                .size(20.dp)
+                .drawWithCache {
+                    val strokeW = 1.8.dp.toPx()
+                    val stroke = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val cx = size.width * 0.5f
+                    val topDiamond = Path().apply {
+                        moveTo(cx, size.height * 0.14f)
+                        lineTo(size.width * 0.90f, size.height * 0.38f)
+                        lineTo(cx, size.height * 0.62f)
+                        lineTo(size.width * 0.10f, size.height * 0.38f)
+                        close()
+                    }
+                    val midLayer = Path().apply {
+                        moveTo(size.width * 0.12f, size.height * 0.60f)
+                        lineTo(cx, size.height * 0.80f)
+                        lineTo(size.width * 0.88f, size.height * 0.60f)
+                    }
+                    onDrawBehind {
+                        drawPath(topDiamond, color = iconTint, style = stroke)
+                        drawPath(midLayer, color = iconTint, style = stroke)
+                    }
+                },
+        )
+    }
+}
+
+/**
+ * Minimal concentric floating popover for quick base-map switching.
+ * Concentric radii: 20dp outer (`SlmShapes.lg`) = 6dp padding + 14dp inner row (`SlmShapes.md`).
+ */
+@Composable
+private fun MapStylePopover(
+    selectedStyleId: String,
+    onSelect: (String) -> Unit,
+) {
+    val colors = LocalSlmColors.current
+    Column(
+        modifier = Modifier
+            .width(IntrinsicSize.Max)
+            .widthIn(min = 148.dp)
+            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        AmapMapStyle.OPTIONS.forEach { option ->
+            val selected = option.id == selectedStyleId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = SlmSpace.touchMin)
+                    .clip(SlmShapes.md)
+                    .background(if (selected) colors.accentDim else Color.Transparent)
+                    .slmPressable(
+                        pressedScale = 0.97f,
+                        role = Role.RadioButton,
+                        onClickLabel = option.menuLabel,
+                        onClick = { onSelect(option.id) },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = option.menuLabel,
+                    color = if (selected) colors.accent else colors.text,
+                    style = SlmTypography.bodyMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (selected) {
+                    Spacer(Modifier.width(12.dp))
+                    StyleCheckGlyph(color = colors.accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleCheckGlyph(color: Color) {
+    Spacer(
+        modifier = Modifier
+            .size(14.dp)
+            .drawWithCache {
+                val stroke = Stroke(
+                    width = 1.9.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val check = Path().apply {
+                    moveTo(size.width * 0.16f, size.height * 0.52f)
+                    lineTo(size.width * 0.42f, size.height * 0.78f)
+                    lineTo(size.width * 0.86f, size.height * 0.24f)
+                }
+                onDrawBehind {
+                    drawPath(check, color = color, style = stroke)
+                }
+            },
+    )
 }
 
 @Composable

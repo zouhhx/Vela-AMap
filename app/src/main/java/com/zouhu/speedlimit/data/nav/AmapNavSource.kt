@@ -26,6 +26,7 @@ import com.amap.api.navi.model.NaviInfo
 import com.amap.api.navi.model.NaviLatLng
 import com.amap.api.navi.model.NaviPoi
 import com.amap.api.maps.model.LatLng
+import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
@@ -125,11 +126,14 @@ class AmapNavSource : NavSource {
     private var routeIds: List<Int> = emptyList()
     private var routePaths: List<List<NavPoint>> = emptyList()
     private var routeReady = false
+    private var planInFlight = false
     private var pendingPlanCallback: ((Boolean) -> Unit)? = null
     private var planGeneration = 0
 
     @Volatile
     private var guideActive = false
+    @Volatile
+    private var emulatorActive = false
 
     fun bindHost(activity: Activity) {
         hostActivity = activity
@@ -239,13 +243,15 @@ class AmapNavSource : NavSource {
     /**
      * Plan multi-route driving options.
      *
-     * [start] is WGS-84 from `LocationRepository`; [end] is already GCJ-02 from AMap Search.
+     * By default [start] is WGS-84 from `LocationRepository` and [end] is already GCJ-02
+     * from AMap Search; pass [startIsGcj02] = true when the caller already supplies GCJ-02.
      */
     fun plan(
         start: NavPoint,
         end: NavPoint,
         endUid: String?,
         endName: String = "终点",
+        startIsGcj02: Boolean = false,
         onResult: (Boolean) -> Unit,
     ) {
         val act = hostActivity
@@ -259,13 +265,18 @@ class AmapNavSource : NavSource {
             onResult(false)
             return
         }
-        val (sLat, sLng) = CoordUtil.wgs84ToGcj02(start.lat, start.lng)
+        val (sLat, sLng) = if (startIsGcj02) {
+            start.lat to start.lng
+        } else {
+            CoordUtil.wgs84ToGcj02(start.lat, start.lng)
+        }
         if (!sLat.isFinite() || !sLng.isFinite() || !end.lat.isFinite() || !end.lng.isFinite()) {
             onResult(false)
             return
         }
         planGeneration += 1
         val gen = planGeneration
+        planInFlight = true
         pendingPlanCallback = onResult
         routeReady = false
         routeIds = emptyList()
@@ -289,6 +300,7 @@ class AmapNavSource : NavSource {
         }.getOrDefault(false)
 
         if (!started && gen == planGeneration) {
+            planInFlight = false
             pendingPlanCallback = null
             _status.value = "算路失败"
             onResult(false)
@@ -307,6 +319,7 @@ class AmapNavSource : NavSource {
     fun clearPreviewRoute() {
         if (guideActive) return
         planGeneration += 1
+        planInFlight = false
         pendingPlanCallback = null
         routeReady = false
         routeIds = emptyList()
@@ -317,7 +330,10 @@ class AmapNavSource : NavSource {
         _status.value = ""
     }
 
-    fun startGuide(): Boolean {
+    fun startGuide(
+        emulator: Boolean = false,
+        emulatorSpeedKmh: Int = DEFAULT_EMULATOR_SPEED_KMH,
+    ): Boolean {
         val act = hostActivity ?: return false
         val instance = ensureNavi(act) ?: return false
         if (!routeReady || routeIds.isEmpty()) {
@@ -325,13 +341,21 @@ class AmapNavSource : NavSource {
             return false
         }
         val selectedId = routeIds.getOrNull(_selectedRouteIndex.value) ?: routeIds.first()
+        val startPlan = resolveNaviStartPlan(
+            debugBuild = BuildConfig.DEBUG,
+            emulatorRequested = emulator,
+            requestedSpeedKmh = emulatorSpeedKmh,
+        )
         val ok = runCatching {
             AmapNaviCoordinator.enterNavigation(act)
             instance.selectRouteId(selectedId)
             instance.setUseInnerVoice(false, true)
             instance.setCameraInfoUpdateEnabled(true)
             applyBroadcastMode(instance)
-            instance.startNavi(NaviType.GPS)
+            if (startPlan.emulatorSpeedKmh != null) {
+                instance.setEmulatorNaviSpeed(startPlan.emulatorSpeedKmh)
+            }
+            instance.startNavi(startPlan.naviType)
         }.onFailure { err ->
             NavTrace.log("AMAP_NAV", "startNavi threw ${err.javaClass.simpleName}: ${err.message}")
             _status.value = "导航启动失败: ${err.javaClass.simpleName}"
@@ -339,14 +363,35 @@ class AmapNavSource : NavSource {
 
         if (ok) {
             guideActive = true
+            emulatorActive = startPlan.naviType == NaviType.EMULATOR
             _active.value = true
             _navInterval.value = CruiseEnforcementSnapshot()
             _state.update { it.copy(navState = NavState.TURN, arrived = false, reroute = false, fullView = false) }
-            NavTrace.log("AMAP_NAV", "startNavi(GPS) ok routeId=$selectedId")
+            NavTrace.log(
+                "AMAP_NAV",
+                "startNavi(type=${startPlan.naviType}, emuSpd=${startPlan.emulatorSpeedKmh}) ok routeId=$selectedId",
+            )
         } else {
             AmapNaviCoordinator.exitNavigation(act)
         }
         return ok
+    }
+
+    /** Debug-only: adjust AMap emulator speed while simulated navigation is running. */
+    fun setEmulatorSpeed(speedKmh: Int) {
+        if (!BuildConfig.DEBUG || !guideActive || !emulatorActive) return
+        val clamped = clampEmulatorSpeed(speedKmh)
+        runCatching { navi?.setEmulatorNaviSpeed(clamped) }
+        NavTrace.log("AMAP_NAV", "setEmulatorNaviSpeed=$clamped")
+    }
+
+    /** Debug-only: pause or resume AMap emulator navigation. */
+    fun setEmulatorPaused(paused: Boolean) {
+        if (!BuildConfig.DEBUG || !guideActive || !emulatorActive) return
+        runCatching {
+            if (paused) navi?.pauseNavi() else navi?.resumeNavi()
+        }
+        NavTrace.log("AMAP_NAV", "emulatorPaused=$paused")
     }
 
     fun setFullView(fullView: Boolean, deferNativeHandover: Boolean = false) {
@@ -361,6 +406,10 @@ class AmapNavSource : NavSource {
     fun stop() {
         val wasActive = guideActive
         guideActive = false
+        emulatorActive = false
+        planGeneration += 1
+        planInFlight = false
+        pendingPlanCallback = null
         _active.value = false
         _carPose.value = NavCarPose()
         _navInterval.value = CruiseEnforcementSnapshot()
@@ -392,6 +441,11 @@ class AmapNavSource : NavSource {
 
     private fun handleRouteSuccess(ids: IntArray?) {
         mainHandler.post {
+            if (!shouldConsumeRouteCallback(planInFlight = planInFlight, guideActive = guideActive)) {
+                return@post
+            }
+            val hadPlan = planInFlight
+            planInFlight = false
             val instance = navi
             val pathsMap = runCatching { instance?.naviPaths }.getOrNull().orEmpty()
             val orderedIds = ids?.toList()?.filter { pathsMap.containsKey(it) }
@@ -399,7 +453,7 @@ class AmapNavSource : NavSource {
                 ?: pathsMap.keys.toList()
 
             if (orderedIds.isEmpty()) {
-                val cb = pendingPlanCallback
+                val cb = if (hadPlan) pendingPlanCallback else null
                 pendingPlanCallback = null
                 _status.value = "算路失败：无可用路线"
                 cb?.invoke(false)
@@ -433,7 +487,7 @@ class AmapNavSource : NavSource {
                 runCatching { instance?.selectRouteId(orderedIds[0]) }
             }
             _status.value = "算路成功"
-            val cb = pendingPlanCallback
+            val cb = if (hadPlan) pendingPlanCallback else null
             pendingPlanCallback = null
             cb?.invoke(routeReady)
             NavTrace.log("AMAP_ROUTE", "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0}")
@@ -442,9 +496,14 @@ class AmapNavSource : NavSource {
 
     private fun handleRouteFailure(code: Int, detail: String?) {
         mainHandler.post {
+            if (!shouldConsumeRouteCallback(planInFlight = planInFlight, guideActive = guideActive)) {
+                return@post
+            }
+            val hadPlan = planInFlight
+            planInFlight = false
             routeReady = false
             _status.value = "算路失败 code=$code"
-            val cb = pendingPlanCallback
+            val cb = if (hadPlan) pendingPlanCallback else null
             pendingPlanCallback = null
             cb?.invoke(false)
             NavTrace.log("AMAP_ROUTE", "failure code=$code detail=${detail.orEmpty()}")
@@ -501,7 +560,19 @@ class AmapNavSource : NavSource {
             }
         }
 
-        override fun onEndEmulatorNavi() = Unit
+        override fun onEndEmulatorNavi() {
+            if (!BuildConfig.DEBUG || !guideActive) return
+            NavTrace.log("AMAP_NAV", "onEndEmulatorNavi")
+            _state.update {
+                it.copy(
+                    navState = NavState.ARRIVED,
+                    arrived = true,
+                    lanes = emptyList(),
+                    camera = null,
+                )
+            }
+            _navInterval.value = CruiseEnforcementSnapshot()
+        }
 
         override fun onArriveDestination() {
             if (!guideActive) return
@@ -677,5 +748,45 @@ class AmapNavSource : NavSource {
 
     companion object {
         private const val TAG = "VeloraAmapNav"
+        const val DEFAULT_EMULATOR_SPEED_KMH = 80
+        const val EMULATOR_MIN_SPEED_KMH = 30
+        const val EMULATOR_MAX_SPEED_KMH = 150
+
+        internal fun clampEmulatorSpeed(speedKmh: Int): Int =
+            speedKmh.coerceIn(EMULATOR_MIN_SPEED_KMH, EMULATOR_MAX_SPEED_KMH)
+
+        internal data class NaviStartPlan(
+            val naviType: Int,
+            val emulatorSpeedKmh: Int?,
+        )
+
+        /**
+         * Defensive Release gate: emulator navigation is strictly impossible when [debugBuild]
+         * is false, regardless of caller flags.
+         */
+        internal fun resolveNaviStartPlan(
+            debugBuild: Boolean,
+            emulatorRequested: Boolean,
+            requestedSpeedKmh: Int,
+        ): NaviStartPlan = if (debugBuild && emulatorRequested) {
+            NaviStartPlan(
+                naviType = NaviType.EMULATOR,
+                emulatorSpeedKmh = clampEmulatorSpeed(requestedSpeedKmh),
+            )
+        } else {
+            NaviStartPlan(
+                naviType = NaviType.GPS,
+                emulatorSpeedKmh = null,
+            )
+        }
+
+        /**
+         * Prevents shared-singleton `AMapNavi` route-calculation callbacks from cross-wiring
+         * into an idle [AmapNavSource] instance belonging to another Activity.
+         */
+        internal fun shouldConsumeRouteCallback(
+            planInFlight: Boolean,
+            guideActive: Boolean,
+        ): Boolean = planInFlight || guideActive
     }
 }

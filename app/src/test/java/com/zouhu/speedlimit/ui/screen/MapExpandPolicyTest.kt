@@ -297,5 +297,32 @@ class MapExpandPolicyTest {
         val builtInStd = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = true, navActive = false)
         assertEquals(null, builtInStd.customAssetDir)
         assertEquals(AMap.MAP_TYPE_NIGHT, builtInStd.mapType)
+
+        val builtInNaviNight = AmapMapStyle.resolve(AmapMapStyle.STYLE_NAVI, darkMap = true, navActive = false)
+        assertEquals(null, builtInNaviNight.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NAVI_NIGHT, builtInNaviNight.mapType)
+
+        val builtInStdDay = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = false, navActive = false)
+        assertEquals(AMap.MAP_TYPE_NORMAL, builtInStdDay.mapType)
+
+        val builtInStdNav = AmapMapStyle.resolve(AmapMapStyle.STYLE_STANDARD, darkMap = false, navActive = true)
+        assertEquals(AMap.MAP_TYPE_NAVI, builtInStdNav.mapType)
+
+        assertEquals(
+            listOf(
+                AmapMapStyle.STYLE_VELORA to "极简自定义",
+                AmapMapStyle.STYLE_STANDARD to "高德标准",
+                AmapMapStyle.STYLE_NAVI to "高德导航",
+            ),
+            AmapMapStyle.OPTIONS.map { it.id to it.menuLabel },
+        )
+    }
+
+    @Test
+    fun `style popover closes automatically whenever map chrome becomes inactive`() {
+        assertTrue(resolveStyleMenuOpen(currentlyOpen = true, chromeActive = true))
+        assertFalse(resolveStyleMenuOpen(currentlyOpen = true, chromeActive = false))
+        assertFalse(resolveStyleMenuOpen(currentlyOpen = false, chromeActive = true))
+        assertFalse(resolveStyleMenuOpen(currentlyOpen = false, chromeActive = false))
     }
 }

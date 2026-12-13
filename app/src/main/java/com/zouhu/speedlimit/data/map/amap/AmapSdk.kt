@@ -88,6 +88,13 @@ object AmapNaviCoordinator {
     @Volatile
     private var navRunning = false
 
+    val isCruiseDesired: Boolean get() = cruiseDesired
+    val isAimlessRunning: Boolean get() = aimlessRunning
+    val isNavRunning: Boolean get() = navRunning
+
+    /** Read-only peek for passive diagnostics; never creates or starts the engine. */
+    fun peek(): AMapNavi? = naviInstance
+
     fun obtain(context: Context): AMapNavi? {
         if (!AmapSdk.available) {
             AmapSdk.initialize(context)
@@ -124,7 +131,9 @@ object AmapNaviCoordinator {
 
     fun enterNavigation(context: Context) {
         navRunning = true
-        stopAimlessLocked()
+        runOnMain {
+            stopAimlessLocked()
+        }
     }
 
     fun exitNavigation(context: Context) {

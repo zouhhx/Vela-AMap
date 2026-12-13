@@ -4,7 +4,7 @@
     <application>
         <!-- Debug-only Phase 0 probe. NOT the launcher: normal debug builds launch
              MainActivity. Reach the probe via:
-             adb shell am start -n com.zouhu.speedlimit/.probe.ProbeActivity -->
+             adb shell am start -n com.zouhu.speedlimit.amap/com.zouhu.speedlimit.probe.ProbeActivity -->
         <activity
             android:name="com.zouhu.speedlimit.probe.ProbeActivity"
             android:exported="true"
@@ -12,10 +12,16 @@
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
-            android:name="com.zouhu.speedlimit.diag.HorizonDiagActivity"
+            android:name="com.zouhu.speedlimit.diag.AmapDiagActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
+
+        <activity
+            android:name="com.zouhu.speedlimit.diag.AmapEmulatorNavActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
+            android:theme="@style/Theme.SpeedLimitMeter" />
 
         <activity
             android:name="com.zouhu.speedlimit.diag.NavDiagActivity"

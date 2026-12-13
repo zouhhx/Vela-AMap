@@ -17,12 +17,16 @@ object AmapMapStyle {
     const val STYLE_NAVI = "navi"
     const val STYLE_STANDARD = "standard"
 
-    data class Option(val id: String, val label: String)
+    data class Option(
+        val id: String,
+        val label: String,
+        val menuLabel: String = label,
+    )
 
     val OPTIONS: List<Option> = listOf(
-        Option(STYLE_VELORA, "极简"),
-        Option(STYLE_NAVI, "导航"),
-        Option(STYLE_STANDARD, "标准"),
+        Option(STYLE_VELORA, label = "极简", menuLabel = "极简自定义"),
+        Option(STYLE_STANDARD, label = "标准", menuLabel = "高德标准"),
+        Option(STYLE_NAVI, label = "导航", menuLabel = "高德导航"),
     )
 
     val VALID_STYLES: Set<String> = OPTIONS.mapTo(mutableSetOf()) { it.id }

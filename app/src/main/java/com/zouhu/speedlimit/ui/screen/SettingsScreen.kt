@@ -312,13 +312,27 @@ fun SettingsScreen(
                 if (BuildConfig.DEBUG && devOptionsVisible) {
                     SettingsSection(title = "开发者选项") {
                         NavigationRow(
-                            title = "超视距路测诊断",
+                            title = "高德真实模拟导航",
                             onClick = {
                                 runCatching {
                                     context.startActivity(
                                         Intent().setClassName(
                                             context.packageName,
-                                            "com.zouhu.speedlimit.diag.HorizonDiagActivity",
+                                            "com.zouhu.speedlimit.diag.AmapEmulatorNavActivity",
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                        SettingsDivider()
+                        NavigationRow(
+                            title = "高德实时回调诊断",
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent().setClassName(
+                                            context.packageName,
+                                            "com.zouhu.speedlimit.diag.AmapDiagActivity",
                                         ),
                                     )
                                 }

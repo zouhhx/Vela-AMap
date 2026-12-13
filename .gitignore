@@ -23,6 +23,10 @@ backend/node_modules/
 *.jsonl
 diag/
 **/diag/
+!app/src/debug/java/com/zouhu/speedlimit/diag/
+!app/src/debug/java/com/zouhu/speedlimit/diag/**
+!app/src/testDebug/java/com/zouhu/speedlimit/diag/
+!app/src/testDebug/java/com/zouhu/speedlimit/diag/**
 *.hprof
 .DS_Store
 Thumbs.db
