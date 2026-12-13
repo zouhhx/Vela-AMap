@@ -48,14 +48,17 @@ object AmapMapStyle {
     }
 
     /**
-     * AMap SDK 11.3.100 (`AMapDelegateImp.a(int)` + `AMapCustomStyleManager.i()`) clobbers a
-     * newly applied custom style when the native engine changes `(mode, time)` in the same GL
-     * frame as `setCustomStyleData` (for example switching from built-in `高德导航` [mode=2] or
-     * `高德标准(夜间)` [time=1] to `极简自定义` [mode=0, time=0]).
+     * AMap SDK 11.3.100 (`AMapDelegateImp.a(int)` + `AMapCustomStyleManager.i()` + native C++
+     * `nativeSetMapModeAndStyle`) asynchronously reloads the built-in style whenever the engine
+     * changes `(mode, time)` — e.g. exiting night navigation (`MAP_TYPE_NAVI_NIGHT` [mode=2,time=1])
+     * back to `极简自定义` (`MAP_TYPE_NORMAL` [mode=0,time=0]). Applying `setCustomStyleData` in the
+     * same frame gets clobbered back to AMap's standard map by that native reload (confirmed on
+     * device).
      *
-     * Whenever switching to a custom style requires changing the underlying engine mapType,
-     * callers must disable custom style + switch `mapType` first, let the GL engine settle
-     * the mode transition, and then apply the custom overlay in a second phase.
+     * Therefore cross-mode transitions into a custom style MUST run in two phases:
+     * 1) [prepareModeSwitch]: disable custom style + switch `mapType` and let the GL engine settle
+     *    behind a frozen-frame cover (zero visible standard-map flash);
+     * 2) [applyCustomStyleOnly]: apply the offline custom style bytes without touching `mapType`.
      */
     internal fun needsTwoPhaseStyleSwitch(
         previous: ResolvedStyle?,
@@ -143,6 +146,7 @@ object AmapMapStyle {
     ): Boolean = runCatching {
         aMap.setCustomMapStyle(CustomMapStyleOptions().setEnable(false))
         aMap.mapType = resolved.customMapType
+        aMap.runOnDrawFrame()
     }.isSuccess
 
     /**
@@ -164,6 +168,7 @@ object AmapMapStyle {
                 .setStyleData(cached.styleData)
             cached.styleExtraData?.let { opts.setStyleExtraData(it) }
             aMap.setCustomMapStyle(opts)
+            aMap.runOnDrawFrame()
         }.isSuccess
         return if (ok) resolved.signature else null
     }
@@ -184,16 +189,21 @@ object AmapMapStyle {
             val dir = resolved.customAssetDir
             val cached = if (dir != null) loadAssets(context, dir) else null
             if (cached != null) {
-                aMap.mapType = resolved.customMapType
+                // Do NOT call `aMap.mapType = resolved.customMapType` here: `AMapDelegateImp.a(int)`
+                // queues an async GL runnable (`m0$j`) that runs BEFORE `renderAMap()`, whereas
+                // `AMapCustomStyleManager.i()` runs AFTER `renderAMap()` and already switches
+                // `setNativeMapModeAndStyle(mode, 0)` + `setCustomStyleData` atomically in one call.
                 val opts = CustomMapStyleOptions()
                     .setEnable(true)
                     .setMapType(resolved.customMapType)
                     .setStyleData(cached.styleData)
                 cached.styleExtraData?.let { opts.setStyleExtraData(it) }
                 aMap.setCustomMapStyle(opts)
+                aMap.runOnDrawFrame()
             } else {
                 aMap.mapType = resolved.mapType
                 aMap.setCustomMapStyle(CustomMapStyleOptions().setEnable(false))
+                aMap.runOnDrawFrame()
             }
         }.isSuccess
         return if (ok) resolved.signature else null

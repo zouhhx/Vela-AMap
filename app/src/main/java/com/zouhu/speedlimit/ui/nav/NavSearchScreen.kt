@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -36,7 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
@@ -54,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -107,7 +112,26 @@ import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicBoolean
 
 private enum class SearchPhase { IDLE, SEARCHING, EMPTY }
-private enum class PlanPhase { IDLE, NO_POSITION, PLANNING, FAILED }
+internal enum class PlanPhase { IDLE, NO_POSITION, PLANNING, FAILED }
+
+internal enum class PreviewRevealState {
+    /** Route planning or initial map-tile settle in progress behind the neutral placeholder. */
+    LOADING,
+    /** Route and initial viewport tiles are ready; preview map and route tabs are revealed. */
+    READY,
+    /** Route planning failed or no position available; keep neutral placeholder with error banner. */
+    ERROR,
+}
+
+internal fun resolvePreviewRevealState(
+    planPhase: PlanPhase,
+    hasRoute: Boolean,
+    previewMapReady: Boolean,
+): PreviewRevealState = when {
+    planPhase == PlanPhase.FAILED || planPhase == PlanPhase.NO_POSITION -> PreviewRevealState.ERROR
+    planPhase == PlanPhase.PLANNING || !hasRoute || !previewMapReady -> PreviewRevealState.LOADING
+    else -> PreviewRevealState.READY
+}
 
 private sealed interface SearchBanner {
     data object None : SearchBanner
@@ -176,6 +200,8 @@ fun NavSearchScreen(
     }
     var searchSeq by remember { mutableStateOf(0) }
     var detailSeq by remember { mutableStateOf(0) }
+    var previewSessionKey by remember { mutableIntStateOf(0) }
+    var previewMapReady by remember { mutableStateOf(false) }
     var pendingFocus by remember { mutableStateOf(true) }
     val disposed = remember { AtomicBoolean(false) }
 
@@ -196,9 +222,11 @@ fun NavSearchScreen(
     fun returnToList(focusInput: Boolean = false) {
         detailSeq += 1
         detailHandler.removeCallbacksAndMessages(null)
+        source.clearPreviewRoute()
         selected = null
         selectedAnchor = null
         planPhase = PlanPhase.IDLE
+        previewMapReady = false
         if (focusInput) {
             pendingFocus = true
         }
@@ -380,6 +408,8 @@ fun NavSearchScreen(
     fun startRoutePlan(place: SearchPlace) {
         recent = history.remember(place)
         planPhase = PlanPhase.PLANNING
+        previewSessionKey += 1
+        previewMapReady = false
         NavTrace.log("MAP", "search preview open uid=${place.uid} naviLoc=${place.naviLat != null}")
         source.plan(
             start = NavPoint(cruise.latitude, cruise.longitude),
@@ -434,6 +464,8 @@ fun NavSearchScreen(
         selected = fallbackPlace
         selectedAnchor = parent
         planPhase = PlanPhase.PLANNING
+        previewSessionKey += 1
+        previewMapReady = false
 
         var resolved = false
         fun finishChild(target: SearchPlace) {
@@ -560,10 +592,17 @@ fun NavSearchScreen(
             else -> ""
         }
     }
+    val previewRevealState = resolvePreviewRevealState(
+        planPhase = planPhase,
+        hasRoute = navState.route.isNotEmpty(),
+        previewMapReady = previewMapReady,
+    )
     val banner: SearchBanner = when {
         planPhase == PlanPhase.FAILED -> SearchBanner.Error("算路失败，请重试")
         planPhase == PlanPhase.NO_POSITION -> SearchBanner.Error("等待定位后再规划路线")
         navFailureHint.isNotBlank() -> SearchBanner.Error(navFailureHint)
+        selected != null && previewRevealState == PreviewRevealState.LOADING ->
+            SearchBanner.Progress("规划路线中…")
         planPhase == PlanPhase.PLANNING -> SearchBanner.Progress("规划路线中…")
         searchPhase == SearchPhase.SEARCHING && results.isEmpty() -> SearchBanner.Progress("搜索中…")
         searchPhase == SearchPhase.EMPTY && selected == null -> SearchBanner.Info("无结果，换个关键词")
@@ -733,6 +772,23 @@ fun NavSearchScreen(
             } else {
                 val activePlace = selected
                 val anchorHub = selectedAnchor
+                val coverAlphaState = animateFloatAsState(
+                    targetValue = if (previewRevealState == PreviewRevealState.READY) 0f else 1f,
+                    animationSpec = SlmMotion.motionOrSnap(
+                        reducedMotion,
+                        if (previewRevealState == PreviewRevealState.READY) {
+                            SlmMotion.FadeOutSpec
+                        } else {
+                            SlmMotion.FadeInSpec
+                        },
+                    ),
+                    label = "previewCoverAlpha",
+                )
+                val showPreviewCover by remember {
+                    derivedStateOf {
+                        previewRevealState != PreviewRevealState.READY || coverAlphaState.value > 0.001f
+                    }
+                }
                 Column(Modifier.fillMaxSize()) {
                     if (anchorHub != null && anchorHub.children.isNotEmpty() && activePlace != null) {
                         PreviewChildChipBar(
@@ -747,102 +803,130 @@ fun NavSearchScreen(
                         Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .clip(SlmShapes.lg)
-                            .border(0.5.dp, colors.hairline, SlmShapes.lg),
+                            .padding(top = 10.dp),
                     ) {
-                        MapLayer(
-                            ak = cruise.mapAk,
-                            latitude = cruise.latitude,
-                            longitude = cruise.longitude,
-                            hasPosition = cruise.hasPosition,
-                            showStatic = true,
-                            loadStatic = true,
-                            homeScale = 1f,
-                            progress = progress,
-                            route = navState.route,
-                            fitRoute = navState.route.isNotEmpty(),
-                            preview = true,
-                            navMapOverlay = navMapOverlay,
-                            mapStyle = cruise.mapStyle,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    if (tabs.isNotEmpty()) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            tabs.forEachIndexed { index, tab ->
-                                val selectedRoute = index == selectedTab
-                                val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
-                                val cardBg by animateColorAsState(
-                                    targetValue = if (selectedRoute) colors.accentDim else colors.surface,
-                                    animationSpec = colorSpec,
-                                    label = "routeTabBg",
+                        Column(Modifier.fillMaxSize()) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clip(SlmShapes.lg)
+                                    .border(0.5.dp, colors.hairline, SlmShapes.lg),
+                            ) {
+                                MapLayer(
+                                    ak = cruise.mapAk,
+                                    latitude = cruise.latitude,
+                                    longitude = cruise.longitude,
+                                    hasPosition = cruise.hasPosition,
+                                    showStatic = true,
+                                    loadStatic = true,
+                                    homeScale = 1f,
+                                    progress = progress,
+                                    route = navState.route,
+                                    fitRoute = navState.route.isNotEmpty() && planPhase != PlanPhase.PLANNING,
+                                    preview = true,
+                                    previewSessionKey = previewSessionKey,
+                                    onPreviewReady = { previewMapReady = true },
+                                    navMapOverlay = navMapOverlay,
+                                    mapStyle = cruise.mapStyle,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
-                                val cardBorder by animateColorAsState(
-                                    targetValue = if (selectedRoute) colors.accent else colors.hairlineStrong,
-                                    animationSpec = colorSpec,
-                                    label = "routeTabBorder",
-                                )
-                                Column(
+                            }
+                            if (tabs.isNotEmpty()) {
+                                Row(
                                     Modifier
-                                        .weight(1f)
-                                        .clip(SlmShapes.md)
-                                        .background(cardBg)
-                                        .border(
-                                            width = if (selectedRoute) 1.dp else 0.5.dp,
-                                            color = cardBorder,
-                                            shape = SlmShapes.md,
-                                        )
-                                        .slmPressable(
-                                            onClickLabel = "选择${tab.label}路线",
-                                            onClick = { source.selectRoute(index) },
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        .fillMaxWidth()
+                                        .padding(top = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = tab.label,
-                                        color = if (selectedRoute) colors.accent else colors.muted,
-                                        style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = formatNavEtaDuration(tab.timeSec),
-                                        color = colors.text,
-                                        style = SlmTypeTokens.tabular.copy(
-                                            fontSize = 15.sp,
-                                            lineHeight = 19.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${formatNavEtaDistance(tab.lengthM)} · ${tab.lights}灯",
-                                        color = colors.muted,
-                                        style = SlmTypeTokens.tabular.copy(
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    tabs.forEachIndexed { index, tab ->
+                                        val selectedRoute = index == selectedTab
+                                        val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
+                                        val cardBg by animateColorAsState(
+                                            targetValue = if (selectedRoute) colors.accentDim else colors.surface,
+                                            animationSpec = colorSpec,
+                                            label = "routeTabBg",
+                                        )
+                                        val cardBorder by animateColorAsState(
+                                            targetValue = if (selectedRoute) colors.accent else colors.hairlineStrong,
+                                            animationSpec = colorSpec,
+                                            label = "routeTabBorder",
+                                        )
+                                        Column(
+                                            Modifier
+                                                .weight(1f)
+                                                .clip(SlmShapes.md)
+                                                .background(cardBg)
+                                                .border(
+                                                    width = if (selectedRoute) 1.dp else 0.5.dp,
+                                                    color = cardBorder,
+                                                    shape = SlmShapes.md,
+                                                )
+                                                .slmPressable(
+                                                    enabled = previewRevealState == PreviewRevealState.READY,
+                                                    onClickLabel = "选择${tab.label}路线",
+                                                    onClick = { source.selectRoute(index) },
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Text(
+                                                text = tab.label,
+                                                color = if (selectedRoute) colors.accent else colors.muted,
+                                                style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = formatNavEtaDuration(tab.timeSec),
+                                                color = colors.text,
+                                                style = SlmTypeTokens.tabular.copy(
+                                                    fontSize = 15.sp,
+                                                    lineHeight = 19.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "${formatNavEtaDistance(tab.lengthM)} · ${tab.lights}灯",
+                                                color = colors.muted,
+                                                style = SlmTypeTokens.tabular.copy(
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 14.sp,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                        if (showPreviewCover) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = coverAlphaState.value }
+                                    .clip(SlmShapes.lg)
+                                    .background(colors.mapBg)
+                                    .border(0.5.dp, colors.hairline, SlmShapes.lg)
+                                    .pointerInput(Unit) {},
+                            )
+                        }
                     }
-                    val routeReady = navState.route.isNotEmpty()
+                    val routeReady = previewRevealState == PreviewRevealState.READY
                     val ctaBg by animateColorAsState(
                         targetValue = if (routeReady) colors.accent else colors.accent.copy(alpha = 0.38f),
                         animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec),
                         label = "startNavCtaBg",
                     )
+                    val ctaLabel = when {
+                        routeReady -> "开始导航"
+                        planPhase == PlanPhase.FAILED -> "算路失败"
+                        planPhase == PlanPhase.NO_POSITION -> "等待定位…"
+                        else -> "规划路线中…"
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -858,7 +942,7 @@ fun NavSearchScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (routeReady) "开始导航" else "规划路线中…",
+                            text = ctaLabel,
                             color = Color.White.copy(alpha = if (routeReady) 1f else 0.85f),
                             style = SlmTypography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,

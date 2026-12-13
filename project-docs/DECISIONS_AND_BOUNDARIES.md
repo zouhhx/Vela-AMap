@@ -1,34 +1,75 @@
-# Velora Android 高德实验版 — 决策与红线（草案）
+# DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
 
-> 状态：**全高德初版代码已落地，JVM 单测 338/336 通过、Debug APK 编译通过、16 KB 对齐 9/9 通过；待真机装包冒烟（实车道路项全部【未验证】）**  
-> 创建日期：2026-12-11
-
----
-
-## 1. 不可违背的铁律（从正式版 v3.1.1 继承）
-
-1. **严格隔离正式版**
-   - 绝不修改、污染 `main` 分支上的 Android 正式版 **Velora v3.1.1（`91d5912`）**；
-   - 绝不触碰原仓库 `web/` 目录与根目录未跟踪文件（`docs/*.html`）；
-   - 实验版 APK 必须使用独立 `applicationId`（建议 `com.zouhu.speedlimit.amap`）与独立应用名（建议 `Velora AMap`），确保在手机上与正式版 `com.zouhu.speedlimit` **共存安装、数据沙盒完全独立、互不覆盖**。
-2. **极简设计系统与核心交互质感**
-   - 延续原仓库 `project-docs/DESIGN_SYSTEM.md` 规范：极简克制，不堆砌解释性小字、注释和冗余弹窗；
-   - 保留单 `TextureMapView` 不重建、小地图羽化展开大地图动效（API 31+ blur / 低版本 `DstOut`）、竖屏 160 满表锚定、全局外观模式与夜间防眩目联动。
-3. **提示与警示彻底划清 & 限速对象三分**
-   - 当前道路限速、前方电子眼限速、区间限速严格独立，未知就隐藏，绝不互相替代；
-   - 道路限速仅作日常提示，不触发标红或红光闪烁；标红与全屏四边红光闪烁（`SevereEdgeGlow`）唯一依据活跃测速电子眼（800m）或区间测速自身限速；
-   - 保持无超速提示音。
-4. **诚实证据与安全纪律**
-   - 近期无车，任何未实车验证的真实道路/行驶能力一律标注为 **【未验证】**；编译通过、单测绿、室内模拟或演示页验收 ≠ 实车可用；
-   - Git 仓库与所有文档严禁写入真实 Key / AK / 密码或个人本机绝对路径（密钥仅存本机 gitignored 的 `local.properties`）；
-   - 外部 SDK 能力与回调签名以实际拉取 AAR 的 JavaDoc/字节码和官方文档为准，严禁臆测。
+> 基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
+> 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
 
-## 2. 待用户拍板的核心决策
+## 1. 仓库隔离、安全与诚实验证铁律
 
-| 编号 | 决策项 | 结论 / 候选项 | 当前状态 |
+1. **唯一可修改仓库**：所有高德实验版代码与文档改动仅限高德实验版独立仓库；**严禁触碰**正式版（百度版）仓库的任何文件、分支或未跟踪文件。
+2. **双开共存独立沙盒**：固定 `applicationId = "com.zouhu.speedlimit.amap"` 与应用名 `Velora AMap`（`namespace` 保持 `com.zouhu.speedlimit`），与正式版 `com.zouhu.speedlimit` 同机共存安装、数据互不覆盖；**不要改包名或签名**，否则高德 Android Key 鉴权失效。
+3. **保护工作区与本地配置**：严禁随意 `git reset --hard` 或 `git clean -x`，务必保留 `.gitignore` 内的 `local.properties`。
+4. **零密钥与零绝对路径**：Git 源码、文档、提交说明严禁写入真实 Key / AK / 密码或个人本机绝对路径；调试包含本机 `local.properties` 凭据，**仅供个人真机测试，严禁外发**。
+5. **诚实证据纪律**：任何未经对应层级实测的表现一律如实标注【未验证】；编译通过、单测绿、室内模拟 ≠ 实车/真实道路可用；外部 SDK 能力与回调签名必须以实装 AAR/JAR 字节码和官方文档为准，严禁臆测。
+6. **Debug 源码与单测隔离**：`app/src/debug/java/com/zouhu/speedlimit/diag/**` 与 `app/src/testDebug/java/com/zouhu/speedlimit/diag/**` 已通过 `.gitignore` 白名单纳入 Git；凡依赖 Debug 专属类的单测必须放 `app/src/testDebug/`，不得破坏 `testReleaseUnitTest`。
+
+---
+
+## 2. 已拍板核心决策（D-01 ～ D-12）
+
+| 编号 | 决策项 | 现行结论 | 状态 |
 |---|---|---|---|
-| **D-01** | **代码隔离方式** | **已拍板：方式 1（彻底物理复制独立目录，脱离原 Git 仓库）**；原仓库零痕迹、不碰 `main`/`web/`/`docs/*.html`；手机端使用独立 `applicationId`（`com.zouhu.speedlimit.amap`）与独立应用名（`Velora AMap`）双开共存 | ✅ 已拍板 |
-| **D-02** | **数据与导航路线** | **已拍板：方案 A（全高德）**——彻底移除百度地图/导航/搜索/巡航依赖，引入高德一体化合包 `com.amap.api:navi-3dmap-location-search`（V11.3.x，支持 16 KB 对齐）；巡航使用 `startAimlessMode` 获取电子眼位置/距离/限速，导航使用无头 `AMapNavi` + 自有 `TextureMapView` + 现有 `NavHud` + `AMapLaneInfo` 结构化车道 + MiMo TTS | ✅ 已拍板 |
-| **D-03** | **高德个人账号与 Key** | 用户已在高德控制台绑定 `com.zouhu.speedlimit.amap` 并填入本机 `local.properties`（`amap.api.key=`，gitignored） | ✅ 已配置 |
+| **D-01** | 代码隔离方式 | 彻底物理复制为独立本地 Git 仓库，正式版零痕迹；手机端 `com.zouhu.speedlimit.amap` 共存安装 | ✅ 已落地 |
+| **D-02** | SDK 与数据路线 | **全高德**：移除全部百度 SDK、RxJava 1.3.8、Glide 4.16.0，统一使用高德合包 `navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`（原生 16 KB 对齐） | ✅ 已落地 |
+| **D-03** | 高德 Key 配置 | 个人实名账号绑定 `com.zouhu.speedlimit.amap` + 本机签名 SHA-1，凭据仅存 gitignored `local.properties`（并支持设置页加密覆盖） | ✅ 已配置 |
+| **D-04** | 无头导航架构（无 `AMapNaviView`） | 坚持不挂高德内置 `AMapNaviView`；保留自有单 `TextureMapView` + 自绘导航图层（`AmapNavRouteVisuals`）+ 现有 `NavHud` + MiMo `TtsPlayer`；**严禁重建/条件移除 `TextureMapView`** | ✅ 已落地 |
+| **D-05** | 巡航 ↔ 导航互斥序列化 | 高德 `startAimlessMode` 与 `startNavi` 共享进程级 `AMapNavi` 单例且官方硬互斥；统一由 `AmapNaviCoordinator` 在主线程序列化切换，并全程关闭高德内置 TTS 音轨（`setUseInnerVoice(false, true)`） | ✅ 已落地 |
+| **D-06** | 120 FPS 地图交互基线 | 首页小地图与展开大地图统一 `MAP_DEFAULT_ZOOM = 16.8f`（0 LOD 跳变）；纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains`；`CruiseLayer`/`MapChrome` 离布局常驻；事件驱动 `RENDERMODE_CONTINUOUSLY ↔ RENDERMODE_WHEN_DIRTY`（静止零后台 GPU 空转） | ✅ 已真机验收（室内） |
+| **D-07** | 底图风格与夜间导航策略 | `MapChrome` 与设置页共享 `SettingsRepository.mapStyle`（极简自定义 `velora` / 高德标准 `standard` / 高德导航 `navi`）；极简自定义在日间浏览↔日间导航统一用 `MAP_TYPE_NORMAL` + 离线 `velora_light`；**夜间导航（`navActive && darkMap`）直切高德内置低眩光 `MAP_TYPE_NAVI_NIGHT`**（规避自定义 `mode=0` 下纯黑底色刺眼白路与日间光照白楼）；跨模式切回自定义走「冻帧遮罩 + 两阶段」保护 | ✅ 已真机验收（室内） |
+| **D-08** | 无头导航相机模型 | 移除 `setPointToCenter`（消除总览↔跟随 22% 锚点硬跳），改用 3D 前瞻中心偏移（`computeDrivingCameraTarget`，车标稳定位于屏幕下方约 70%）+ `520ms` 指数缩放耦合（`2^(-z)`）VSync 总览滑行；进导航静止（`< 3 km/h`）时初始方位锁定规划路线切线方向 | 🟡 代码与单测完成，真机复测中 |
+| **D-09** | 路线预览加载门控 | 遵循百度版纯净体验：算路与首次目标视野瓦片未就绪前，顶部提示「规划路线中…」、中间显示 `colors.mapBg` 圆角中性遮罩、底部按钮禁用；底层直跳 `moveCamera(bounds)`（零中间层级废瓦片）+ 短暂连续渲染 + 连续 2 次 `onMapScreenShot(..., status == 1)` 确认（3.2s 超时兜底 + 尾批脉冲），就绪后一次性淡入 | ✅ 已真机验收（室内 4/4 冷缓存长途） |
+| **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知就隐藏；自由巡航 `AmapCruiseProvider` 中 `RoadData.speedLimit` 恒为 `null`；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
+| **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次 `Inputtips`；仅显式提交搜索或联想为空时走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`） | ✅ 已落地 |
+| **D-12** | Debug 诊断与模拟工具 | 开发者选项（7 连点版本号，Debug 专属）精简为 4 项：`高德真实模拟导航`（`NaviType.EMULATOR = 2`）、统一 Compose `诊断与日志`（`AmapDiagActivity`：日志/实时、清空、一键分享）、仅反映高德真实能力的 `NavAlertDemoActivity` 与 `CruiseDemoActivity` | ✅ 已落地 |
+
+---
+
+## 3. 高德 SDK `11.3.100` 实证坑点与禁止事项（切勿踩回）
+
+以下均经 `javap` 字节码核查或真机实测证实，后续开发**严禁违反**：
+
+### 3.1 隐私合规顺序红线
+- 8.1.0+ 强制在触碰任何地图/导航/搜索/定位 API 之前，对 `MapsInitializer`、`ServiceSettings`、`AMapLocationClient` 三端依次调用 `updatePrivacyShow(ctx, true, true)` + `updatePrivacyAgree(ctx, true)`，并由 `AmapSdk.initialize` 统一注入 Key。漏调任一端会导致 `TextureMapView` 白屏或抛异常。
+
+### 3.2 双回调陷阱：车道清空 & 语音双播（【字节码确认】）
+- **车道清空**：高德 `SinkGuideObserver.b(LaneInfo)` 会先回调新版 `showLaneInfo(AMapLaneInfo)`，再立刻回调已废弃的三参 `showLaneInfo(AMapLaneInfo[], byte[], byte[])`（数组内是 `laneCount = 0` 空壳）。**禁止**在废弃三参回调里更新或清空车道，必须留空忽略。
+- **语音双触发**：高德 `core/s.class` 会同时连调 `onGetNavigationText(String)` 与 `onGetNavigationText(int, String)`。**禁止**在已废弃单参重载里播报，仅消费双参 `onGetNavigationText(int, String)`。
+
+### 3.3 跨模式切换自定义样式被 C++ 异步重载冲掉（【字节码 + 真机确认】）
+- **根因**：高德 `AMapDelegateImp` + `AMapCustomStyleManager.i()` + native C++ `nativeSetMapModeAndStyle` 在切换 `(mode, time)`（如夜间导航 `MAP_TYPE_NAVI_NIGHT [2,1]` → 极简自定义 `MAP_TYPE_NORMAL [0,0]`）时，C++ 内部内置样式重载为异步执行；若在同帧直接调用 `setCustomStyleData`，会被紧随其后的内置样式重载**彻底冲掉并卡死在高德标准底图**（2026-12-13 真机证实）。
+- **唯一正确做法**：
+  1. 凡 `previous != null && next.customAssetDir != null && previous.effectiveEngineMapType != next.customMapType`，必须走 `needsTwoPhaseStyleSwitch` 两阶段：Phase 1 禁用自定义 + 切 `mapType` 等 `180ms`，Phase 2 仅调用 `applyCustomStyleOnly`（**不重写 `aMap.mapType`**）并等 `70ms`；
+  2. 为彻底消除 Phase 1 那 `180ms` 的高德标准底图闪现，**必须在 Phase 1 前先同步抓 `TextureView` 半分辨率冻帧覆盖（`snap()` 上屏 + `withFrameNanos` 双帧确认）**，待 Phase 2 画齐后再 `FadeOutSpec` 淡出（2026-12-13 真机 4/4 `ok=true frame=true` 证实）。
+  3. 非跨模式写入自定义样式（`apply()` `cached != null` 分支与 `applyCustomStyleOnly()`）**不要再额外写 `aMap.mapType = ...`**，避免多投递异步 GL Runnable `m0$j` 引发单帧标准图竞态。
+
+### 3.4 `Polyline` 纹理朝向（【资源 + 真机确认】）
+- 对照 SDK 内置 `assets/tracelinetexture.png` 与真机截图证实：高德 `Polyline` 自定义纹理纵轴 **`y = 0`（顶部）朝向行驶前方**。绘制路况色带白箭头（`navRouteStripBitmap`）时箭头尖端必须朝上，切勿倒绘。
+
+### 3.5 `Marker.setRotateAngle` 旋转方向（【文档 + 真机确认】）
+- 高德 `Marker.rotateAngle` 定义为**逆时针角度**（与罗盘顺时针航向相反）。设置导航车标角度必须经 `AmapNavRouteVisuals.toAmapMarkerRotateAngle(bearing)`（即 `(360 - bearing) % 360`）。
+
+### 3.6 `RENDERMODE_WHEN_DIRTY` 脏帧唤醒（【字节码 + 真机确认】）
+- `GLMapRender` 在 `RENDERMODE_WHEN_DIRTY` 下 `mDrawFrameTickCount` 归零后不再自绘；刚下载完的远端瓦片或刚提交的样式更新会停在内存里不刷新，直到用户触摸地图。
+- **规则**：每次从 `RENDERMODE_CONTINUOUSLY` 切回 `RENDERMODE_WHEN_DIRTY`，或写入 `setCustomMapStyle` / `mapType` / 静态 `moveCamera` 后，必须补调 `aMap.runOnDrawFrame()`。
+
+### 3.7 路线预览 `onMapScreenShot(..., status == 1)` 假就绪（【字节码 + 真机确认】）
+- `GLMapEngine.isEngineRenderComplete` 通过 `onMapScreenShot(bitmap, status)` 的 `status == 1` 暴露；但在冷缓存跨省长途（如 340–630 km）刚 `moveCamera` 后，引擎可能在基础瓦片与路网/城市标注批次之间短暂闪出一次 `status == 1`。
+- **规则**：预览掀开前必须要求**连续 2 次 `status == 1` 确认**（间隔 `220ms`）并配 `3.2s` 硬超时兜底；若超时退出则补 3 次温和 `runOnDrawFrame()` 脉冲。
+
+### 3.8 精简语音防 1 Hz 距离 tick 取消（【代码 + 单测确认】）
+- `AmapNavSource.attachVoice` 必须经 `compactVoiceCueFlow` **先按 `cue?.key` 去重（`distinctUntilChangedBy`）再 `collectLatest`**；否则 1 Hz 距离递减会在同播报档内不断取消正在进行中的 MiMo TTS HTTPS 请求，导致途中完全无声。
+
+### 3.9 自由巡航 `AimlessMode` 能力硬边界（【官方契约 + 字节码确认】）
+- `startAimlessMode(3)` 仅在联网 + 真实 GPS 移动时下发测速电子眼/交通设施（距离、坐标、限速）；**无巡航车道**（`showLaneInfo` 不触发）、**无公开红绿灯倒计时**、**无稳定常态道路限速**、**无原生完整区间均速**。禁止在 UI 或 Demo 中虚构高德巡航不存在的能力。

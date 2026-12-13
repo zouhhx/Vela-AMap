@@ -5,6 +5,9 @@ import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.ui.CruiseUiState
+import com.zouhu.speedlimit.ui.nav.PlanPhase
+import com.zouhu.speedlimit.ui.nav.PreviewRevealState
+import com.zouhu.speedlimit.ui.nav.resolvePreviewRevealState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -270,6 +273,28 @@ class MapExpandPolicyTest {
                 navActive = false,
             ),
         )
+        // Route preview initial tile settle behind placeholder cover: boost ON until ready/timeout
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = true,
+                navActive = false,
+                previewSettling = true,
+            ),
+        )
+        // Cross-mode two-phase style switch behind frozen cover: boost ON so GL drains both phases
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                styleSwitching = true,
+            ),
+        )
     }
 
     @Test
@@ -334,7 +359,7 @@ class MapExpandPolicyTest {
     }
 
     @Test
-    fun `AmapMapStyle keeps Velora browse-to-nav transitions single-phase and uses two-phase only across engine modes`() {
+    fun `AmapMapStyle keeps Velora browse-to-nav transitions single-phase and uses two-phase across engine modes`() {
         val veloraLight = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = false)
         val veloraDark = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = false)
         val veloraLightNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = true)
@@ -347,28 +372,60 @@ class MapExpandPolicyTest {
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLightNavi))
 
-        // Velora daytime browse <-> nav and non-nav day <-> night stay unified on MAP_TYPE_NORMAL:
-        // zero mode switch and zero flash of AMap's built-in standard/navi tiles.
+        // Same-mode custom transitions stay single-step
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDark))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraLightNavi))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(stdDay, veloraLight))
 
-        // Night nav uses built-in MAP_TYPE_NAVI_NIGHT (single-step on entry; two-phase safeguard
-        // when exiting back to custom MAP_TYPE_NORMAL so AMap never drops custom style).
+        // Night nav uses built-in MAP_TYPE_NAVI_NIGHT: single-step on entry, two-phase behind
+        // frozen-frame cover when exiting back to custom MAP_TYPE_NORMAL so AMap's native C++
+        // mode reload never clobbers the custom style and standard-map frames stay invisible.
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
 
-        // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase safeguard
+        // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(stdNight, veloraDark))
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(builtInNavi, veloraLight))
 
         // Switching to built-in styles (disabling custom): single-step
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, stdDay))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, builtInNavi))
+    }
+
+    @Test
+    fun `resolvePreviewRevealState keeps neutral placeholder until both route and tiles are ready`() {
+        // Still planning (even if stale route lingered): LOADING
+        assertEquals(
+            PreviewRevealState.LOADING,
+            resolvePreviewRevealState(planPhase = PlanPhase.PLANNING, hasRoute = false, previewMapReady = false),
+        )
+        assertEquals(
+            PreviewRevealState.LOADING,
+            resolvePreviewRevealState(planPhase = PlanPhase.PLANNING, hasRoute = true, previewMapReady = true),
+        )
+        // Route arrived, map tiles still settling: LOADING
+        assertEquals(
+            PreviewRevealState.LOADING,
+            resolvePreviewRevealState(planPhase = PlanPhase.IDLE, hasRoute = true, previewMapReady = false),
+        )
+        // Both route and initial tiles ready: READY
+        assertEquals(
+            PreviewRevealState.READY,
+            resolvePreviewRevealState(planPhase = PlanPhase.IDLE, hasRoute = true, previewMapReady = true),
+        )
+        // Failed or no position: ERROR (never stuck in LOADING)
+        assertEquals(
+            PreviewRevealState.ERROR,
+            resolvePreviewRevealState(planPhase = PlanPhase.FAILED, hasRoute = false, previewMapReady = false),
+        )
+        assertEquals(
+            PreviewRevealState.ERROR,
+            resolvePreviewRevealState(planPhase = PlanPhase.NO_POSITION, hasRoute = false, previewMapReady = false),
+        )
     }
 
     @Test

@@ -309,6 +309,9 @@ class AmapNavSource : NavSource {
         _routeTabs.value = emptyList()
         _selectedRouteIndex.value = 0
         _mapOverlay.value = NavMapOverlayState()
+        if (!guideActive) {
+            _state.update { it.copy(route = emptyList()) }
+        }
         _status.value = "规划路线中…"
 
         val startPoi = NaviPoi("我的位置", LatLng(sLat, sLng), "")

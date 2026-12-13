@@ -1,0 +1,86 @@
+# IMPLEMENTATION_STATUS.md — Velora AMap 里程碑实施记录
+
+> 版本基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
+> 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
+
+---
+
+## 1. 里程碑总览表
+
+| 阶段 | 提交 | 日期 | 一句话摘要 | 最高证据等级 |
+|---|---|---|---|---|
+| M0 | `cc67f66` | 2026-12-11 | 从正式版 `v3.1.1 (91d5912)` 物理切出独立仓库并隔离 `com.zouhu.speedlimit.amap` | 【代码确认】 |
+| M1 | `be61a49` | 2026-12-11 | 全量迁移至高德 SDK `11.3.100`（底图/搜索 V2/无头导航/巡航电子狗/隐私合规） | 【单测 + 室内真机确认】 |
+| M2 | `68dbdc1` | 2026-12-12 | 120 FPS 小地图展开/拖动重构、统一 `16.8f` 缩放与离线自定义底图样式 | 【单测 + 室内真机确认】 |
+| M3 | `078c2d8` | 2026-12-13 | 3 档底图快捷切换器、高德真实模拟导航与高德真实能力双演示/诊断 | 【单测确认】 |
+| M4 | `a422e8a` | 2026-12-13 | 首次引入跨模式两阶段样式保护与预览暂停主地图防竞争 | 【单测确认】 |
+| M5 | `6105383` | 2026-12-13 | 自绘无头导航视觉大升级（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑） | 【单测确认】 |
+| M6 | `e52e549` | 2026-12-13 | 修复精简语音被 1 Hz 距离刷新取消、高德废弃三参清空车道与单参语音双播 | 【字节码 + 单测确认】 |
+| M7 | `a2b438f` | 2026-12-13 | 合并重构统一 Compose 诊断与日志页 `AmapDiagActivity` | 【单测 + 室内真机确认】 |
+| M8 | `30b6e5e` | 2026-12-13 | 夜间导航直切 `MAP_TYPE_NAVI_NIGHT`、总览/回正修复、预览刷新与冷启动去阻塞 | 【单测 + 室内真机确认（夜间样式）】 |
+| M9 | `51256d0` | 2026-12-13 | 进导航静止初始切线方位、移除 `setPointToCenter` 改 3D 前瞻偏移 + 指数耦合总览滑行、修白箭头朝向 | 【单测确认】 |
+| M10 | M10 提交（继 `51256d0`） | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
+
+---
+
+## 2. 详细实施记录
+
+### 2.1 M0–M1：独立仓库切出与全高德 `11.3.100` 迁移（`cc67f66` → `be61a49`，2026-12-11）
+- **背景**：正式版百度超视距与红绿灯试用均已过期，且 `libapp_BaiduNaviApplib.so` 为 4 KB 页对齐；经前期调研（已归档 `archive/AMAP_SDK_RESEARCH.md`）拍板物理隔离独立仓库并采用「全高德方案 A」。
+- **实际改动**：
+  - 独立 `applicationId = com.zouhu.speedlimit.amap` 与应用名 `Velora AMap`，移除全部百度 SDK、RxJava 1.3.8、Glide 4.16.0，接入 `com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`；
+  - 实现 `AmapSdk`（三端隐私合规 + Key 注入）与 `AmapNaviCoordinator`（`startAimlessMode(3)` ↔ `startNavi` 主线程序列化互斥 + 关闭内置 TTS）；
+  - 实现 `AmapCruiseProvider` + `AmapMappers`、`AmapNavSource`、高德 `TextureMapView`（`MapScreen.kt`）、高德搜索 V2（`NavSearchScreen.kt`）及设置页精简。
+- **验证状态**：
+  - 【单测确认】338 / 336 passed；16 KB 对齐 9/9 OK；
+  - 【真机确认（室内）】双开共存安装、底图出图、搜索与进入导航冒烟通过；
+  - 【未验证】全部真实道路巡航与实车导航项。
+
+### 2.2 M2：120 FPS 地图交互与离线自定义样式（`68dbdc1`，2026-12-12）
+- **背景**：高德默认 `RENDERMODE_WHEN_DIRTY` 有 40 fps 手势 / 30 fps 滑行上限，且旧 `Offscreen + DstOut` 羽化与展开缩放动画在 120 Hz 屏幕上易掉帧。
+- **实际改动**：
+  - 首页小地图与大地图统一 `MAP_DEFAULT_ZOOM = 16.8f`；`CruiseScreen` 改用纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains` + 离布局常驻 `CruiseLayer`/`MapChrome`；
+  - `MapScreen` 引入事件驱动 `shouldUseContinuousMapRender` / `syncRenderMode`（交互/滑行/动画期间切 120 FPS `RENDERMODE_CONTINUOUSLY`，静止回退 `RENDERMODE_WHEN_DIRTY` + `runOnDrawFrame()`）；
+  - 打包 GeoHUB 离线样式 `assets/map_styles/{velora_light,velora_dark}` 并实现 `AmapMapStyle`。
+- **验证状态**：
+  - 【真机确认（室内）】120 FPS 小地图展开/收起与大地图拖动滑行流畅验收通过；【单测确认】通过。
+
+### 2.3 M3–M5：快捷底图切换、Debug 模拟器与自绘无头导航视觉（`078c2d8` → `a422e8a` → `6105383`，2026-12-13）
+- **背景**：需要大地图一键切换 3 档底图、室内可用真高德引擎跑模拟导航，以及接近原生导航的路线/转向/车标视觉。
+- **实际改动**：
+  - `MapChrome` 右下角新增同心圆角 3 档底图快捷菜单（与设置页共用 `mapStyle`）；
+  - `app/src/debug/.../diag/` 新增 `AmapEmulatorNavActivity`（真高德 `NaviType.EMULATOR = 2`），调整双演示页仅反映高德真实能力；`.gitignore` 白名单纳入 `diag/` 及 `testDebug/diag/`；
+  - 新增 `AmapNavRouteVisuals.kt`：5 档路况纹理色带（朝前白箭头）、`setEraseTexture` + `setShownRange` 已走路线置灰、`NavigateArrow` 路口 3D 转向箭头、3D 车标 + 正北指南针环、3D 建筑开关；预览页打开时暂停底层主地图防双引擎竞争。
+- **验证状态**：
+  - 【单测确认】新增 `AmapNavRouteVisualsTest`、`AmapEmulatorConfigTest` 等并通过；【未验证】模拟导航与实车视觉细节持续在后续迭代打磨。
+
+### 2.4 M6–M7：语音/车道双回调修复与统一诊断页（`e52e549` → `a2b438f`，2026-12-13）
+- **背景**：实查高德 SDK 字节码发现废弃回调会清空推荐车道与双播语音；旧诊断入口拆分为两页操作冗余。
+- **实际改动**：
+  - `AmapNavSource` 新增 `compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，修复 1 Hz 距离 tick 取消精简 TTS；忽略废弃三参 `showLaneInfo` 与单参 `onGetNavigationText(String)`；
+  - 合并重构统一 Compose 诊断页 `AmapDiagActivity` + `AmapDiagLogger`（「日志 / 实时」切换，仅留「清空」+ 一键「分享日志」），开发者选项精简为 4 项。
+- **验证状态**：
+  - 【字节码 + 单测确认】语音与车道逻辑通过单测锁定；【真机确认（室内）】`AmapDiagActivity` 已真机验证并成功导出多份诊断报告；【未验证】模拟导航全程语音/车道高亮待复测（`AMAP-NAV-03`）。
+
+### 2.5 M8–M9：夜间导航样式、初始切线方位与指数耦合总览滑行（`30b6e5e` → `51256d0`，2026-12-13）
+- **背景**：夜间自定义 `mode=0` 导航出现白楼与刺眼白路；进导航静止时相机朝正北或漂移；`setPointToCenter` 在总览↔跟随切换时造成 22% 锚点硬跳与中途空白；白箭头曾误朝下绘制。
+- **实际改动**：
+  - `AmapMapStyle` 在 `navActive && darkMap` 下直切内置低眩光 `MAP_TYPE_NAVI_NIGHT`，日间保持 `velora_light` 零切换；
+  - `isMapEdgeReady` 恒返回 `true`（冷启动不再阻塞在边缘截图）；
+  - `AmapNavSource` + `AmapNavRouteVisuals` + `MapScreen`：静止（`< 3 km/h`）锁定规划路线切线方向；移除 `setPointToCenter`，改为 3D 前瞻中心偏移 + `520ms/440ms` 指数缩放耦合（`2^(-z)`）VSync 总览/回正滑行；修正白箭头朝上（`y = 0` 朝前）。
+- **验证状态**：
+  - 【真机确认（室内）】夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉清晰不刺眼已确认；
+  - 【单测确认】367 Debug / 353 Release 通过；
+  - 【未验证】静止初始朝向、前瞻偏移与总览滑行手感待复测（`AMAP-NAV-01/02`）。
+
+### 2.6 M10：路线预览双确认遮罩、退出夜间导航冻帧两阶段遮罩与文档体系重构（2026-12-13）
+- **背景**：实机测试暴露两项体验缺陷——① 路线预览页地图分三批逐块加载（`zoom=13` 裸露 + 320ms 缩放废瓦片 + `WHEN_DIRTY` 脉冲饿死）；② 夜间退出导航时因两阶段 Phase 1 切 `MAP_TYPE_NORMAL` 等待 160ms，明显闪现高德标准底图（且一轮尝试去掉两阶段后真机证实 C++ 异步重载会彻底冲掉自定义样式）。
+- **实际改动**：
+  - **路线预览**（`NavSearchScreen.kt`、`AmapNavSource.kt`、`MapScreen.kt`）：引入 `resolvePreviewRevealState`（`LOADING/READY/ERROR`）与覆盖地图+方案卡的 `colors.mapBg` 中性遮罩（`graphicsLayer { alpha }` 0 重组淡出 + `.pointerInput(Unit) {}` 防穿透）；`plan()` 清空旧路线；底层以 `moveCamera(bounds)` 直跳 + `previewSettling` 短暂连续渲染 + `awaitPreviewTilesReady` 连续 2 次 `status == 1` 确认（`3.2s` 硬超时兜底 + 超时后 3 次温和脉冲）并落盘 `preview ready` 耗时日志；
+  - **退出夜间导航零闪现**（`AmapMapStyle.kt`、`MapScreen.kt`）：保留 `needsTwoPhaseStyleSwitch` 保护，Phase 1 前同步抓取 `TextureView` 半分辨率冻帧覆盖（`snap()` 上屏 + `withFrameNanos` 双帧确认），配合 `styleSwitching` 连续渲染在遮罩背后跑完 `180ms` 模式稳定 + `70ms` 自定义重绘，再以 `FadeOutSpec` 淡出并记录 `AMAP_STYLE twoPhase` 日志；
+  - **单测**（`MapExpandPolicyTest.kt`）：补齐 `previewSettling`、`styleSwitching`、`resolvePreviewRevealState` 与两阶段策略测试。
+- **验证状态**：
+  - 【单测确认】Debug **370 / 368 passed / 2 skipped / 0 failures**，Release **356 / 354 passed / 2 skipped / 0 failures**；`assembleDebug` 通过；16 KB 对齐 **9/9 OK**；
+  - 【真机确认（室内，2026-12-13）】4/4 冷缓存跨省长途预览全部 `complete=true`（昆山南 `2012ms` / 徐州站 `1186ms` / 武汉 `2647ms` / 郑州 `1507ms`），一次性完整呈现无分块；4/4 浅色夜间退出导航 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true`，稳定切回且零标准底图闪现；
+  - 【未验证】全局深色模式退出导航、快捷菜单跨模式切回与同城短途预览待顺手复测（`AMAP-MAP-01/02`）。

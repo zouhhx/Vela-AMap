@@ -13,7 +13,10 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.TextureView
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -58,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -152,9 +157,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -166,6 +174,13 @@ private const val MAP_CAMERA_RESTORE_MS = 480L
 private const val MAP_RECENTER_ANIM_MS = 450L
 private const val HOME_SNAPSHOT_DELAY_MS = 80L
 private const val PREVIEW_IDLE_ZOOM = 13f
+private const val PREVIEW_FIT_LAYOUT_SETTLE_MS = 40L
+private const val PREVIEW_TILE_FIRST_PROBE_DELAY_MS = 220L
+private const val PREVIEW_TILE_CONFIRM_DELAY_MS = 220L
+private const val PREVIEW_TILE_RETRY_DELAY_MS = 180L
+private const val PREVIEW_TILE_PROBE_TIMEOUT_MS = 480L
+private const val PREVIEW_TILE_SETTLE_TIMEOUT_MS = 3_200L
+private const val PREVIEW_TILE_REQUIRED_CONFIRMATIONS = 2
 private const val NAV_DRAG_RECENTER_MS = 6_000L
 private const val NAV_DRIVING_TILT_DEG = 45f
 private const val NAV_AUTO_DEFAULT_ZOOM = 18.2f
@@ -176,7 +191,8 @@ private val NavOverviewEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 private const val AMAP_BOOST_RENDER_FPS = 120
 private const val AMAP_ADAPTIVE_RENDER_FPS = -1
 private const val TOUCH_BOOST_IDLE_MS = 180L
-private const val STYLE_MODE_SWITCH_SETTLE_MS = 160L
+private const val STYLE_MODE_SWITCH_SETTLE_MS = 180L
+private const val STYLE_CUSTOM_PAINT_SETTLE_MS = 70L
 private const val HOME_CAMERA_ZOOM_EPS = 0.08f
 private const val HOME_CAMERA_TILT_EPS = 0.5f
 private const val HOME_CAMERA_BEARING_EPS = 1.0f
@@ -239,7 +255,12 @@ internal fun shouldUseContinuousMapRender(
     cameraAnimating: Boolean,
     interactive: Boolean,
     navActive: Boolean,
-): Boolean = cameraAnimating || ((interactive || navActive) && (touchActive || cameraMoving))
+    previewSettling: Boolean = false,
+    styleSwitching: Boolean = false,
+): Boolean = cameraAnimating ||
+    previewSettling ||
+    styleSwitching ||
+    ((interactive || navActive) && (touchActive || cameraMoving))
 
 /**
  * The home corner mini-map already blends seamlessly into the background via zero-latency
@@ -281,6 +302,8 @@ fun MapLayer(
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
+    previewSessionKey: Int = 0,
+    onPreviewReady: () -> Unit = {},
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
@@ -324,6 +347,28 @@ fun MapLayer(
         label = "mapEdgeBlurReadyAlpha",
     )
     val snapshotImage = remember(snapshot) { snapshot?.asImageBitmap() }
+    var styleCoverVisible by remember { mutableStateOf(false) }
+    var styleCoverImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    val styleCoverAlphaState = animateFloatAsState(
+        targetValue = if (styleCoverVisible) 1f else 0f,
+        animationSpec = if (styleCoverVisible) {
+            snap()
+        } else {
+            SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
+        },
+        label = "styleCoverAlpha",
+    )
+    val showStyleCover by remember {
+        derivedStateOf {
+            styleCoverVisible || styleCoverAlphaState.value > 0.001f
+        }
+    }
+
+    LaunchedEffect(showStyleCover) {
+        if (!showStyleCover) {
+            styleCoverImage = null
+        }
+    }
 
     LaunchedEffect(hasPosition, mapVisible) {
         if (!mapVisible && !hasPosition) {
@@ -361,9 +406,19 @@ fun MapLayer(
                 },
                 onSnapshotInvalidate = { snapshotValid = false },
                 onRevealed = { mapVisible = true },
+                onStyleCoverChange = { visible, frame ->
+                    if (visible) {
+                        styleCoverImage = frame
+                        styleCoverVisible = true
+                    } else {
+                        styleCoverVisible = false
+                    }
+                },
                 route = route,
                 fitRoute = fitRoute,
                 preview = preview,
+                previewSessionKey = previewSessionKey,
+                onPreviewReady = onPreviewReady,
                 resetKey = resetKey,
                 navActive = navActive,
                 navFullView = navFullView,
@@ -383,6 +438,26 @@ fun MapLayer(
                 onNavBrowseChanged = onNavBrowseChanged,
                 modifier = Modifier.fillMaxSize(),
             )
+            // Frozen-frame / neutral veil covering TextureMapView during cross-mode two-phase
+            // custom style switches so AMap's intermediate MAP_TYPE_NORMAL settle frames are
+            // completely hidden while custom style reliability stays 100% intact.
+            if (showStyleCover) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = styleCoverAlphaState.value }
+                        .background(colors.mapBg),
+                ) {
+                    styleCoverImage?.let { img ->
+                        Image(
+                            bitmap = img,
+                            contentDescription = null,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
             val edgeImage = snapshotImage
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 !showStatic &&
@@ -497,9 +572,12 @@ private fun LiveAmapView(
     onSnapshot: (Bitmap) -> Unit,
     onSnapshotInvalidate: () -> Unit,
     onRevealed: () -> Unit,
+    onStyleCoverChange: (Boolean, ImageBitmap?) -> Unit = { _, _ -> },
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
+    previewSessionKey: Int = 0,
+    onPreviewReady: () -> Unit = {},
     resetKey: Int = 0,
     navActive: Boolean = false,
     navFullView: Boolean = false,
@@ -529,6 +607,8 @@ private fun LiveAmapView(
     val currentOnFinishExitFullView by rememberUpdatedState(onFinishExitFullView)
     val currentOnNavUserGesture by rememberUpdatedState(onNavUserGesture)
     val currentOnNavBrowseChanged by rememberUpdatedState(onNavBrowseChanged)
+    val currentOnPreviewReady by rememberUpdatedState(onPreviewReady)
+    val currentOnStyleCoverChange by rememberUpdatedState(onStyleCoverChange)
     val fullViewNow by rememberUpdatedState(navFullView)
     val navActiveNow by rememberUpdatedState(navActive)
     val interactiveNow by rememberUpdatedState(interactive)
@@ -606,8 +686,11 @@ private fun LiveAmapView(
     val cameraMoving = remember { AtomicBoolean(false) }
     val touchActive = remember { AtomicBoolean(false) }
     val cameraAnimating = remember { AtomicBoolean(false) }
+    val previewSettling = remember { AtomicBoolean(false) }
+    val styleSwitching = remember { AtomicBoolean(false) }
     val navCameraTransitioning = remember { AtomicBoolean(false) }
     val continuousRenderActive = remember { AtomicBoolean(false) }
+    val revealedPreviewSession = remember { intArrayOf(-1) }
     val navDetachedFlag = remember { booleanArrayOf(false) }
     val dragGen = remember { intArrayOf(0) }
     val lastHandledNavRecenterKey = remember { intArrayOf(0) }
@@ -665,6 +748,8 @@ private fun LiveAmapView(
             cameraAnimating = cameraAnimating.get(),
             interactive = interactiveNow,
             navActive = navActiveNow,
+            previewSettling = previewSettling.get(),
+            styleSwitching = styleSwitching.get(),
         )
         if (continuousRenderActive.compareAndSet(!wantContinuous, wantContinuous)) {
             runCatching {
@@ -842,6 +927,8 @@ private fun LiveAmapView(
             touchActive.set(false)
             cameraMoving.set(false)
             cameraAnimating.set(false)
+            previewSettling.set(false)
+            styleSwitching.set(false)
             continuousRenderActive.set(false)
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
@@ -974,6 +1061,8 @@ private fun LiveAmapView(
                     touchActive.set(false)
                     cameraMoving.set(false)
                     cameraAnimating.set(false)
+                    previewSettling.set(false)
+                    styleSwitching.set(false)
                     continuousRenderActive.set(false)
                     view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
@@ -1006,6 +1095,8 @@ private fun LiveAmapView(
             touchActive.set(false)
             cameraMoving.set(false)
             cameraAnimating.set(false)
+            previewSettling.set(false)
+            styleSwitching.set(false)
             continuousRenderActive.set(false)
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
@@ -1132,43 +1223,73 @@ private fun LiveAmapView(
         aMap.animateCamera(CameraUpdateFactory.newLatLng(target), MAP_RECENTER_ANIM_MS, null)
     }
 
-    // Search route preview fit + post-fit tile refresh pulses so newly fetched distant tiles
-    // paint cleanly even after returning to RENDERMODE_WHEN_DIRTY.
-    LaunchedEffect(route, fitRoute, preview, mapSize, firstFrame) {
-        if ((!firstFrame && !preview) || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
+    // Search route preview fit:
+    // - Before the initial preview cover reveals, jump straight to the route bounds via
+    //   `moveCamera` (zero wasted intermediate zoom-level tile downloads), keep continuous
+    //   rendering briefly while GLMapEngine decodes target tiles/labels, and signal
+    //   `onPreviewReady` as soon as `onMapScreenShot(..., status == 1)` confirms engine render
+    //   completion (or after a bounded timeout so slow/offline networks never hang).
+    // - Once revealed (e.g. switching route tabs), keep smooth animated camera adjustments.
+    LaunchedEffect(route, fitRoute, preview, previewSessionKey, mapSize, firstFrame) {
+        if (!firstFrame || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val pts = route.map { LatLng(it.lat, it.lng) }.filter {
             it.latitude.isFinite() && it.longitude.isFinite() &&
                 it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
         }
         if (!fitRoute || pts.size < 2) {
-            if (preview) {
-                val target = mapTargetGcj02(latitude, longitude)
-                if (target != null) {
-                    runCatching {
-                        aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, PREVIEW_IDLE_ZOOM))
-                        aMap.runOnDrawFrame()
-                    }
+            return@LaunchedEffect
+        }
+        val bounds = runCatching {
+            LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+        }.getOrNull() ?: return@LaunchedEffect
+        val pad = (32 * context.resources.displayMetrics.density).toInt()
+        val update = CameraUpdateFactory.newLatLngBoundsRect(bounds, pad, pad, pad, pad)
+
+        if (preview && revealedPreviewSession[0] != previewSessionKey) {
+            delay(PREVIEW_FIT_LAYOUT_SETTLE_MS)
+            val settleStartMs = SystemClock.elapsedRealtime()
+            var tilesComplete = false
+            previewSettling.set(true)
+            syncRenderMode(aMap)
+            try {
+                runCatching {
+                    aMap.stopAnimation()
+                    aMap.moveCamera(update)
+                    aMap.runOnDrawFrame()
+                }
+                tilesComplete = awaitPreviewTilesReady(aMap)
+            } finally {
+                previewSettling.set(false)
+                syncRenderMode(aMap)
+            }
+            NavTrace.log(
+                "MAP",
+                "preview ready complete=$tilesComplete elapsed=${SystemClock.elapsedRealtime() - settleStartMs}ms",
+            )
+            revealedPreviewSession[0] = previewSessionKey
+            currentOnPreviewReady()
+            if (!tilesComplete) {
+                for (pulseMs in longArrayOf(400L, 600L, 900L)) {
+                    delay(pulseMs)
+                    runCatching { aMap.runOnDrawFrame() }
                 }
             }
             return@LaunchedEffect
         }
+
         delay(60)
         runCatching {
-            val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
-            val pad = (32 * context.resources.displayMetrics.density).toInt()
             animateCameraSmooth(
                 aMap = aMap,
-                update = CameraUpdateFactory.newLatLngBoundsRect(bounds, pad, pad, pad, pad),
+                update = update,
                 durationMs = 320L,
                 stopFirst = true,
             )
         }
         if (preview) {
-            for (pulseMs in longArrayOf(400L, 550L, 850L)) {
-                delay(pulseMs)
-                runCatching { aMap.runOnDrawFrame() }
-            }
+            delay(380L)
+            runCatching { aMap.runOnDrawFrame() }
         }
     }
 
@@ -1366,18 +1487,38 @@ private fun LiveAmapView(
 
         val appliedSig = when {
             AmapMapStyle.needsTwoPhaseStyleSwitch(previous, desired) -> {
-                if (AmapMapStyle.prepareModeSwitch(aMap, desired)) {
-                    lastAppliedStyle[0] = AmapMapStyle.ResolvedStyle(
-                        mapType = desired.customMapType,
-                        customAssetDir = null,
-                        customMapType = desired.customMapType,
-                        signature = "mode:${desired.customMapType}",
+                val frozenFrame = captureCurrentMapFrame(view)
+                currentOnStyleCoverChange(true, frozenFrame)
+                styleSwitching.set(true)
+                syncRenderMode(aMap)
+                try {
+                    // Wait for Compose to commit & present the frozen cover frame BEFORE Phase 1
+                    // switches AMap's engine to built-in MAP_TYPE_NORMAL.
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    if (AmapMapStyle.prepareModeSwitch(aMap, desired)) {
+                        lastAppliedStyle[0] = AmapMapStyle.ResolvedStyle(
+                            mapType = desired.customMapType,
+                            customAssetDir = null,
+                            customMapType = desired.customMapType,
+                            signature = "mode:${desired.customMapType}",
+                        )
+                    } else {
+                        lastAppliedStyle[0] = null
+                    }
+                    delay(STYLE_MODE_SWITCH_SETTLE_MS)
+                    val sig = AmapMapStyle.applyCustomStyleOnly(context, aMap, desired)
+                    delay(STYLE_CUSTOM_PAINT_SETTLE_MS)
+                    NavTrace.log(
+                        "AMAP_STYLE",
+                        "twoPhase ${previous?.signature} -> ${desired.signature} ok=${sig != null} frame=${frozenFrame != null}",
                     )
-                } else {
-                    lastAppliedStyle[0] = null
+                    sig
+                } finally {
+                    styleSwitching.set(false)
+                    syncRenderMode(aMap)
+                    currentOnStyleCoverChange(false, null)
                 }
-                delay(STYLE_MODE_SWITCH_SETTLE_MS)
-                AmapMapStyle.applyCustomStyleOnly(context, aMap, desired)
             }
             previous != null &&
                 previous.customAssetDir != null &&
@@ -1837,6 +1978,69 @@ private fun LiveAmapView(
             }
         },
     )
+}
+
+private fun findTextureView(view: View?): TextureView? {
+    if (view == null) return null
+    if (view is TextureView) return view
+    if (view is ViewGroup) {
+        for (i in 0 until view.childCount) {
+            findTextureView(view.getChildAt(i))?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun captureCurrentMapFrame(view: TextureMapView): ImageBitmap? = runCatching {
+    val tv = findTextureView(view) ?: return@runCatching null
+    if (!tv.isAvailable || tv.width <= 0 || tv.height <= 0) return@runCatching null
+    val w = (tv.width / 2).coerceAtLeast(1)
+    val h = (tv.height / 2).coerceAtLeast(1)
+    tv.getBitmap(w, h)?.asImageBitmap()
+}.getOrNull()
+
+private suspend fun awaitPreviewTilesReady(aMap: AMap): Boolean {
+    val deadline = SystemClock.elapsedRealtime() + PREVIEW_TILE_SETTLE_TIMEOUT_MS
+    delay(PREVIEW_TILE_FIRST_PROBE_DELAY_MS)
+    var consecutiveReady = 0
+    while (currentCoroutineContext().isActive && SystemClock.elapsedRealtime() < deadline) {
+        val remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+        val probeBudget = minOf(PREVIEW_TILE_PROBE_TIMEOUT_MS, remaining)
+        val renderedComplete = withTimeoutOrNull(probeBudget) {
+            suspendCancellableCoroutine<Boolean> { cont ->
+                val settled = AtomicBoolean(false)
+                val ok = runCatching {
+                    aMap.getMapScreenShot(object : AMap.OnMapScreenShotListener {
+                        override fun onMapScreenShot(bitmap: Bitmap?) = Unit
+
+                        override fun onMapScreenShot(bitmap: Bitmap?, status: Int) {
+                            if (settled.compareAndSet(false, true) && cont.isActive) {
+                                cont.resume(status == 1)
+                            }
+                        }
+                    })
+                }.isSuccess
+                if (!ok && settled.compareAndSet(false, true) && cont.isActive) {
+                    cont.resume(true)
+                }
+            }
+        }
+        if (renderedComplete == true) {
+            consecutiveReady += 1
+            if (consecutiveReady >= PREVIEW_TILE_REQUIRED_CONFIRMATIONS) {
+                return true
+            }
+            val afterConfirmRemaining = deadline - SystemClock.elapsedRealtime()
+            if (afterConfirmRemaining <= 0L) break
+            delay(minOf(PREVIEW_TILE_CONFIRM_DELAY_MS, afterConfirmRemaining))
+        } else {
+            consecutiveReady = 0
+            val afterProbeRemaining = deadline - SystemClock.elapsedRealtime()
+            if (afterProbeRemaining <= 0L) break
+            delay(minOf(PREVIEW_TILE_RETRY_DELAY_MS, afterProbeRemaining))
+        }
+    }
+    return false
 }
 
 private fun setInteractive(settings: UiSettings, interactive: Boolean) {

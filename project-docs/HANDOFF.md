@@ -1,41 +1,74 @@
-# HANDOFF.md — Velora AMap 实验版当前交接状态
+# HANDOFF.md — Velora AMap 开发交接基线
 
-> 版本：`3.1.1-amap.1`（`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）  
-> 隔离方式：**独立物理副本**（自正式版 `v3.1.1` / `91d5912` 导出，独立本地 Git 仓库，无远端；原正式版仓库零改动）  
-> 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`（已彻底移除百度地图/导航/搜索 SDK、RxJava 1.3.8、Glide 4.16.0、BNGlide4）
-
----
-
-## 1. 当前自动化验证事实
-
-- **JVM 单测**：**338 total / 336 passed / 2 skipped / 0 failures**（含 `AmapSdkDependencyTest` 3 条 + `AmapMappersTest` 5 条）；
-- **Debug 构建**：`assembleDebug` 通过（产出本机调试包 `app/build/outputs/apk/debug/app-debug.apk`，约 `140.18 MiB`，内含本机 `local.properties` 凭据，**仅供个人真机测试，严禁外发**）；
-- **16 KB 页大小对齐**：`tools/check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐**（exit 0）。
+> 版本：`3.1.1-amap.1`（`versionCode 40`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
+> 最后更新：**2026-12-13**
+> 代码基线：M10（含路线预览双确认遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 重构，继 `51256d0` 之后）
+> 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
 
-## 2. 本轮已落地内容（代码 + 编译 + 单测通过）
+## 1. 一句话现状
 
-1. **高德 SDK 初始化与隐私合规**：`data/map/amap/AmapSdk.kt`（统一调用 `MapsInitializer` / `ServiceSettings` / `AMapLocationClient` 三端 `updatePrivacyShow(ctx, true, true)` + `updatePrivacyAgree(ctx, true)` 与 Key 注入，并在 `AmapNaviCoordinator` 强制串联 `startAimlessMode` ↔ `startNavi` 互斥切换、关闭高德内置 TTS 音轨）；
-2. **高德 `TextureMapView` 底图**：`ui/screen/MapScreen.kt` 完整保留 Velora v3.1.1 极简设计系统、单 View 羽化展开大地图（`aMap.getMapScreenShot` 边缘快照 + `DstOut`）、深浅色底图联动（`MAP_TYPE_NORMAL` / `MAP_TYPE_NIGHT` / `MAP_TYPE_NAVI` / `MAP_TYPE_NAVI_NIGHT`）、实时路况开关、GCJ-02 车标/路线/终点圆点、展开地图极简电子眼限速标点，以及无头导航 3D 跟随相机（`setPointToCenter` 下三分之一车标位 + 45° 倾角 + 拖图脱离与 6 秒/手动回正 + 2D 总览）；
-3. **高德巡航电子狗适配器**：`provider/amap/AmapCruiseProvider.kt` + `AmapMappers.kt`（`startAimlessMode(3)` + `AimlessModeListener`），严格遵守「限速对象三分」与「提示与警示划清」（`RoadData.speedLimit` 恒为 `null`，仅活跃测速电子眼自身限速触发标红与全屏红光闪烁，无超速提示音）；
-4. **高德搜索 V2**：`ui/nav/NavSearchScreen.kt` 接入 `GeocodeSearch` + `Inputtips` + `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)` 支持子 POI 芯片与导航入口点；输入联想 450ms 防抖且 ≥2 字触发，保护个人 5,000 次/月搜索配额）；
-5. **高德无头导航**：`data/nav/AmapNavSource.kt` 接入多路线规划、路线切换、`NaviType.GPS` 引导、`AMapLaneInfo` 结构化车道、`updateCameraInfo` 测速电子眼、`updateIntervalCameraInfo` 区间测速与 `onGetNavigationText` → MiMo `TtsPlayer` 播报；
-6. **设置与密钥页**：`SettingsScreen.kt` 精简为「高德 Android Key + 当前安全码（`com.zouhu.speedlimit.amap`）+ MiMo / TTS Key + 高德电子狗巡航状态」，语音来源切换为「精简播报 / 高德原生」。
+Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `51256d0` 及本轮未提交工作区中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、统一 `AmapDiagActivity` + `AmapEmulatorNavActivity`、路线预览双确认中性遮罩、以及退出夜间导航冻帧两阶段零闪现切换**。
+其中室内真机可验的核心交互（含冷缓存跨省预览与夜间退导航 4/4 零闪现）已通过实机验收；**所有涉及真实道路行驶/实车定位与高德 `AimlessMode` 巡航电子眼的表现仍为【未验证】**。
 
 ---
 
-## 3. 【未验证】清单（严禁写成已验收）
+## 2. 当前事实快照
 
-> **纪律**：编译通过与单测全绿 ≠ 真机/实车可用。以下全部项当前均为 **【未验证】**：
+| 项 | 值 |
+|---|---|
+| 仓库与分支 | 独立本地 Git 仓库（无远端）；M10 基线（继 `51256d0` 后纳入路线预览双确认遮罩、退导航冻帧两阶段遮罩与文档体系重构） |
+| 正式版隔离 | 正式版仓库零修改（仅存原有未跟踪草稿，绝不触碰） |
+| JVM 单测 | `testDebugUnitTest`：**370 / 368 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**356 / 354 passed / 2 skipped / 0 failures** |
+| Debug APK | `assembleDebug` 通过（`<工作区>/app/build/outputs/apk/debug/app-debug.apk`，含本机 `local.properties` 凭据，**严禁外发**） |
+| 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
+| 最近真机验收 | 2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途（昆山南 2012ms / 徐州站 1186ms / 武汉 2647ms / 郑州 1507ms）`complete=true`；夜间退导航 4/4 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
-### 室内真机即可先验（P0）
-1. **双开共存安装**：`Velora AMap`（`com.zouhu.speedlimit.amap`）与手机现有正式版 `Velora` 同机安装互不覆盖、数据独立；
-2. **高德 Key 鉴权与底图加载**：主页右上角小地图高德瓦片正常出图、羽化边缘平滑无重影、点击展开/收起弹簧流畅、深色/浅色切换底图同步变色、实时路况开关正常；
-3. **高德搜索与多路线预览**：输入目的地联想、点搜索出子 POI 芯片、选点后画出蓝色路线与红色终点圆点、多方案切换与地图 fit 正常；
-4. **点击开始导航**：能正常切入 3D 驾驶视角与 `NavHud`、单指拖图浮现「回正」按钮、点击「总览」/退出导航干净复位为 2D 浏览态且无残影；
-5. **零百加速与 Debug 双演示页**：确认继承自 v3.1.1 的功能无回归。
+---
 
-### 需真实道路 / 实车验证（当前无车，长期【未验证】）
-6. **高德巡航电子狗（`startAimlessMode(3)`）实车表现**：真实道路行驶时电子眼坐标打点、距离递减、限速数值（`limitSpeed`）、过滤非测速设施及区间测速行为；
-7. **高德导航态实时引导**：`onNaviInfoUpdate` 转向与距离、`AMapLaneInfo` 实时车道高亮、`updateCameraInfo` / `updateIntervalCameraInfo` 电子眼与区间均速、3D 车头朝上旋转平滑度、偏航重算与 MiMo TTS 实车/锁屏播报听感。
+## 3. 下一会话待办与待验证清单
+
+> **铁律**：编译通过、单测全绿、室内模拟 ≠ 实车可用。完整逐项追踪与编号见 `BUG_TRACKER.md` §3；未决/待决策见 `OPEN_QUESTIONS.md`。
+
+### P0 — 室内真机即可复测（尚未完整复测项，【未验证】）
+
+1. **进导航初始朝向与路线箭头**（`51256d0`）：原地静止（`0 km/h`）进导航时相机与 3D 车标是否立刻朝向规划路线切线方向，不被 GPS `0°`/漂移带偏，且路况色带白箭头朝行驶前方；
+2. **导航「总览 ↔ 跟随 / 回正」与 3D 前瞻偏移**（`51256d0`）：总览切入/退出是否丝滑无乱甩、无中途整屏空白；低/自动/高视角下车标是否稳定位于下方约 70% 且不被底部卡片遮挡；
+3. **模拟导航端到端复测**（`e52e549` / `a2b438f`）：在「设置 → 开发者选项 → 高德真实模拟导航」跑完整程，确认精简播报中途连播不被 1 Hz 距离刷新取消、导航推荐车道高亮不被废弃三参回调清空、原生语音无双播；
+4. **冷启动小地图显现与深色/浅色底图切换**：冷启动首屏小地图速度、深色模式退出导航（`velora:6 → velora_dark`）与 `MapChrome` 快捷菜单跨模式切回极简自定义均无标准底图闪现；
+5. **基础继承项回归**：零百加速及 Debug 演示页（`NavAlertDemoActivity` / `CruiseDemoActivity`）无回归。
+
+### P1 — 真实道路 / 实车验证（当前无车，长期【未验证】）
+
+6. **高德自由巡航电子狗（`startAimlessMode(3)`）实车表现**：真实道路行驶下电子眼坐标打点、距离递减、`limitSpeed` 数值、非测速设施过滤、`STALE_CAMERA_MS = 18s` 过期淘汰，以及巡航态单点超速标红 + 全屏红光闪烁；
+7. **高德真实导航态引导与警示**：实车 `onNaviInfoUpdate` 转向与距离、`AMapLaneInfo` 实时车道高亮、`updateCameraInfo` / `updateIntervalCameraInfo` 测速电子眼与区间均速、3D 车头跟随平滑度、偏航重算、MiMo TTS 实车/锁屏/后台连续播报；
+8. **零百加速实车验证**：1 Hz GNSS 0–100 成绩、松油门/动能回收 `12 km/h` 终点容差、振动下加速度计误触率与车载蓝牙播报。
+
+---
+
+## 4. 不可踩坑红线速查（完整论证见 `DECISIONS_AND_BOUNDARIES.md`）
+
+1. **只改高德实验版仓库**：严禁修改正式版仓库任何文件；严禁 `git reset --hard` 或 `git clean -x` 破坏 gitignored 的 `local.properties`；严禁把真实 Key/AK 或本机绝对路径写入代码/文档/提交。
+2. **严守极简设计系统**：见 `DESIGN_SYSTEM.md`——统一 `SlmMotion`、`slmFloatingCard`、`slmPressable`、同心圆角、0 组合期读动画值；禁止堆砌解释性小字和多余弹窗；无超速提示音、提示与警示彻底分离。
+3. **不要破坏 120 FPS 地图交互**：保留 `MAP_DEFAULT_ZOOM = 16.8f`、纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains`、离布局常驻 `CruiseLayer`/`MapChrome`、事件驱动 `shouldUseContinuousMapRender` / `syncRenderMode`，禁止重建 `TextureMapView`。
+4. **高德 SDK `11.3.100` 六大实证坑点（切勿踩回）**：
+   - **双回调清空车道/双播语音**：忽略废弃三参 `showLaneInfo(AMapLaneInfo[], byte[], byte[])` 与单参 `onGetNavigationText(String)`；
+   - **C++ 跨模式重载冲掉自定义样式**：`effectiveEngineMapType != next.customMapType` 切回自定义样式必须走「冻帧遮罩 + 两阶段（`prepareModeSwitch` → `180ms` → `applyCustomStyleOnly` → `70ms`）」；
+   - **`Polyline` 纹理朝向**：纵轴 `y = 0`（顶部）朝行驶前方，白箭头必须朝上绘；
+   - **`Marker.setRotateAngle` 方向**：逆时针角度，必须经 `toAmapMarkerRotateAngle(bearing)` 转换；
+   - **`RENDERMODE_WHEN_DIRTY` 瓦片/样式不重绘**：切回 `WHEN_DIRTY` 或写入样式后必须补 `aMap.runOnDrawFrame()`；
+   - **路线预览单次 `status == 1` 假就绪**：须经 `moveCamera` 直跳 + 短暂连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 超时兜底 + 尾批脉冲）。
+5. **Debug 单测隔离**：引用 Debug 类的单测一律放 `app/src/testDebug/`，不得放进 `app/src/test/`。
+
+---
+
+## 5. 关键代码入口
+
+- **SDK / 样式 / 互斥协调**：`data/map/amap/AmapSdk.kt`（`AmapSdk`、`AmapNaviCoordinator`）、`data/map/amap/AmapMapStyle.kt`。
+- **主页与地图核心**：`ui/screen/CruiseScreen.kt`、`ui/screen/MapScreen.kt`（`MapLayer`、`LiveAmapView`、`MapChrome`、`shouldUseContinuousMapRender`、`awaitPreviewTilesReady`）。
+- **无头导航与视觉**：`data/nav/AmapNavSource.kt`（`compactVoiceCueFlow`、`resolveNaviStartPlan`）、`data/nav/AmapNavRouteVisuals.kt`、`ui/nav/NavSearchScreen.kt`（`resolvePreviewRevealState`）、`ui/nav/NavHud.kt`、`domain/engine/NavAlertResolver.kt`。
+- **巡航电子狗与映射**：`provider/amap/AmapCruiseProvider.kt`、`provider/amap/AmapMappers.kt`、`di/AppGraph.kt`。
+- **设置、凭据与主题**：`ui/screen/SettingsScreen.kt`、`SettingsActivity.kt`、`data/settings/SettingsRepository.kt`、`SecretStore.kt`、`ui/theme/ThemePolicy.kt`、`ui/theme/Motion.kt`。
+- **Debug 工具（`app/src/debug/`）**：`diag/AmapEmulatorNavActivity.kt`、`diag/AmapDiagActivity.kt`、`diag/AmapDiagLogger.kt`、`diag/NavAlertDemoActivity.kt`、`diag/CruiseDemoActivity.kt`。
+- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`provider/amap/AmapMappersTest.kt`、`app/src/testDebug/.../diag/{AmapDiagLoggerTest,AmapEmulatorConfigTest}.kt`。
