@@ -14,20 +14,14 @@
         <activity
             android:name="com.zouhu.speedlimit.diag.AmapDiagActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
-            android:theme="@style/Theme.AppCompat.NoActionBar" />
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
+            android:theme="@style/Theme.SpeedLimitMeter" />
 
         <activity
             android:name="com.zouhu.speedlimit.diag.AmapEmulatorNavActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
             android:theme="@style/Theme.SpeedLimitMeter" />
-
-        <activity
-            android:name="com.zouhu.speedlimit.diag.NavDiagActivity"
-            android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
-            android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
             android:name="com.zouhu.speedlimit.diag.NavAlertDemoActivity"

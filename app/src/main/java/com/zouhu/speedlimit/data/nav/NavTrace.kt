@@ -97,6 +97,18 @@ internal object NavTrace {
         }
     }
 
+    /** Debug-only: truncate trace & crash files on the writer thread before a fresh road test. */
+    fun clearDebugLogs() {
+        if (!BuildConfig.DEBUG) return
+        val d = dir ?: return
+        runCatching {
+            writeExecutor.execute {
+                runCatching { File(d, "nav-trace.log").writeText("") }
+                runCatching { File(d, "crash.log").delete() }
+            }
+        }
+    }
+
     /** Durable write: a native kill or `System.exit` right after must not lose the stack. */
     private fun writeCrash(thread: Thread, throwable: Throwable) {
         val stamp = synchronized(lock) { clock.format(Date()) }

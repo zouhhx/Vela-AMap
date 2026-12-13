@@ -326,27 +326,13 @@ fun SettingsScreen(
                         )
                         SettingsDivider()
                         NavigationRow(
-                            title = "高德实时回调诊断",
+                            title = "诊断与日志",
                             onClick = {
                                 runCatching {
                                     context.startActivity(
                                         Intent().setClassName(
                                             context.packageName,
                                             "com.zouhu.speedlimit.diag.AmapDiagActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                        SettingsDivider()
-                        NavigationRow(
-                            title = "导航诊断与日志",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.NavDiagActivity",
                                         ),
                                     )
                                 }

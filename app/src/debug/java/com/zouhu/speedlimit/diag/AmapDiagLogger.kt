@@ -16,12 +16,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Thread-safe diagnostic logger and formatter for [AmapDiagActivity].
+ * Thread-safe diagnostic logger, formatter, and single-file report bundler for [AmapDiagActivity].
  *
  * - Uses immutable `java.time.format.DateTimeFormatter` (safe across binder/main/IO threads).
- * - Redacts credentials via [SecretRedaction.redact] before storing or persisting any line.
- * - Serializes all disk appends onto a dedicated single-thread writer so callback threads
- *   never race on file I/O or interleave partial lines.
+ * - Redacts credentials via [SecretRedaction.redact] before storing, displaying, or exporting.
+ * - Serializes all disk writes onto a dedicated single-thread writer so callback threads never
+ *   race on file I/O or interleave partial lines.
  */
 class AmapDiagLogger(
     private val logFile: File?,
@@ -72,6 +72,23 @@ class AmapDiagLogger(
         return line
     }
 
+    fun clear() {
+        synchronized(bufferLock) {
+            ring.clear()
+        }
+        val file = logFile
+        val exec = writerExecutor
+        if (!closed && file != null && exec != null) {
+            runCatching {
+                exec.execute {
+                    runCatching {
+                        if (file.exists()) file.writeText("")
+                    }
+                }
+            }
+        }
+    }
+
     fun snapshotLines(): List<String> = synchronized(bufferLock) { ring.toList() }
 
     fun snapshotText(): String = snapshotLines().joinToString("\n")
@@ -85,6 +102,74 @@ class AmapDiagLogger(
     }
 
     companion object {
+        const val NAV_TRACE_FILE = "nav-trace.log"
+        const val CRASH_FILE = "crash.log"
+        const val AMAP_LIVE_FILE = "amap-diag.log"
+        private const val EXPORT_PREFIX = "velora-diag-"
+
+        fun readTail(file: File, maxChars: Int = 120_000): String {
+            if (!file.exists()) return ""
+            val content = runCatching { file.readText() }.getOrElse { return "" }
+            val trimmed = if (content.length > maxChars) content.takeLast(maxChars) else content
+            return SecretRedaction.redact(trimmed).trimEnd()
+        }
+
+        /**
+         * Bundles runtime state, process exit records, crash stack, nav trace, and live AMap
+         * observer logs into a single redacted plain-text file for one-tap sharing.
+         */
+        fun buildUnifiedReport(
+            headerLines: List<String>,
+            exitSummary: String,
+            diagDir: File,
+            liveSnapshot: String = "",
+            maxSectionChars: Int = 120_000,
+        ): String = buildString {
+            appendLine("Velora AMap Diagnostic Report")
+            headerLines.forEach { appendLine(SecretRedaction.redact(it)) }
+            appendLine()
+
+            if (exitSummary.isNotBlank()) {
+                appendLine("===== process exits =====")
+                appendLine(SecretRedaction.redact(exitSummary.trimEnd()))
+                appendLine()
+            }
+
+            val crash = readTail(File(diagDir, CRASH_FILE), maxSectionChars)
+            if (crash.isNotEmpty()) {
+                appendLine("===== crash.log =====")
+                appendLine(crash)
+                appendLine()
+            }
+
+            val navTrace = readTail(File(diagDir, NAV_TRACE_FILE), maxSectionChars)
+            appendLine("===== nav-trace.log =====")
+            appendLine(navTrace.ifEmpty { "(empty)" })
+            appendLine()
+
+            val live = liveSnapshot.ifBlank { readTail(File(diagDir, AMAP_LIVE_FILE), maxSectionChars) }
+            if (live.isNotEmpty()) {
+                appendLine("===== amap-live =====")
+                appendLine(SecretRedaction.redact(live.trimEnd()))
+                appendLine()
+            }
+        }
+
+        /** Delete old exported report files so repeated shares never accumulate stale files. */
+        fun pruneOldExports(diagDir: File, keepFile: File? = null): Int {
+            val files = diagDir.listFiles { f ->
+                f.isFile &&
+                    (f.name.startsWith(EXPORT_PREFIX) || f.name.startsWith("nav-diag-")) &&
+                    f.name.endsWith(".txt")
+            } ?: return 0
+            var deleted = 0
+            for (f in files) {
+                if (keepFile != null && f.absolutePath == keepFile.absolutePath) continue
+                if (runCatching { f.delete() }.getOrDefault(false)) deleted++
+            }
+            return deleted
+        }
+
         fun formatLocation(sample: GpsSample, status: LocationStatus): String =
             "tier=${status.tier} pos=${status.hasPosition} cruise=${status.cruiseData} " +
                 "lat=${formatCoord(sample.latitude)} lng=${formatCoord(sample.longitude)} " +

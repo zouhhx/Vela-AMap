@@ -103,4 +103,45 @@ class AmapDiagLoggerTest {
         assertTrue(styleText.contains("style=velora"))
         assertTrue(styleText.contains("custom=map_styles/velora_dark"))
     }
+
+    @Test
+    fun `unified report bundles redacted crash, trace, live logs and prunes old exports`() {
+        val dir = tempFolder.newFolder("diag")
+        File(dir, AmapDiagLogger.NAV_TRACE_FILE).writeText("01-01 12:00:00 [AMAP_LANE] count=3 rec=1 ak=SECRET_KEY_ABC\n")
+        File(dir, AmapDiagLogger.CRASH_FILE).writeText("RuntimeException: boom\n")
+        File(dir, "velora-diag-20260101-000000.txt").writeText("old1")
+        File(dir, "nav-diag-20260101-000000.txt").writeText("old2")
+        val kept = File(dir, "velora-diag-20261213-190000.txt").apply { writeText("new") }
+
+        val report = AmapDiagLogger.buildUnifiedReport(
+            headerLines = listOf("pkg=com.zouhu.speedlimit.amap"),
+            exitSummary = "(none)",
+            diagDir = dir,
+            liveSnapshot = "19:00:00.000 [LOC] tier=GOOD",
+        )
+        assertTrue(report.contains("Velora AMap Diagnostic Report"))
+        assertTrue(report.contains("===== crash.log ====="))
+        assertTrue(report.contains("RuntimeException: boom"))
+        assertTrue(report.contains("[AMAP_LANE] count=3 rec=1"))
+        assertTrue(report.contains("===== amap-live ====="))
+        assertTrue(report.contains("[LOC] tier=GOOD"))
+        assertFalse("Secrets must be redacted in exported report", report.contains("SECRET_KEY_ABC"))
+
+        val pruned = AmapDiagLogger.pruneOldExports(dir, keepFile = kept)
+        assertEquals(2, pruned)
+        assertTrue(kept.exists())
+        assertTrue(File(dir, AmapDiagLogger.NAV_TRACE_FILE).exists())
+    }
+
+    @Test
+    fun `clear resets in-memory buffer and truncates backing file`() {
+        val logFile = File(tempFolder.root, "amap-live-clear.log")
+        val logger = AmapDiagLogger(logFile = logFile, zoneId = ZoneOffset.UTC, clock = { 1_700_000_000_000L })
+        logger.append("INIT", "hello")
+        assertEquals(1, logger.snapshotLines().size)
+        logger.clear()
+        logger.flushAndClose()
+        assertTrue(logger.snapshotLines().isEmpty())
+        assertEquals("", logFile.readText())
+    }
 }
