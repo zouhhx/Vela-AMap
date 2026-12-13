@@ -180,4 +180,123 @@ class AmapNavRouteVisualsTest {
             ).isEmpty(),
         )
     }
+
+    @Test
+    fun `computeRouteBearingAt and resolveNavHeading lock stationary camera onto planned route direction`() {
+        // Route heading due South (~180 deg)
+        val southRoute = listOf(
+            NavPoint(32.1000, 118.9000),
+            NavPoint(32.0990, 118.9000),
+        )
+        val bearing = AmapNavRouteVisuals.computeRouteBearingAt(southRoute, vertexIndex = 0f)!!
+        assertEquals(180f, bearing, 1.0f)
+
+        // Stationary (0 km/h) with noisy/zero GPS bearing must lock onto route tangent (180 deg)
+        assertEquals(
+            180f,
+            AmapNavRouteVisuals.resolveNavHeading(
+                speedKmh = 0f,
+                gpsBearing = 0f,
+                roadBearing = 0f,
+                routeTangentBearing = bearing,
+                previousBearing = null,
+            ),
+            1.0f,
+        )
+        assertEquals(
+            180f,
+            AmapNavRouteVisuals.resolveNavHeading(
+                speedKmh = 1.5f,
+                gpsBearing = 265f,
+                roadBearing = 0f,
+                routeTangentBearing = bearing,
+                previousBearing = 0f,
+            ),
+            1.0f,
+        )
+
+        // Moving (>= 3 km/h) tracks live matched GPS bearing
+        assertEquals(
+            142f,
+            AmapNavRouteVisuals.resolveNavHeading(
+                speedKmh = 45f,
+                gpsBearing = 142f,
+                roadBearing = 140f,
+                routeTangentBearing = bearing,
+                previousBearing = 180f,
+            ),
+            0.5f,
+        )
+    }
+
+    @Test
+    fun `computeDrivingCameraTarget offsets ahead along bearing without altering projection anchor`() {
+        val carLat = 32.1000
+        val carLng = 118.9000
+        val southCam = AmapNavRouteVisuals.computeDrivingCameraTarget(
+            carLat = carLat,
+            carLng = carLng,
+            zoom = 18.2f,
+            bearingDeg = 180f,
+            viewportHeightDp = 800f,
+        )
+        assertTrue("Facing South should shift camera target South of car", southCam.lat < carLat)
+        assertEquals(carLng, southCam.lng, 1e-5)
+        val distM = BaiduMappers.haversine(carLat, carLng, southCam.lat, southCam.lng)
+        assertTrue("Lookahead at z=18.2 should be ~80-130m, was $distM", distM in 70.0..140.0)
+    }
+
+    @Test
+    fun `computeOverviewCameraTarget frames route with asymmetric HUD padding`() {
+        val route = listOf(
+            NavPoint(32.10, 118.92),
+            NavPoint(31.97, 118.80),
+        )
+        val symmetric = AmapNavRouteVisuals.computeOverviewCameraTarget(
+            route = route,
+            viewportWidthPx = 1080,
+            viewportHeightPx = 2400,
+            density = 3f,
+            padLeftPx = 108,
+            padRightPx = 108,
+            padTopPx = 360,
+            padBottomPx = 360,
+        )!!
+        val topHeavy = AmapNavRouteVisuals.computeOverviewCameraTarget(
+            route = route,
+            viewportWidthPx = 1080,
+            viewportHeightPx = 2400,
+            density = 3f,
+            padLeftPx = 108,
+            padRightPx = 108,
+            padTopPx = 480,
+            padBottomPx = 360,
+        )!!
+        assertTrue("Overview zoom should sit in city range, was ${topHeavy.zoom}", topHeavy.zoom in 10.0f..13.5f)
+        assertEquals(0f, topHeavy.tilt, 1e-3f)
+        assertEquals(0f, topHeavy.bearing, 1e-3f)
+        // Larger top padding shifts camera center slightly North so route sits lower in safe area.
+        assertTrue(topHeavy.lat > symmetric.lat)
+    }
+
+    @Test
+    fun `interpolateCameraGlide converges center exponentially when zooming in and takes shortest bearing arc`() {
+        val overview = AmapNavRouteVisuals.CameraPose(lat = 32.03, lng = 118.86, zoom = 11.2f, tilt = 0f, bearing = 350f)
+        val driving = AmapNavRouteVisuals.CameraPose(lat = 32.10, lng = 118.92, zoom = 18.2f, tilt = 45f, bearing = 10f)
+
+        val mid = AmapNavRouteVisuals.interpolateCameraGlide(
+            start = overview,
+            end = driving,
+            fraction = 0.5f,
+            entering3d = true,
+        )
+        // Exponential 2^(-z) coupling at t=0.5 (zoom 14.7) must already be >90% converged to driving lat!
+        val remainingLatFrac = kotlin.math.abs(mid.lat - driving.lat) / kotlin.math.abs(overview.lat - driving.lat)
+        assertTrue("Expected >90% convergence at t=0.5, remaining=$remainingLatFrac", remainingLatFrac < 0.10)
+        // Shortest arc from 350 deg -> 10 deg at t=0.5 passes through 0 deg (North), not 180 deg!
+        val distFromNorth = minOf(mid.bearing, 360f - mid.bearing)
+        assertEquals(0f, distFromNorth, 0.5f)
+        // Delayed 3D tilt should be well below linear midpoint (22.5 deg) at t=0.5
+        assertTrue("Expected delayed tilt < 20 deg at t=0.5, was ${mid.tilt}", mid.tilt < 20f)
+    }
 }

@@ -405,6 +405,19 @@ class AmapNavSource : NavSource {
                 ?: runCatching { instance.naviPath }.getOrNull()?.let(::extractRouteGeometry)
             if (selectedGeo != null) {
                 publishRouteGeometry(selectedGeo, includeTurnArrow = true)
+                val firstPt = selectedGeo.points.firstOrNull()
+                if (firstPt != null) {
+                    val initBearing = AmapNavRouteVisuals.computeRouteBearingAt(
+                        points = selectedGeo.points,
+                        vertexIndex = 0f,
+                    ) ?: 0f
+                    _carPose.value = NavCarPose(
+                        lat = firstPt.lat,
+                        lng = firstPt.lng,
+                        bearing = initBearing,
+                        valid = true,
+                    )
+                }
             }
             _active.value = true
             _navInterval.value = CruiseEnforcementSnapshot()
@@ -660,27 +673,38 @@ class AmapNavSource : NavSource {
             val lat = coord.latitude
             val lng = coord.longitude
             if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return
-            val bearing = if (location.bearing.isFinite()) location.bearing else location.roadBearing
-            _carPose.value = NavCarPose(lat = lat, lng = lng, bearing = bearing, valid = true)
             val spd = location.speed
             if (spd.isFinite() && spd >= 0f) {
                 _state.update { it.copy(speedKmh = spd.toInt()) }
             }
             val geo = activeGeometry
+            var nextPassed = _mapOverlay.value.passedVertexIndex
             if (geo != null && geo.points.size >= 2) {
-                val nextPassed = AmapNavRouteVisuals.computePassedVertexIndex(
+                nextPassed = AmapNavRouteVisuals.computePassedVertexIndex(
                     geometry = geo,
                     curStep = lastCurStep,
                     curLink = lastCurLink,
                     curPoint = lastCurPoint,
                     carLat = lat,
                     carLng = lng,
-                    previousPassed = _mapOverlay.value.passedVertexIndex,
+                    previousPassed = nextPassed,
                 )
                 if (kotlin.math.abs(nextPassed - _mapOverlay.value.passedVertexIndex) >= 0.02f) {
                     _mapOverlay.update { it.copy(passedVertexIndex = nextPassed) }
                 }
             }
+            val routeTangent = geo?.let {
+                AmapNavRouteVisuals.computeRouteBearingAt(it.points, vertexIndex = nextPassed)
+            }
+            val prevPose = _carPose.value
+            val resolvedBearing = AmapNavRouteVisuals.resolveNavHeading(
+                speedKmh = spd,
+                gpsBearing = location.bearing,
+                roadBearing = location.roadBearing,
+                routeTangentBearing = routeTangent,
+                previousBearing = if (prevPose.valid) prevPose.bearing else null,
+            )
+            _carPose.value = NavCarPose(lat = lat, lng = lng, bearing = resolvedBearing, valid = true)
         }
 
         override fun onGetNavigationText(type: Int, text: String?) {

@@ -2,8 +2,16 @@ package com.zouhu.speedlimit.data.nav
 
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.domain.model.NavPoint
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sinh
+import kotlin.math.tan
 
 /**
  * Pure geometry & traffic-overlay snapshot for headless AMap navigation map rendering.
@@ -70,6 +78,273 @@ internal object AmapNavRouteVisuals {
         if (!bearingDeg.isFinite()) return 0f
         val normalized = ((bearingDeg % 360f) + 360f) % 360f
         return (360f - normalized) % 360f
+    }
+
+    fun normalizeBearing(bearingDeg: Float): Float {
+        if (!bearingDeg.isFinite()) return 0f
+        return ((bearingDeg % 360f) + 360f) % 360f
+    }
+
+    /** Shortest signed angular delta in `[-180, 180)` from [fromDeg] to [toDeg]. */
+    fun shortestBearingDelta(fromDeg: Float, toDeg: Float): Float {
+        val from = normalizeBearing(fromDeg)
+        val to = normalizeBearing(toDeg)
+        return (((to - from + 540f) % 360f) + 360f) % 360f - 180f
+    }
+
+    /**
+     * Computes forward compass azimuth (`0..360°`) along [points] starting at continuous vertex
+     * index [vertexIndex] and looking [lookaheadMeters] down the route so tiny start-segment
+     * jitter does not skew initial camera orientation.
+     */
+    fun computeRouteBearingAt(
+        points: List<NavPoint>,
+        vertexIndex: Float = 0f,
+        lookaheadMeters: Double = 25.0,
+    ): Float? {
+        if (points.size < 2) return null
+        val clamped = vertexIndex.coerceIn(0f, (points.size - 1).toFloat())
+        val baseIdx = clamped.toInt().coerceIn(0, points.size - 2)
+        val frac = (clamped - baseIdx).coerceIn(0f, 1f).toDouble()
+        val start = NavPoint(
+            lat = points[baseIdx].lat + (points[baseIdx + 1].lat - points[baseIdx].lat) * frac,
+            lng = points[baseIdx].lng + (points[baseIdx + 1].lng - points[baseIdx].lng) * frac,
+        )
+
+        var prev = start
+        var target = points[baseIdx + 1]
+        var remaining = lookaheadMeters.coerceAtLeast(1.0)
+        for (idx in (baseIdx + 1) until points.size) {
+            val next = points[idx]
+            val segM = BaiduMappers.haversine(prev.lat, prev.lng, next.lat, next.lng)
+            if (!segM.isFinite() || segM <= 0.05) {
+                prev = next
+                continue
+            }
+            if (segM >= remaining) {
+                val f = (remaining / segM).coerceIn(0.0, 1.0)
+                target = NavPoint(
+                    lat = prev.lat + (next.lat - prev.lat) * f,
+                    lng = prev.lng + (next.lng - prev.lng) * f,
+                )
+                break
+            }
+            remaining -= segM
+            prev = next
+            target = next
+        }
+
+        val dist = BaiduMappers.haversine(start.lat, start.lng, target.lat, target.lng)
+        if (!dist.isFinite() || dist < 0.5) return null
+        return compassBearing(start, target)
+    }
+
+    private fun compassBearing(from: NavPoint, to: NavPoint): Float {
+        val lat1 = Math.toRadians(from.lat)
+        val lat2 = Math.toRadians(to.lat)
+        val dLng = Math.toRadians(to.lng - from.lng)
+        val y = sin(dLng) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng)
+        val deg = Math.toDegrees(atan2(y, x)).toFloat()
+        return normalizeBearing(deg)
+    }
+
+    /**
+     * Resolves a stable navigation heading that never points due North (`0°`) or spins randomly
+     * when stationary at trip start or red lights:
+     *  - Moving (`>= 3 km/h`): prefers AMap's road-matched `gpsBearing`.
+     *  - Stationary (`< 3 km/h`): locks onto [routeTangentBearing] along the planned route ahead.
+     */
+    fun resolveNavHeading(
+        speedKmh: Float,
+        gpsBearing: Float,
+        roadBearing: Float,
+        routeTangentBearing: Float?,
+        previousBearing: Float?,
+    ): Float {
+        val moving = speedKmh.isFinite() && speedKmh >= 3.0f
+        if (moving) {
+            if (gpsBearing.isFinite()) return normalizeBearing(gpsBearing)
+            if (roadBearing.isFinite()) return normalizeBearing(roadBearing)
+            if (routeTangentBearing != null && routeTangentBearing.isFinite()) {
+                return normalizeBearing(routeTangentBearing)
+            }
+            if (previousBearing != null && previousBearing.isFinite()) {
+                return normalizeBearing(previousBearing)
+            }
+            return 0f
+        }
+        if (routeTangentBearing != null && routeTangentBearing.isFinite()) {
+            return normalizeBearing(routeTangentBearing)
+        }
+        if (roadBearing.isFinite() && roadBearing != 0f) {
+            return normalizeBearing(roadBearing)
+        }
+        if (previousBearing != null && previousBearing.isFinite()) {
+            return normalizeBearing(previousBearing)
+        }
+        if (gpsBearing.isFinite()) {
+            return normalizeBearing(gpsBearing)
+        }
+        return 0f
+    }
+
+    data class CameraPose(
+        val lat: Double,
+        val lng: Double,
+        val zoom: Float,
+        val tilt: Float,
+        val bearing: Float,
+    )
+
+    /**
+     * Offsets the centered 3D driving camera ahead of [carLat]/[carLng] along [bearingDeg] so the
+     * car puck naturally sits in the lower-third band (~70% screen height) without ever mutating
+     * AMap's native `setPointToCenter` projection anchor (which caused 22% teleport jumps).
+     */
+    fun computeDrivingCameraTarget(
+        carLat: Double,
+        carLng: Double,
+        zoom: Float,
+        bearingDeg: Float,
+        viewportHeightDp: Float,
+    ): NavPoint {
+        if (!carLat.isFinite() || !carLng.isFinite() || !zoom.isFinite()) {
+            return NavPoint(carLat, carLng)
+        }
+        val offsetDp = (viewportHeightDp.coerceIn(320f, 1200f) * 0.21f).coerceIn(85f, 180f)
+        val cosLat = cos(Math.toRadians(carLat.coerceIn(-85.0, 85.0))).coerceAtLeast(0.1)
+        val metersPerDp = (40_075_016.686 * cosLat) / (256.0 * 2.0.pow(zoom.toDouble()))
+        // Account for 45-degree 3D tilt ground foreshortening so car sits comfortably at ~70% Y.
+        val lookaheadM = offsetDp * metersPerDp * 1.32
+        val rad = Math.toRadians(normalizeBearing(bearingDeg).toDouble())
+        val dNorthM = lookaheadM * cos(rad)
+        val dEastM = lookaheadM * sin(rad)
+        val dLat = dNorthM / 111_320.0
+        val dLng = dEastM / (111_320.0 * cosLat)
+        return NavPoint(
+            lat = (carLat + dLat).coerceIn(-85.0, 85.0),
+            lng = ((carLng + dLng + 540.0) % 360.0) - 180.0,
+        )
+    }
+
+    /**
+     * Pure Web-Mercator overview camera target fitting [route] inside the safe viewport margins
+     * (between top guidance card and bottom ETA bar), with `tilt = 0f` and `bearing = 0f`.
+     */
+    fun computeOverviewCameraTarget(
+        route: List<NavPoint>,
+        viewportWidthPx: Int,
+        viewportHeightPx: Int,
+        density: Float,
+        padLeftPx: Int,
+        padRightPx: Int,
+        padTopPx: Int,
+        padBottomPx: Int,
+        minZoom: Float = 3.5f,
+        maxZoom: Float = 17.2f,
+    ): CameraPose? {
+        if (viewportWidthPx <= 0 || viewportHeightPx <= 0 || density <= 0f) return null
+        val valid = route.filter(::isValidPoint)
+        if (valid.size < 2) return null
+
+        var minX = Double.POSITIVE_INFINITY
+        var maxX = Double.NEGATIVE_INFINITY
+        var minY = Double.POSITIVE_INFINITY
+        var maxY = Double.NEGATIVE_INFINITY
+        for (pt in valid) {
+            val x = mercatorX(pt.lng)
+            val y = mercatorY(pt.lat)
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+        }
+
+        val usableW = (viewportWidthPx - padLeftPx - padRightPx).coerceAtLeast(64).toDouble()
+        val usableH = (viewportHeightPx - padTopPx - padBottomPx).coerceAtLeast(64).toDouble()
+        val tilePx = 256.0 * density.toDouble()
+        val spanX = (maxX - minX).coerceAtLeast(1e-7)
+        val spanY = (maxY - minY).coerceAtLeast(1e-7)
+
+        val zoomX = ln(usableW / (tilePx * spanX)) / ln(2.0)
+        val zoomY = ln(usableH / (tilePx * spanY)) / ln(2.0)
+        val zoom = minOf(zoomX, zoomY).toFloat().coerceIn(minZoom, maxZoom)
+
+        val worldPx = tilePx * 2.0.pow(zoom.toDouble())
+        val midX = (minX + maxX) * 0.5
+        val midY = (minY + maxY) * 0.5
+        // Shift camera center opposite to asymmetric padding so route centers in usable window.
+        val centerShiftXPx = (padRightPx - padLeftPx) * 0.5
+        val centerShiftYPx = (padBottomPx - padTopPx) * 0.5
+        val camX = (midX + centerShiftXPx / worldPx).coerceIn(0.0, 1.0)
+        val camY = (midY + centerShiftYPx / worldPx).coerceIn(0.0001, 0.9999)
+
+        return CameraPose(
+            lat = inverseMercatorY(camY),
+            lng = camX * 360.0 - 180.0,
+            zoom = zoom,
+            tilt = 0f,
+            bearing = 0f,
+        )
+    }
+
+    /**
+     * Exponential zoom-coupled camera interpolation between [start] and [end]:
+     *  - Center shifts proportionally to `2^(-z)` so zooming IN locks onto the car early (never
+     *    flying over uncached mid-route suburbs) and zooming OUT expands calmly around the car.
+     *  - Tilt eases gently (late when entering 3D, early when flattening to 2D Overview).
+     *  - Bearing rotates strictly along the shortest arc.
+     */
+    fun interpolateCameraGlide(
+        start: CameraPose,
+        end: CameraPose,
+        fraction: Float,
+        entering3d: Boolean,
+    ): CameraPose {
+        val t = fraction.coerceIn(0f, 1f)
+        val z = start.zoom + (end.zoom - start.zoom) * t
+        val scale0 = 2.0.pow(-start.zoom.toDouble())
+        val scale1 = 2.0.pow(-end.zoom.toDouble())
+        val denom = scale0 - scale1
+        val centerWeight = if (abs(end.zoom - start.zoom) >= 0.05f && abs(denom) > 1e-12) {
+            ((2.0.pow(-z.toDouble()) - scale1) / denom).coerceIn(0.0, 1.0)
+        } else {
+            (1.0 - t.toDouble()).coerceIn(0.0, 1.0)
+        }
+        val lat = end.lat + centerWeight * (start.lat - end.lat)
+        val lng = end.lng + centerWeight * (start.lng - end.lng)
+
+        val pitchRaw = if (entering3d) {
+            ((t - 0.18f) / 0.82f).coerceIn(0f, 1f)
+        } else {
+            (t / 0.65f).coerceIn(0f, 1f)
+        }
+        val pitchEase = pitchRaw * pitchRaw * (3f - 2f * pitchRaw)
+        val tilt = start.tilt + (end.tilt - start.tilt) * pitchEase
+
+        val deltaBearing = shortestBearingDelta(start.bearing, end.bearing)
+        val bearing = normalizeBearing(start.bearing + deltaBearing * t)
+
+        return CameraPose(
+            lat = lat,
+            lng = lng,
+            zoom = z,
+            tilt = tilt,
+            bearing = bearing,
+        )
+    }
+
+    private fun mercatorX(lng: Double): Double = (lng + 180.0) / 360.0
+
+    private fun mercatorY(lat: Double): Double {
+        val rad = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
+        return 0.5 - ln(tan(PI / 4.0 + rad / 2.0)) / (2.0 * PI)
+    }
+
+    private fun inverseMercatorY(y: Double): Double {
+        val n = PI * (1.0 - 2.0 * y)
+        return Math.toDegrees(atan(sinh(n)))
     }
 
     fun packStepLink(stepIndex: Int, linkIndex: Int): Long =
