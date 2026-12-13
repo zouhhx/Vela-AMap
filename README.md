@@ -1,46 +1,45 @@
 ﻿<div align="center">
 
-# Velora
+# Velora AMap
 
-巡航限速与导航仪表。
-
-
-<br>
-
-### [▶ 观看在线演示](https://zouhhx.github.io/Velora/)
-
-<sub>宽屏短片，电脑观看体验更佳 </sub>
+全高德 SDK 实验版 · 极简巡航测速与无头导航仪表
 
 <br>
 
-[下载 APK](https://github.com/zouhhx/Velora/releases) · [开发文档](project-docs/)
+[下载 APK](https://github.com/zouhhx/Velora-AMap/releases) · [开发文档](project-docs/) · [正式版 Velora（百度）](https://github.com/zouhhx/Velora)
 
 </div>
 
 ---
 
-平时开车不想一直开着吵闹的导航，只想知道当前限速是多少、测速拍照在哪里、路口红绿灯还有多少秒；去远方时，点右上角小地图直接搜地点开导航。所有道路与测速数据均来自百度地图开放平台真实接口。
+**Velora AMap** 是 [Velora](https://github.com/zouhhx/Velora) 的独立全高德实验版（包名 `com.zouhu.speedlimit.amap`，可与正式版 `com.zouhu.speedlimit` 同机共存、数据沙盒完全独立）。
 
-- **巡航功能**：展示当前道路限速、提醒前方测速拍照（超速 `<10%` 变红、`>10%` 变红＋闪烁提醒）、红绿灯倒计时。
-- **导航功能**：全国地点搜索、多路线选择、车道推荐与测速融合提醒、加入MiMo TTS语音播报。
-- **零百**：内置于设置页，纯 GPS 测 0–100 km/h，支持加速度计辅助起步。
+全面迁至高德一体化合包 `navi-3dmap-location-search` `11.3.100`（`arm64-v8a` 全部 `.so` 原生 16 KB 页对齐），彻底移除百度 SDK、RxJava 与 Glide，延续 Velora Apple 式极简设计系统、限速对象三分、提示与警示分离及无超速提示音等核心理念。
+
+## 核心特性
+
+- **120 FPS 地图交互与快捷底图切换**：单 `TextureMapView` 不重建、统一 `16.8f` 比例尺、零 Offscreen 羽化展开/收起与事件驱动按需渲染；大地图右下角内置 3 档底图快捷切换（离线极简自定义 / 高德标准 / 高德导航），夜间导航自动切入低眩光 `MAP_TYPE_NAVI_NIGHT`，退出导航通过冻帧两阶段无缝回切无闪现。
+- **全自绘无头导航（无 `AMapNaviView`）**：自绘 5 档路况纹理色带（朝前白箭头 + 已走置灰）、路口 3D 转向箭头、3D 车标 + 正北指南针环、3D 建筑、3D 前瞻中心偏移与指数缩放耦合总览滑行；原生结构化 `AMapLaneInfo` 推荐车道高亮；小米 MiMo TTS 直连播报（精简播报 / 高德原生，支持后台与锁屏连续播报）。
+- **搜索 V2 与纯净路线预览**：输入联想防抖 + 子 POI 芯片 + 导航入口点；路线与目标视野瓦片双确认就绪前以纯净中性占位遮罩呈现，加载完成后一次性完整淡入。
+- **高德自由巡航电子狗 & 零百加速**：基于 `startAimlessMode(3)` 仅在 800m 活跃测速电子眼自身限速下触发标红与全屏四边红光闪烁（`SevereEdgeGlow`）；内置纯 GPS 0–100 km/h 零百加速与离线 MiMo 语音。
+
+> **验证状态说明**：120 FPS 地图展开/拖动、3 档底图与夜间退导航零闪现、冷缓存长途路线预览、高德搜索 V2 与统一诊断页已通过**室内真机验证**；自由巡航电子狗（`AimlessMode`）、真实道路导航电子眼/区间测速/偏航/实车 TTS 与零百实车精度目前均为 **【未验证】**，详见 [BUG_TRACKER.md](project-docs/BUG_TRACKER.md)。
 
 ## 使用与构建
 
-- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora/releases) 下载 `v3.1.1` 公开包即可使用（已内置地图 AK、服务端 AK 与 MiMo Key）。
-- **密钥到期**：百度超视距巡航与红绿灯为 15 天试用，过期后进 **地图页右上角设置 → 数据服务与密钥** 更换自己的服务端 AK（[百度控制台申请图解](docs/BAIDU_AK_GUIDE.md)）。
-- **源码编译**：复制 `local.properties.example` 为 `local.properties` 填入密钥，运行 `.\gradlew.bat assembleDebug`（公开包包名 `com.zouhu.speedlimit`，SHA-1 `BB:27:23:23:0A:06:55:5D:F9:51:2F:D4:F2:FE:07:26:CC:9F:D1:5E`）。
+- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora-AMap/releases) 下载发行包即可安装体验（与正式版共存）；如需更换自己的高德 Key 或 MiMo Key，可在 **展开地图右上角设置 → 数据服务与密钥** 内覆盖配置（同时支持一键复制包名与签名 SHA-1）。
+- **源码编译**（仓库源码严格零密钥）：
+  1. 复制 `local.properties.example` 为 `local.properties`，填入高德 Android Key（绑定包名 `com.zouhu.speedlimit.amap` + 本机签名 SHA-1）及可选的 MiMo Key；
+  2. 运行构建与双端单测：
+     ```powershell
+     .\gradlew.bat testDebugUnitTest testReleaseUnitTest assembleDebug --no-daemon
+     python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
+     ```
+
+## 工程文档
+
+完整架构、已拍板决策、高德 SDK `11.3.100` 实证坑点、设计规范与待验证清单见 [project-docs/](project-docs/)（建议从 [project-docs/README.md](project-docs/README.md) 与 [project-docs/HANDOFF.md](project-docs/HANDOFF.md) 读起）。
 
 ---
 
-<sub>Kotlin 2.2 · Jetpack Compose · Baidu Map/Nav SDK 9.0.2 · OkHttp · EncryptedSharedPreferences</sub>
-
-<br>
-
-**写在结尾**
-
-做这个软件的原因是我开车比较快而且经常超速被拍，开着导航确实就有测速拍照提醒但是因为我不喜欢开着导航听它废话，所以想自己做一个只提醒超速的软件出来，在让gpt调研国内三家地图平台的开放平台之后发现百度给的权限能够满足我的需求，我这个想法是切实可行的，所以就开始着手做了。
-
-做的过程蛮曲折的，最开始的主开发模型是ds和qwen4max，后来半成品的时候bug太多，ds根本修不好，就引入了kimi k3.1pro来review代码找漏洞，然后出个清单让ds对着修，但ds能力还是不够，还是有很多问题修不好。后来又开了Google的pro会员，可以用上neon，让neon审了一遍代码之后很多问题彻底水落石出了，也成功修好了(御三家还是强啊)。
-
-另外UI花了挺多时间调的，因为我想要的就是极简和流畅的动画，所以整个软件的设计极其克制。
+<sub>Kotlin 2.2 · Jetpack Compose · AMap SDK 11.3.100 (16 KB Aligned) · OkHttp · EncryptedSharedPreferences · MiMo TTS</sub>
