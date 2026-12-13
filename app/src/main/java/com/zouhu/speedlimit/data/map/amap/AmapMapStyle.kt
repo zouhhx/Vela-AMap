@@ -84,19 +84,27 @@ object AmapMapStyle {
         val normalized = normalize(styleId)
         return when (normalized) {
             STYLE_VELORA -> {
-                // Keep Velora custom style unified on MAP_TYPE_NORMAL (mode=0) across both browse
-                // and headless navigation: our TextureMapView supplies its own 3D camera tilt,
-                // traffic-colored route ribbon, 3D turn arrow, car puck, and buildings, so keeping
-                // mode=0 eliminates cross-mode (NORMAL <-> NAVI) resets and prevents AMap's
-                // built-in standard/navi map from flashing when entering or exiting navigation.
-                val baseType = if (darkMap) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
-                val assetDir = if (darkMap) "map_styles/velora_dark" else "map_styles/velora_light"
-                ResolvedStyle(
-                    mapType = baseType,
-                    customAssetDir = assetDir,
-                    customMapType = AMap.MAP_TYPE_NORMAL,
-                    signature = "$normalized:${AMap.MAP_TYPE_NORMAL}:$assetDir",
-                )
+                // Night navigation switches directly to AMap's built-in low-glare MAP_TYPE_NAVI_NIGHT
+                // (avoids daytime-lit white 3D buildings and harsh white roads over pure black in
+                // custom mode=0), while daytime browse <-> nav stays unified on MAP_TYPE_NORMAL
+                // with `velora_light` (zero mode switch and zero standard-map flash).
+                if (navActive && darkMap) {
+                    ResolvedStyle(
+                        mapType = AMap.MAP_TYPE_NAVI_NIGHT,
+                        customAssetDir = null,
+                        customMapType = AMap.MAP_TYPE_NAVI_NIGHT,
+                        signature = "$normalized:${AMap.MAP_TYPE_NAVI_NIGHT}",
+                    )
+                } else {
+                    val baseType = if (darkMap) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
+                    val assetDir = if (darkMap) "map_styles/velora_dark" else "map_styles/velora_light"
+                    ResolvedStyle(
+                        mapType = baseType,
+                        customAssetDir = assetDir,
+                        customMapType = AMap.MAP_TYPE_NORMAL,
+                        signature = "$normalized:${AMap.MAP_TYPE_NORMAL}:$assetDir",
+                    )
+                }
             }
             STYLE_NAVI -> {
                 val baseType = if (darkMap) AMap.MAP_TYPE_NAVI_NIGHT else AMap.MAP_TYPE_NAVI

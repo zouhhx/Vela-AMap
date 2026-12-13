@@ -97,11 +97,20 @@ class AmapDiagLoggerTest {
             styleId = AmapMapStyle.STYLE_VELORA,
             appearanceMode = "system",
             darkMap = true,
-            navActive = true,
+            navActive = false,
             trafficEnabled = false,
         )
         assertTrue(styleText.contains("style=velora"))
         assertTrue(styleText.contains("custom=map_styles/velora_dark"))
+
+        val nightNavStyleText = AmapDiagLogger.formatStyle(
+            styleId = AmapMapStyle.STYLE_VELORA,
+            appearanceMode = "system",
+            darkMap = true,
+            navActive = true,
+            trafficEnabled = true,
+        )
+        assertTrue(nightNavStyleText.contains("custom=none"))
     }
 
     @Test

@@ -293,9 +293,9 @@ class MapExpandPolicyTest {
         assertEquals(AMap.MAP_TYPE_NORMAL, darkBrowse.customMapType)
 
         val darkNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = true)
-        assertEquals("map_styles/velora_dark", darkNavi.customAssetDir)
-        assertEquals(AMap.MAP_TYPE_NORMAL, darkNavi.customMapType)
-        assertEquals(darkBrowse.signature, darkNavi.signature)
+        assertEquals(null, darkNavi.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NAVI_NIGHT, darkNavi.mapType)
+        assertEquals(AMap.MAP_TYPE_NAVI_NIGHT, darkNavi.effectiveEngineMapType)
 
         val builtInNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_NAVI, darkMap = false, navActive = false)
         assertEquals(null, builtInNavi.customAssetDir)
@@ -347,17 +347,20 @@ class MapExpandPolicyTest {
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLightNavi))
 
-        // Velora stays unified on MAP_TYPE_NORMAL across browse <-> nav and day <-> night:
+        // Velora daytime browse <-> nav and non-nav day <-> night stay unified on MAP_TYPE_NORMAL:
         // zero mode switch and zero flash of AMap's built-in standard/navi tiles.
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDark))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraLightNavi))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraLight))
-        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
-        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
-        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
-        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(stdDay, veloraLight))
+
+        // Night nav uses built-in MAP_TYPE_NAVI_NIGHT (single-step on entry; two-phase safeguard
+        // when exiting back to custom MAP_TYPE_NORMAL so AMap never drops custom style).
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
+        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
 
         // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase safeguard
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(stdNight, veloraDark))
@@ -369,9 +372,10 @@ class MapExpandPolicyTest {
     }
 
     @Test
-    fun `isMapEdgeReady never blocks preview, nav, or expanded map on Android 12+`() {
-        // Home corner mini-map on API 31+ waits for snapshot
-        assertFalse(
+    fun `isMapEdgeReady never blocks cold-start home mini-map, preview, nav, or expanded map`() {
+        // Corner mini-map blends via zero-latency MapFeatherCurtains while MapEdgeBlur fades in
+        // independently -> never block initial reveal waiting on getMapScreenShot.
+        assertTrue(
             isMapEdgeReady(
                 sdkInt = 34,
                 preview = false,
@@ -380,21 +384,17 @@ class MapExpandPolicyTest {
                 hasSnapshot = false,
             ),
         )
-        assertTrue(
-            isMapEdgeReady(
-                sdkInt = 34,
-                preview = false,
-                navActive = false,
-                loadStatic = false,
-                hasSnapshot = true,
-            ),
-        )
-        // Preview, active nav, and expanded map never take corner snapshots -> immediately ready
         assertTrue(isMapEdgeReady(sdkInt = 34, preview = true, navActive = false, loadStatic = true, hasSnapshot = false))
-        assertTrue(isMapEdgeReady(sdkInt = 34, preview = true, navActive = false, loadStatic = false, hasSnapshot = false))
         assertTrue(isMapEdgeReady(sdkInt = 34, preview = false, navActive = true, loadStatic = true, hasSnapshot = false))
-        assertTrue(isMapEdgeReady(sdkInt = 34, preview = false, navActive = false, loadStatic = true, hasSnapshot = false))
-        // Pre-API 31 devices never wait for RenderEffect snapshot
         assertTrue(isMapEdgeReady(sdkInt = 30, preview = false, navActive = false, loadStatic = false, hasSnapshot = false))
+    }
+
+    @Test
+    fun `shouldConsumeNavRecenterTrigger consumes each recenter tap exactly once`() {
+        assertFalse(shouldConsumeNavRecenterTrigger(currentKey = 0, lastHandledKey = 0))
+        assertTrue(shouldConsumeNavRecenterTrigger(currentKey = 1, lastHandledKey = 0))
+        // After consuming key 1, subsequent recompositions/ticks must NOT re-trigger recenter.
+        assertFalse(shouldConsumeNavRecenterTrigger(currentKey = 1, lastHandledKey = 1))
+        assertTrue(shouldConsumeNavRecenterTrigger(currentKey = 2, lastHandledKey = 1))
     }
 }

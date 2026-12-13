@@ -236,9 +236,10 @@ internal fun shouldUseContinuousMapRender(
 ): Boolean = cameraAnimating || ((interactive || navActive) && (touchActive || cameraMoving))
 
 /**
- * Only the settled home corner mini-map on Android 12+ waits for an edge-blur snapshot before
- * revealing; route preview, active navigation, and expanded map never capture corner snapshots
- * and must become edge-ready immediately.
+ * The home corner mini-map already blends seamlessly into the background via zero-latency
+ * `MapFeatherCurtains`, while Android 12+ `MapEdgeBlur` fades in independently via
+ * `blurReadyAlpha` once its background snapshot finishes. Never block the map's initial reveal
+ * on an async `getMapScreenShot` GL readback.
  */
 internal fun isMapEdgeReady(
     sdkInt: Int,
@@ -246,7 +247,16 @@ internal fun isMapEdgeReady(
     navActive: Boolean,
     loadStatic: Boolean,
     hasSnapshot: Boolean,
-): Boolean = preview || navActive || loadStatic || sdkInt < Build.VERSION_CODES.S || hasSnapshot
+): Boolean = true
+
+/**
+ * Consumes an incrementing navigation recenter trigger exactly once so an earlier tap never
+ * permanently overrides subsequent user map drags.
+ */
+internal fun shouldConsumeNavRecenterTrigger(
+    currentKey: Int,
+    lastHandledKey: Int,
+): Boolean = currentKey > 0 && currentKey != lastHandledKey
 
 @Composable
 fun MapLayer(
@@ -590,9 +600,21 @@ private fun LiveAmapView(
     val cameraMoving = remember { AtomicBoolean(false) }
     val touchActive = remember { AtomicBoolean(false) }
     val cameraAnimating = remember { AtomicBoolean(false) }
+    val navCameraTransitioning = remember { AtomicBoolean(false) }
     val continuousRenderActive = remember { AtomicBoolean(false) }
     val navDetachedFlag = remember { booleanArrayOf(false) }
     val dragGen = remember { intArrayOf(0) }
+    val lastHandledNavRecenterKey = remember { intArrayOf(0) }
+    val lastHandledAutoRecenterTick = remember { intArrayOf(0) }
+    val lastAppliedCenterX = remember { intArrayOf(-1) }
+    val lastAppliedCenterY = remember { intArrayOf(-1) }
+    val lastAppliedNavActive = remember { booleanArrayOf(false) }
+    val lastAppliedNavFullView = remember { booleanArrayOf(false) }
+    val lastAppliedNavCamHeight = remember { arrayOf(navCameraHeight) }
+    val latestNavCarPose by rememberUpdatedState(navCarPose)
+    val latestLat by rememberUpdatedState(latitude)
+    val latestLng by rememberUpdatedState(longitude)
+    val latestRoute by rememberUpdatedState(route)
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastTrafficApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastBuildingsApplied = remember { arrayOfNulls<Boolean>(1) }
@@ -647,38 +669,71 @@ private fun LiveAmapView(
                 } else {
                     aMap.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     aMap.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                    // Kick GLMapRender's WHEN_DIRTY tick counter so tiles arriving right after
+                    // an animation or gesture settle paint without requiring another touch.
+                    aMap.runOnDrawFrame()
                 }
             }
         }
     }
 
-    fun finishCameraAnimationBoost(aMap: AMap?, gen: Int) {
+    fun finishCameraAnimationBoost(aMap: AMap?, gen: Int, onSettled: (() -> Unit)? = null) {
         if (gen == fpsBoostGen.get()) {
             cameraAnimating.set(false)
             syncRenderMode(aMap)
+            onSettled?.invoke()
         }
+    }
+
+    fun ensureProjectionCenter(aMap: AMap, x: Int, y: Int): Boolean {
+        if (x <= 0 || y <= 0) return false
+        if (lastAppliedCenterX[0] == x && lastAppliedCenterY[0] == y) return false
+        val ok = runCatching {
+            aMap.setPointToCenter(x, y)
+            aMap.runOnDrawFrame()
+        }.isSuccess
+        if (ok) {
+            lastAppliedCenterX[0] = x
+            lastAppliedCenterY[0] = y
+        }
+        return ok
     }
 
     // Temporarily lift AMap's 30/40 fps + 16 ms Handler throttle to VSync continuous rendering
     // only while an explicit camera animation runs, then immediately return to idle power saving.
-    fun animateCameraSmooth(aMap: AMap, update: com.amap.api.maps.CameraUpdate, durationMs: Long) {
+    fun animateCameraSmooth(
+        aMap: AMap,
+        update: com.amap.api.maps.CameraUpdate,
+        durationMs: Long,
+        stopFirst: Boolean = false,
+        onSettled: (() -> Unit)? = null,
+    ) {
         val gen = fpsBoostGen.incrementAndGet()
+        val settled = AtomicBoolean(false)
+        fun complete() {
+            if (settled.compareAndSet(false, true)) {
+                finishCameraAnimationBoost(aMap, gen, onSettled)
+            }
+        }
         cameraAnimating.set(true)
         syncRenderMode(aMap)
-        aMap.animateCamera(
-            update,
-            durationMs,
-            object : AMap.CancelableCallback {
-                override fun onFinish() {
-                    finishCameraAnimationBoost(aMap, gen)
-                }
-
-                override fun onCancel() {
-                    finishCameraAnimationBoost(aMap, gen)
-                }
-            },
-        )
-        mainHandler.postDelayed({ finishCameraAnimationBoost(aMap, gen) }, durationMs + 250L)
+        if (stopFirst) {
+            runCatching { aMap.stopAnimation() }
+        }
+        runCatching {
+            aMap.animateCamera(
+                update,
+                durationMs,
+                object : AMap.CancelableCallback {
+                    override fun onFinish() = complete()
+                    override fun onCancel() = complete()
+                },
+            )
+        }.onFailure {
+            complete()
+            return
+        }
+        mainHandler.postDelayed({ complete() }, durationMs + 260L)
     }
 
     fun destroyMapOnce(view: TextureMapView) {
@@ -874,23 +929,23 @@ private fun LiveAmapView(
         if (firstFrame && hasPosition && edgeReady && !revealStarted) {
             revealStarted = true
             currentOnRevealed()
-            mapHolder[0]?.let { scheduleSnapshot(it, 220) }
+            mapHolder[0]?.let { scheduleSnapshot(it, HOME_SNAPSHOT_DELAY_MS) }
         }
     }
 
     LaunchedEffect(firstFrame, hasPosition) {
         if (firstFrame && hasPosition && !revealStarted) {
-            delay(1_800)
+            delay(800)
             if (!revealStarted) {
                 revealStarted = true
                 currentOnRevealed()
-                mapHolder[0]?.let { scheduleSnapshot(it, 260) }
+                mapHolder[0]?.let { scheduleSnapshot(it, HOME_SNAPSHOT_DELAY_MS) }
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        delay(2_500)
+        delay(1_200)
         firstFrameNow.set(true)
         firstFrame = true
     }
@@ -901,6 +956,7 @@ private fun LiveAmapView(
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
         aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, MAP_DEFAULT_ZOOM))
+        runCatching { aMap.runOnDrawFrame() }
         initialCameraSet = true
     }
 
@@ -976,7 +1032,8 @@ private fun LiveAmapView(
         aMap.animateCamera(CameraUpdateFactory.newLatLng(target), MAP_RECENTER_ANIM_MS, null)
     }
 
-    // Search route preview fit.
+    // Search route preview fit + post-fit tile refresh pulses so newly fetched distant tiles
+    // paint cleanly even after returning to RENDERMODE_WHEN_DIRTY.
     LaunchedEffect(route, fitRoute, preview, mapSize, firstFrame) {
         if ((!firstFrame && !preview) || mapSize.width == 0 || mapSize.height == 0) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
@@ -990,6 +1047,7 @@ private fun LiveAmapView(
                 if (target != null) {
                     runCatching {
                         aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, PREVIEW_IDLE_ZOOM))
+                        aMap.runOnDrawFrame()
                     }
                 }
             }
@@ -1000,65 +1058,147 @@ private fun LiveAmapView(
             val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
             val pad = (32 * context.resources.displayMetrics.density).toInt()
             animateCameraSmooth(
-                aMap,
-                CameraUpdateFactory.newLatLngBoundsRect(bounds, pad, pad, pad, pad),
-                320L,
+                aMap = aMap,
+                update = CameraUpdateFactory.newLatLngBoundsRect(bounds, pad, pad, pad, pad),
+                durationMs = 320L,
+                stopFirst = true,
             )
+        }
+        if (preview) {
+            for (pulseMs in longArrayOf(400L, 550L, 850L)) {
+                delay(pulseMs)
+                runCatching { aMap.runOnDrawFrame() }
+            }
         }
     }
 
-    // Headless AMap navigation 3D driving camera follow & overview switcher.
-    LaunchedEffect(navActive, navFullView, navCarPose, navCameraHeight, navRecenterKey, autoNavRecenterTick, mapSize) {
+    // Explicit navigation camera transitions: Overview ("总览"), Return-to-Follow ("跟随"),
+    // Manual/Auto Recenter ("回正"), and camera height preference changes.
+    // Deliberately NOT keyed on `navCarPose` so 1 Hz GPS ticks never fight Overview panning or
+    // cancel an in-flight zoom/tilt transition mid-way.
+    LaunchedEffect(navActive, navFullView, navCameraHeight, navRecenterKey, autoNavRecenterTick, mapSize) {
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         if (!navActive) {
+            navCameraTransitioning.set(false)
             setNavDetached(false)
+            lastAppliedNavActive[0] = false
+            lastAppliedNavFullView[0] = false
+            lastHandledNavRecenterKey[0] = navRecenterKey
+            lastHandledAutoRecenterTick[0] = autoNavRecenterTick
             return@LaunchedEffect
         }
+
+        val enteringNav = !lastAppliedNavActive[0]
+        val fullViewChanged = lastAppliedNavFullView[0] != navFullView
+        val camHeightChanged = lastAppliedNavCamHeight[0] != navCameraHeight
+        val explicitRecenter = shouldConsumeNavRecenterTrigger(navRecenterKey, lastHandledNavRecenterKey[0])
+        if (explicitRecenter) lastHandledNavRecenterKey[0] = navRecenterKey
+        val autoRecenter = shouldConsumeNavRecenterTrigger(autoNavRecenterTick, lastHandledAutoRecenterTick[0])
+        if (autoRecenter) lastHandledAutoRecenterTick[0] = autoNavRecenterTick
+
+        lastAppliedNavActive[0] = true
+        lastAppliedNavFullView[0] = navFullView
+        lastAppliedNavCamHeight[0] = navCameraHeight
+
         if (navFullView) {
+            dragGen[0]++
             setNavDetached(false)
-            if (mapSize.width > 0 && mapSize.height > 0) {
-                aMap.setPointToCenter(mapSize.width / 2, mapSize.height / 2)
+            navCameraTransitioning.set(true)
+            runCatching { aMap.stopAnimation() }
+            if (mapSize.width > 0 && mapSize.height > 0 &&
+                ensureProjectionCenter(aMap, mapSize.width / 2, mapSize.height / 2)
+            ) {
+                // Let GLMapEngine.setProjectionCenter apply before bounds projection computes target.
+                delay(36L)
             }
-            val pts = route.map { LatLng(it.lat, it.lng) }.filter {
-                it.latitude.isFinite() && it.longitude.isFinite()
+            val pts = latestRoute.map { LatLng(it.lat, it.lng) }.filter {
+                it.latitude.isFinite() && it.longitude.isFinite() &&
+                    it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
             }
             if (pts.size >= 2) {
-                runCatching {
-                    val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
-                    val padX = (36 * context.resources.displayMetrics.density).toInt()
-                    val padTop = (160 * context.resources.displayMetrics.density).toInt()
-                    val padBottom = (120 * context.resources.displayMetrics.density).toInt()
-                    aMap.animateCamera(
-                        CameraUpdateFactory.newLatLngBoundsRect(bounds, padX, padX, padTop, padBottom),
-                        400L,
-                        null,
-                    )
+                val bounds = LatLngBounds.Builder().apply { pts.forEach { include(it) } }.build()
+                val padX = (36 * context.resources.displayMetrics.density).toInt()
+                val padTop = (160 * context.resources.displayMetrics.density).toInt()
+                val padBottom = (120 * context.resources.displayMetrics.density).toInt()
+                animateCameraSmooth(
+                    aMap = aMap,
+                    update = CameraUpdateFactory.newLatLngBoundsRect(bounds, padX, padX, padTop, padBottom),
+                    durationMs = 400L,
+                    stopFirst = true,
+                ) {
+                    navCameraTransitioning.set(false)
                 }
+                delay(520L)
+                runCatching { aMap.runOnDrawFrame() }
+            } else {
+                navCameraTransitioning.set(false)
             }
             return@LaunchedEffect
         }
 
-        // Recenter triggered explicitly or by 6s idle timer.
-        if (navRecenterKey > 0 || autoNavRecenterTick > 0) {
-            setNavDetached(false)
-        }
-        if (navDetachedFlag[0]) return@LaunchedEffect
+        // Ignore pure viewport size jitters while user is manually browsing away in driving mode.
+        val shouldTransitionToCar = enteringNav || fullViewChanged || camHeightChanged || explicitRecenter || autoRecenter
+        if (!shouldTransitionToCar && navDetachedFlag[0]) return@LaunchedEffect
 
-        if (mapSize.width > 0 && mapSize.height > 0) {
-            // Place the car in the lower-third driving band cleanly via AMap's public API.
-            aMap.setPointToCenter(mapSize.width / 2, (mapSize.height * 0.72f).toInt())
+        dragGen[0]++
+        setNavDetached(false)
+        navCameraTransitioning.set(true)
+        runCatching { aMap.stopAnimation() }
+        if (mapSize.width > 0 && mapSize.height > 0 &&
+            ensureProjectionCenter(aMap, mapSize.width / 2, (mapSize.height * 0.72f).toInt())
+        ) {
+            delay(36L)
         }
-        val target = if (navCarPose.valid) {
-            LatLng(navCarPose.lat, navCarPose.lng)
+        val pose = latestNavCarPose
+        val target = if (pose.valid) {
+            LatLng(pose.lat, pose.lng)
         } else {
-            mapTargetGcj02(latitude, longitude)
-        } ?: return@LaunchedEffect
-        val bearing = if (navCarPose.valid) navCarPose.bearing else 0f
+            mapTargetGcj02(latestLat, latestLng)
+        }
+        if (target == null) {
+            navCameraTransitioning.set(false)
+            return@LaunchedEffect
+        }
+        val bearing = if (pose.valid && pose.bearing.isFinite()) {
+            ((pose.bearing % 360f) + 360f) % 360f
+        } else {
+            0f
+        }
         val camPos = CameraPosition(target, resolveNavZoom(), NAV_DRIVING_TILT_DEG, bearing)
-        runCatching {
-            aMap.animateCamera(CameraUpdateFactory.newCameraPosition(camPos), NAV_CAMERA_ANIM_MS, null)
+        animateCameraSmooth(
+            aMap = aMap,
+            update = CameraUpdateFactory.newCameraPosition(camPos),
+            durationMs = 400L,
+            stopFirst = true,
+        ) {
+            navCameraTransitioning.set(false)
         }
         currentOnFinishExitFullView()
+    }
+
+    // Continuous 1 Hz 3D driving follow while locked onto the car (never interrupts Overview,
+    // manual browsing, or an explicit Overview/Recenter transition).
+    LaunchedEffect(navActive, navCarPose) {
+        if (!navActive || fullViewNow || navDetachedFlag[0] || navCameraTransitioning.get() || touchActive.get()) {
+            return@LaunchedEffect
+        }
+        if (!navCarPose.valid) return@LaunchedEffect
+        val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
+        if (mapSize.width > 0 && mapSize.height > 0) {
+            ensureProjectionCenter(aMap, mapSize.width / 2, (mapSize.height * 0.72f).toInt())
+        }
+        val target = LatLng(navCarPose.lat, navCarPose.lng)
+        val bearing = if (navCarPose.bearing.isFinite()) {
+            ((navCarPose.bearing % 360f) + 360f) % 360f
+        } else {
+            0f
+        }
+        val camPos = CameraPosition(target, resolveNavZoom(), NAV_DRIVING_TILT_DEG, bearing)
+        animateCameraSmooth(
+            aMap = aMap,
+            update = CameraUpdateFactory.newCameraPosition(camPos),
+            durationMs = NAV_CAMERA_ANIM_MS,
+        )
     }
 
     // Live traffic layer: never toggle mid-expand/collapse spring to avoid Frame-0 GL stalls.
@@ -1153,20 +1293,25 @@ private fun LiveAmapView(
         val view = mapHolder[0] ?: return@LaunchedEffect
         val aMap = view.map ?: return@LaunchedEffect
         lastFollowed[0] = null
+        navCameraTransitioning.set(false)
         setNavDetached(false)
+        runCatching { aMap.stopAnimation() }
+        if (mapSize.width > 0 && mapSize.height > 0 &&
+            ensureProjectionCenter(aMap, mapSize.width / 2, mapSize.height / 2)
+        ) {
+            delay(36L)
+        }
         runCatching {
-            if (mapSize.width > 0 && mapSize.height > 0) {
-                aMap.setPointToCenter(mapSize.width / 2, mapSize.height / 2)
-            }
             val showTraffic = trafficEnabledNow && detailNow && !previewNow
             aMap.isTrafficEnabled = showTraffic
             lastTrafficApplied[0] = showTraffic
             val target = mapTargetGcj02(latitude, longitude) ?: aMap.cameraPosition?.target
             if (target != null) {
                 animateCameraSmooth(
-                    aMap,
-                    CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f)),
-                    360L,
+                    aMap = aMap,
+                    update = CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f)),
+                    durationMs = 360L,
+                    stopFirst = true,
                 )
             }
         }
@@ -1183,7 +1328,14 @@ private fun LiveAmapView(
         },
         factory = { ctx ->
             val container = FrameLayout(ctx)
-            val view = TextureMapView(ctx)
+            val initialTarget = mapTargetGcj02(latitude, longitude)
+            val view = if (initialTarget != null) {
+                val initZoom = if (previewNow) PREVIEW_IDLE_ZOOM else MAP_DEFAULT_ZOOM
+                val options = AMapOptions().camera(CameraPosition(initialTarget, initZoom, 0f, 0f))
+                TextureMapView(ctx, options)
+            } else {
+                TextureMapView(ctx)
+            }
             createdView[0] = view
             mapHolder[0] = view
             container.addView(
@@ -1216,15 +1368,16 @@ private fun LiveAmapView(
                     logoPosition = AMapOptions.LOGO_POSITION_BOTTOM_CENTER
                 }
                 setInteractive(uiSettings, interactive)
-                mapTargetGcj02(latitude, longitude)?.let { target ->
-                    moveCamera(CameraUpdateFactory.newLatLngZoom(target, MAP_DEFAULT_ZOOM))
+                if (initialTarget != null && !previewNow) {
+                    initialCameraSet = true
                 }
                 setOnMapLoadedListener {
                     if (firstFrameSeen.compareAndSet(false, true)) {
                         firstFrameNow.set(true)
                         firstFrame = true
-                        scheduleSnapshot(view, 250)
+                        scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
                     }
+                    runCatching { runOnDrawFrame() }
                     NavTrace.log("AMAP_VIEW", "loaded id=${System.identityHashCode(view)}")
                 }
                 setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
@@ -1268,6 +1421,7 @@ private fun LiveAmapView(
                     if (!navActiveNow || fullViewNow) return@setOnMapTouchListener
                     when (ev.actionMasked) {
                         MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_DOWN -> {
+                            navCameraTransitioning.set(false)
                             dragGen[0]++
                             currentOnNavUserGesture()
                             setNavDetached(true)
@@ -1778,10 +1932,11 @@ private fun navRouteStripBitmap(
     canvas.drawRect(11f, 0f, (w - 11).toFloat(), h.toFloat(), paint)
 
     if (withChevron) {
+        // AMap Polyline UV runs top (start) -> bottom (end), so point chevron downward toward end.
         val chevron = AndroidPath().apply {
-            moveTo(20f, 76f)
-            lineTo(32f, 50f)
-            lineTo(44f, 76f)
+            moveTo(20f, 52f)
+            lineTo(32f, 78f)
+            lineTo(44f, 52f)
         }
         val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
