@@ -50,8 +50,8 @@ object AmapMapStyle {
     /**
      * AMap SDK 11.3.100 (`AMapDelegateImp.a(int)` + `AMapCustomStyleManager.i()`) clobbers a
      * newly applied custom style when the native engine changes `(mode, time)` in the same GL
-     * frame as `setCustomStyleData` (for example entering/exiting real navigation on the
-     * persistent `TextureMapView`: `velora_light` [mode=0] <-> `velora_light_navi` [mode=2]).
+     * frame as `setCustomStyleData` (for example switching from built-in `高德导航` [mode=2] or
+     * `高德标准(夜间)` [time=1] to `极简自定义` [mode=0, time=0]).
      *
      * Whenever switching to a custom style requires changing the underlying engine mapType,
      * callers must disable custom style + switch `mapType` first, let the GL engine settle
@@ -84,24 +84,18 @@ object AmapMapStyle {
         val normalized = normalize(styleId)
         return when (normalized) {
             STYLE_VELORA -> {
-                val baseType = when {
-                    navActive && darkMap -> AMap.MAP_TYPE_NAVI_NIGHT
-                    navActive -> AMap.MAP_TYPE_NAVI
-                    darkMap -> AMap.MAP_TYPE_NIGHT
-                    else -> AMap.MAP_TYPE_NORMAL
-                }
-                val assetDir = when {
-                    darkMap && navActive -> "map_styles/velora_dark_navi"
-                    darkMap -> "map_styles/velora_dark"
-                    navActive -> "map_styles/velora_light_navi"
-                    else -> "map_styles/velora_light"
-                }
-                val customType = if (navActive) AMap.MAP_TYPE_NAVI else AMap.MAP_TYPE_NORMAL
+                // Keep Velora custom style unified on MAP_TYPE_NORMAL (mode=0) across both browse
+                // and headless navigation: our TextureMapView supplies its own 3D camera tilt,
+                // traffic-colored route ribbon, 3D turn arrow, car puck, and buildings, so keeping
+                // mode=0 eliminates cross-mode (NORMAL <-> NAVI) resets and prevents AMap's
+                // built-in standard/navi map from flashing when entering or exiting navigation.
+                val baseType = if (darkMap) AMap.MAP_TYPE_NIGHT else AMap.MAP_TYPE_NORMAL
+                val assetDir = if (darkMap) "map_styles/velora_dark" else "map_styles/velora_light"
                 ResolvedStyle(
                     mapType = baseType,
                     customAssetDir = assetDir,
-                    customMapType = customType,
-                    signature = "$normalized:$baseType:$assetDir",
+                    customMapType = AMap.MAP_TYPE_NORMAL,
+                    signature = "$normalized:${AMap.MAP_TYPE_NORMAL}:$assetDir",
                 )
             }
             STYLE_NAVI -> {

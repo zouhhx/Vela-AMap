@@ -202,6 +202,7 @@ private fun AmapEmulatorNavScreen(
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val nav by navSource.state.collectAsStateWithLifecycle()
     val navCarPose by navSource.carPose.collectAsStateWithLifecycle()
+    val navMapOverlay by navSource.mapOverlay.collectAsStateWithLifecycle()
     val navInterval by navSource.navInterval.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
 
@@ -329,6 +330,7 @@ private fun AmapEmulatorNavScreen(
                         navFullView = nav.fullView,
                         navCameraHeight = settings.navCameraHeight,
                         navCarPose = navCarPose,
+                        navMapOverlay = navMapOverlay,
                         darkMap = resolvedTheme.mapDark,
                         mapStyle = settings.mapStyle,
                         trafficEnabled = settings.mapTrafficEnabled,

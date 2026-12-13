@@ -282,13 +282,20 @@ class MapExpandPolicyTest {
         assertEquals("map_styles/velora_light", lightBrowse.customAssetDir)
         assertEquals(AMap.MAP_TYPE_NORMAL, lightBrowse.customMapType)
 
+        val lightNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = true)
+        assertEquals("map_styles/velora_light", lightNavi.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NORMAL, lightNavi.customMapType)
+        assertEquals(lightBrowse.signature, lightNavi.signature)
+
         val darkBrowse = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = false)
         assertEquals("map_styles/velora_dark", darkBrowse.customAssetDir)
         assertEquals(AMap.MAP_TYPE_NIGHT, darkBrowse.mapType)
+        assertEquals(AMap.MAP_TYPE_NORMAL, darkBrowse.customMapType)
 
         val darkNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = true)
-        assertEquals("map_styles/velora_dark_navi", darkNavi.customAssetDir)
-        assertEquals(AMap.MAP_TYPE_NAVI, darkNavi.customMapType)
+        assertEquals("map_styles/velora_dark", darkNavi.customAssetDir)
+        assertEquals(AMap.MAP_TYPE_NORMAL, darkNavi.customMapType)
+        assertEquals(darkBrowse.signature, darkNavi.signature)
 
         val builtInNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_NAVI, darkMap = false, navActive = false)
         assertEquals(null, builtInNavi.customAssetDir)
@@ -327,7 +334,7 @@ class MapExpandPolicyTest {
     }
 
     @Test
-    fun `AmapMapStyle requests two-phase switch whenever custom style changes underlying engine mode`() {
+    fun `AmapMapStyle keeps Velora browse-to-nav transitions single-phase and uses two-phase only across engine modes`() {
         val veloraLight = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = false)
         val veloraDark = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = true, navActive = false)
         val veloraLightNavi = AmapMapStyle.resolve(AmapMapStyle.STYLE_VELORA, darkMap = false, navActive = true)
@@ -340,21 +347,19 @@ class MapExpandPolicyTest {
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLight))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(null, veloraLightNavi))
 
-        // Same engine mode custom switches: single-step (instant)
+        // Velora stays unified on MAP_TYPE_NORMAL across browse <-> nav and day <-> night:
+        // zero mode switch and zero flash of AMap's built-in standard/navi tiles.
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDark))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraLight))
-        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraDarkNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraLightNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraLight))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
+        assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
         assertFalse(AmapMapStyle.needsTwoPhaseStyleSwitch(stdDay, veloraLight))
 
-        // Entering / exiting real navigation with custom style (NORMAL <-> NAVI): MUST be two-phase
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraLightNavi))
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLightNavi, veloraLight))
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraLight, veloraDarkNavi))
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraLight))
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDark, veloraDarkNavi))
-        assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(veloraDarkNavi, veloraDark))
-
-        // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase
+        // Built-in NIGHT or NAVI -> custom NORMAL: underlying engine mapType differs -> two-phase safeguard
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(stdNight, veloraDark))
         assertTrue(AmapMapStyle.needsTwoPhaseStyleSwitch(builtInNavi, veloraLight))
 

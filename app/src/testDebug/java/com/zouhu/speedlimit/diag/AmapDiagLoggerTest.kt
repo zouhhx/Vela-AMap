@@ -101,6 +101,6 @@ class AmapDiagLoggerTest {
             trafficEnabled = false,
         )
         assertTrue(styleText.contains("style=velora"))
-        assertTrue(styleText.contains("custom=map_styles/velora_dark_navi"))
+        assertTrue(styleText.contains("custom=map_styles/velora_dark"))
     }
 }

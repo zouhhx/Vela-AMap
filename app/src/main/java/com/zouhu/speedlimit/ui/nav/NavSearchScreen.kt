@@ -185,6 +185,7 @@ fun NavSearchScreen(
     var recent by remember { mutableStateOf(history.load()) }
 
     val navState by source.state.collectAsStateWithLifecycle()
+    val navMapOverlay by source.mapOverlay.collectAsStateWithLifecycle()
     val tabs by source.routeTabs.collectAsStateWithLifecycle()
     val selectedTab by source.selectedRouteIndex.collectAsStateWithLifecycle()
     val navStatus by source.status.collectAsStateWithLifecycle()
@@ -762,6 +763,7 @@ fun NavSearchScreen(
                             route = navState.route,
                             fitRoute = navState.route.isNotEmpty(),
                             preview = true,
+                            navMapOverlay = navMapOverlay,
                             mapStyle = cruise.mapStyle,
                             modifier = Modifier.fillMaxSize(),
                         )

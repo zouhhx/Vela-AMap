@@ -99,6 +99,10 @@ class AmapNavSource : NavSource {
     private val _carPose = MutableStateFlow(NavCarPose())
     val carPose: StateFlow<NavCarPose> = _carPose.asStateFlow()
 
+    /** Navigation-time traffic ribbon, passed-route progress, and 3D turn-arrow geometry. */
+    private val _mapOverlay = MutableStateFlow(NavMapOverlayState())
+    val mapOverlay: StateFlow<NavMapOverlayState> = _mapOverlay.asStateFlow()
+
     /** Navigation-time interval speed measurement snapshot supplied by AMapNavi. */
     private val _navInterval = MutableStateFlow(CruiseEnforcementSnapshot())
     val navInterval: StateFlow<CruiseEnforcementSnapshot> = _navInterval.asStateFlow()
@@ -125,6 +129,18 @@ class AmapNavSource : NavSource {
 
     private var routeIds: List<Int> = emptyList()
     private var routePaths: List<List<NavPoint>> = emptyList()
+    private var routeGeometries: List<NavRouteGeometry> = emptyList()
+    @Volatile
+    private var activeGeometry: NavRouteGeometry? = null
+    private var overlayRouteRevision = 0
+    @Volatile
+    private var lastCurStep = 0
+    @Volatile
+    private var lastCurLink = 0
+    @Volatile
+    private var lastCurPoint = 0
+    @Volatile
+    private var lastStepRetainDistanceM = 0
     private var routeReady = false
     private var planInFlight = false
     private var pendingPlanCallback: ((Boolean) -> Unit)? = null
@@ -281,8 +297,11 @@ class AmapNavSource : NavSource {
         routeReady = false
         routeIds = emptyList()
         routePaths = emptyList()
+        routeGeometries = emptyList()
+        activeGeometry = null
         _routeTabs.value = emptyList()
         _selectedRouteIndex.value = 0
+        _mapOverlay.value = NavMapOverlayState()
         _status.value = "规划路线中…"
 
         val startPoi = NaviPoi("我的位置", LatLng(sLat, sLng), "")
@@ -313,6 +332,9 @@ class AmapNavSource : NavSource {
         routePaths.getOrNull(index)?.let { pts ->
             _state.update { it.copy(route = pts) }
         }
+        routeGeometries.getOrNull(index)?.let { geo ->
+            publishRouteGeometry(geo, includeTurnArrow = guideActive)
+        }
         runCatching { navi?.selectRouteId(routeIds[index]) }
     }
 
@@ -324,8 +346,11 @@ class AmapNavSource : NavSource {
         routeReady = false
         routeIds = emptyList()
         routePaths = emptyList()
+        routeGeometries = emptyList()
+        activeGeometry = null
         _routeTabs.value = emptyList()
         _selectedRouteIndex.value = 0
+        _mapOverlay.value = NavMapOverlayState()
         _state.value = NavUiState()
         _status.value = ""
     }
@@ -364,6 +389,16 @@ class AmapNavSource : NavSource {
         if (ok) {
             guideActive = true
             emulatorActive = startPlan.naviType == NaviType.EMULATOR
+            lastCurStep = 0
+            lastCurLink = 0
+            lastCurPoint = 0
+            lastStepRetainDistanceM = 0
+            val selectedGeo = routeGeometries.getOrNull(_selectedRouteIndex.value)
+                ?: routeGeometries.firstOrNull()
+                ?: runCatching { instance.naviPath }.getOrNull()?.let(::extractRouteGeometry)
+            if (selectedGeo != null) {
+                publishRouteGeometry(selectedGeo, includeTurnArrow = true)
+            }
             _active.value = true
             _navInterval.value = CruiseEnforcementSnapshot()
             _state.update { it.copy(navState = NavState.TURN, arrived = false, reroute = false, fullView = false) }
@@ -423,8 +458,15 @@ class AmapNavSource : NavSource {
         routeReady = false
         routeIds = emptyList()
         routePaths = emptyList()
+        routeGeometries = emptyList()
+        activeGeometry = null
+        lastCurStep = 0
+        lastCurLink = 0
+        lastCurPoint = 0
+        lastStepRetainDistanceM = 0
         _routeTabs.value = emptyList()
         _selectedRouteIndex.value = 0
+        _mapOverlay.value = NavMapOverlayState()
         _state.value = NavUiState()
         _status.value = ""
     }
@@ -462,6 +504,7 @@ class AmapNavSource : NavSource {
 
             val tabs = ArrayList<RouteTab>(orderedIds.size)
             val paths = ArrayList<List<NavPoint>>(orderedIds.size)
+            val geometries = ArrayList<NavRouteGeometry>(orderedIds.size)
             orderedIds.forEachIndexed { idx, id ->
                 val path: AMapNaviPath = pathsMap[id] ?: return@forEachIndexed
                 val label = path.labels?.takeIf { it.isNotBlank() }
@@ -473,17 +516,20 @@ class AmapNavSource : NavSource {
                     timeSec = path.allTime,
                     lights = path.trafficLightCount,
                 )
-                val pts = path.coordList.orEmpty().map { p -> NavPoint(p.latitude, p.longitude) }
-                paths += pts
+                val geo = extractRouteGeometry(path)
+                geometries += geo
+                paths += geo.points
             }
 
             routeIds = orderedIds
             routePaths = paths
+            routeGeometries = geometries
             routeReady = paths.isNotEmpty()
             _routeTabs.value = tabs
             _selectedRouteIndex.value = 0
             if (paths.isNotEmpty()) {
                 _state.update { it.copy(route = paths[0]) }
+                publishRouteGeometry(geometries[0], includeTurnArrow = guideActive)
                 runCatching { instance?.selectRouteId(orderedIds[0]) }
             }
             _status.value = "算路成功"
@@ -510,6 +556,49 @@ class AmapNavSource : NavSource {
         }
     }
 
+    private fun extractRouteGeometry(path: AMapNaviPath): NavRouteGeometry {
+        val rawSteps = path.steps.orEmpty().map { step ->
+            val rawLinks = step.links.orEmpty().map { link ->
+                RawNavLink(
+                    trafficStatus = link.trafficStatus,
+                    coords = link.coords.orEmpty().map { c -> NavPoint(c.latitude, c.longitude) },
+                )
+            }
+            RawNavStep(iconType = step.iconType, links = rawLinks)
+        }
+        val trafficByLink = HashMap<Int, Int>()
+        path.trafficStatuses.orEmpty().forEach { ts ->
+            trafficByLink[ts.linkIndex] = ts.status
+        }
+        val fallback = path.coordList.orEmpty().map { p -> NavPoint(p.latitude, p.longitude) }
+        return AmapNavRouteVisuals.buildRouteGeometry(
+            steps = rawSteps,
+            fallbackCoords = fallback,
+            trafficByLinkIndex = trafficByLink,
+        )
+    }
+
+    private fun publishRouteGeometry(geo: NavRouteGeometry, includeTurnArrow: Boolean) {
+        activeGeometry = geo
+        overlayRouteRevision += 1
+        val arrow = if (includeTurnArrow) {
+            AmapNavRouteVisuals.extractTurnArrowPoints(
+                geometry = geo,
+                curStep = 0,
+                curStepRetainDistanceM = 0,
+            )
+        } else {
+            emptyList()
+        }
+        _mapOverlay.value = NavMapOverlayState(
+            routeRevision = overlayRouteRevision,
+            routePoints = geo.points,
+            trafficIndices = geo.trafficIndices,
+            passedVertexIndex = 0f,
+            turnArrowPoints = arrow,
+        )
+    }
+
     private val naviListener = object : AMapNaviListener {
         override fun onInitNaviFailure() {
             mainHandler.post { _status.value = "导航初始化失败" }
@@ -523,7 +612,40 @@ class AmapNavSource : NavSource {
             NavTrace.log("AMAP_NAV", "onStartNavi type=$type")
         }
 
-        override fun onTrafficStatusUpdate() = Unit
+        override fun onTrafficStatusUpdate() {
+            if (!guideActive) return
+            mainHandler.post {
+                if (!guideActive) return@post
+                val path = runCatching { navi?.naviPath }.getOrNull() ?: return@post
+                val refreshed = extractRouteGeometry(path)
+                if (refreshed.points.size < 2) return@post
+                activeGeometry = refreshed
+                overlayRouteRevision += 1
+                val pose = _carPose.value
+                val prev = _mapOverlay.value.passedVertexIndex
+                val passed = AmapNavRouteVisuals.computePassedVertexIndex(
+                    geometry = refreshed,
+                    curStep = lastCurStep,
+                    curLink = lastCurLink,
+                    curPoint = lastCurPoint,
+                    carLat = if (pose.valid) pose.lat else 0.0,
+                    carLng = if (pose.valid) pose.lng else 0.0,
+                    previousPassed = prev,
+                )
+                val arrow = AmapNavRouteVisuals.extractTurnArrowPoints(
+                    geometry = refreshed,
+                    curStep = lastCurStep,
+                    curStepRetainDistanceM = lastStepRetainDistanceM,
+                )
+                _mapOverlay.value = NavMapOverlayState(
+                    routeRevision = overlayRouteRevision,
+                    routePoints = refreshed.points,
+                    trafficIndices = refreshed.trafficIndices,
+                    passedVertexIndex = passed,
+                    turnArrowPoints = arrow,
+                )
+            }
+        }
 
         override fun onLocationChange(location: AMapNaviLocation?) {
             if (!guideActive || location == null) return
@@ -536,6 +658,21 @@ class AmapNavSource : NavSource {
             val spd = location.speed
             if (spd.isFinite() && spd >= 0f) {
                 _state.update { it.copy(speedKmh = spd.toInt()) }
+            }
+            val geo = activeGeometry
+            if (geo != null && geo.points.size >= 2) {
+                val nextPassed = AmapNavRouteVisuals.computePassedVertexIndex(
+                    geometry = geo,
+                    curStep = lastCurStep,
+                    curLink = lastCurLink,
+                    curPoint = lastCurPoint,
+                    carLat = lat,
+                    carLng = lng,
+                    previousPassed = _mapOverlay.value.passedVertexIndex,
+                )
+                if (kotlin.math.abs(nextPassed - _mapOverlay.value.passedVertexIndex) >= 0.02f) {
+                    _mapOverlay.update { it.copy(passedVertexIndex = nextPassed) }
+                }
             }
         }
 
@@ -633,6 +770,34 @@ class AmapNavSource : NavSource {
                 arrivalEpoch = System.currentTimeMillis() + remainSec * 1_000L,
             )
             val speedKmh = naviInfo.currentSpeed.coerceAtLeast(0)
+            lastCurStep = naviInfo.curStep
+            lastCurLink = naviInfo.curLink
+            lastCurPoint = naviInfo.curPoint
+            lastStepRetainDistanceM = naviInfo.curStepRetainDistance.coerceAtLeast(0)
+            val geo = activeGeometry
+            if (geo != null && geo.points.size >= 2) {
+                val pose = _carPose.value
+                val passed = AmapNavRouteVisuals.computePassedVertexIndex(
+                    geometry = geo,
+                    curStep = lastCurStep,
+                    curLink = lastCurLink,
+                    curPoint = lastCurPoint,
+                    carLat = if (pose.valid) pose.lat else 0.0,
+                    carLng = if (pose.valid) pose.lng else 0.0,
+                    previousPassed = _mapOverlay.value.passedVertexIndex,
+                )
+                val arrow = AmapNavRouteVisuals.extractTurnArrowPoints(
+                    geometry = geo,
+                    curStep = lastCurStep,
+                    curStepRetainDistanceM = lastStepRetainDistanceM,
+                )
+                _mapOverlay.update {
+                    it.copy(
+                        passedVertexIndex = passed,
+                        turnArrowPoints = arrow,
+                    )
+                }
+            }
             _state.update { cur ->
                 cur.copy(
                     navState = if (cur.arrived) NavState.ARRIVED else NavState.TURN,

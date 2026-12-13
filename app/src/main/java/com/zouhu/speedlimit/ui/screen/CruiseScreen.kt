@@ -89,6 +89,7 @@ import com.zouhu.speedlimit.ui.component.rememberSeverePulseAlpha
 import com.zouhu.speedlimit.ui.component.speedGaugeAngleDeg
 import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.nav.AmapNavSource
+import com.zouhu.speedlimit.data.nav.NavMapOverlayState
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.tts.TtsPlayer
 import com.zouhu.speedlimit.di.AppGraph
@@ -180,6 +181,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     val navActive by navSource.active.collectAsStateWithLifecycle()
     val realNav by navSource.state.collectAsStateWithLifecycle()
     val navCarPose by navSource.carPose.collectAsStateWithLifecycle()
+    val navMapOverlay by navSource.mapOverlay.collectAsStateWithLifecycle()
     val navInterval by navSource.navInterval.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
     val sdkNightMode by navSource.sdkNightMode.collectAsStateWithLifecycle()
@@ -331,6 +333,7 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
             navFullView = navActive && realNav.fullView,
             navCameraHeight = shellSettings.navCameraHeight,
             navCarPose = navCarPose,
+            navMapOverlay = navMapOverlay,
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = resolvedTheme.mapDark,
@@ -590,6 +593,7 @@ private fun MapTransitionLayer(
     navFullView: Boolean = false,
     navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
+    navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
@@ -631,6 +635,7 @@ private fun MapTransitionLayer(
             navFullView = navFullView,
             navCameraHeight = navCameraHeight,
             navCarPose = navCarPose,
+            navMapOverlay = navMapOverlay,
             onFinishExitFullView = onFinishExitFullView,
             onNavUserGesture = onNavUserGesture,
             darkMap = darkMap,
@@ -874,6 +879,7 @@ private fun MapLayerHost(
     navFullView: Boolean = false,
     navCameraHeight: String = com.zouhu.speedlimit.data.nav.NavCameraConfig.MODE_AUTO,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
+    navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
     darkMap: Boolean = false,
@@ -916,6 +922,7 @@ private fun MapLayerHost(
         navFullView = navFullView,
         navCameraHeight = navCameraHeight,
         navCarPose = navCarPose,
+        navMapOverlay = navMapOverlay,
         cameras = target.cameras,
         onFinishExitFullView = onFinishExitFullView,
         onNavUserGesture = onNavUserGesture,

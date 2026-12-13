@@ -3,7 +3,11 @@ package com.zouhu.speedlimit.ui.screen
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.opengl.GLSurfaceView
 import android.os.Build
@@ -112,14 +116,18 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.Marker
 import com.amap.api.maps.model.MarkerOptions
+import com.amap.api.maps.model.NavigateArrow
+import com.amap.api.maps.model.NavigateArrowOptions
 import com.amap.api.maps.model.Polyline
 import com.amap.api.maps.model.PolylineOptions
 import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.BaiduMappers
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
+import com.zouhu.speedlimit.data.nav.AmapNavRouteVisuals
 import com.zouhu.speedlimit.data.nav.AmapNavSource
 import com.zouhu.speedlimit.data.nav.NavCameraConfig
+import com.zouhu.speedlimit.data.nav.NavMapOverlayState
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.NavPoint
@@ -262,6 +270,7 @@ fun MapLayer(
     navFullView: Boolean = false,
     navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
+    navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     cameras: List<CameraInfo> = emptyList(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
@@ -344,6 +353,7 @@ fun MapLayer(
                 navFullView = navFullView,
                 navCameraHeight = navCameraHeight,
                 navCarPose = navCarPose,
+                navMapOverlay = navMapOverlay,
                 cameras = cameras,
                 onFinishExitFullView = onFinishExitFullView,
                 onNavUserGesture = onNavUserGesture,
@@ -479,6 +489,7 @@ private fun LiveAmapView(
     navFullView: Boolean = false,
     navCameraHeight: String = NavCameraConfig.MODE_AUTO,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
+    navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     cameras: List<CameraInfo> = emptyList(),
     onFinishExitFullView: () -> Unit = {},
     onNavUserGesture: () -> Unit = {},
@@ -518,17 +529,57 @@ private fun LiveAmapView(
     val markerIcon = remember(colors.mint) {
         BitmapDescriptorFactory.fromBitmap(locationDot(context, colors.mint.toArgb()))
     }
+    val navCarPuckIcon = remember {
+        BitmapDescriptorFactory.fromBitmap(navCarPuckBitmap(context))
+    }
+    val navCompassIcon = remember(darkMap) {
+        BitmapDescriptorFactory.fromBitmap(navCompassRingBitmap(context, darkMap = darkMap))
+    }
+    val navRouteTextures = remember {
+        listOf(
+            // 0 = UNKNOWN (accent blue)
+            BitmapDescriptorFactory.fromBitmap(
+                navRouteStripBitmap(fillColor = 0xFF1A85FF.toInt(), borderColor = 0xFF0F5BB5.toInt(), withChevron = true),
+            ),
+            // 1 = SMOOTH (green)
+            BitmapDescriptorFactory.fromBitmap(
+                navRouteStripBitmap(fillColor = 0xFF1EC66C.toInt(), borderColor = 0xFF118B49.toInt(), withChevron = true),
+            ),
+            // 2 = SLOW (amber)
+            BitmapDescriptorFactory.fromBitmap(
+                navRouteStripBitmap(fillColor = 0xFFF5A623.toInt(), borderColor = 0xFFBA740B.toInt(), withChevron = true),
+            ),
+            // 3 = JAM (red)
+            BitmapDescriptorFactory.fromBitmap(
+                navRouteStripBitmap(fillColor = 0xFFEB4537.toInt(), borderColor = 0xFFAE2519.toInt(), withChevron = true),
+            ),
+            // 4 = VERY_JAM (deep crimson)
+            BitmapDescriptorFactory.fromBitmap(
+                navRouteStripBitmap(fillColor = 0xFFA61B2A.toInt(), borderColor = 0xFF6E0F19.toInt(), withChevron = true),
+            ),
+        )
+    }
+    val navPassedRouteTexture = remember(darkMap) {
+        val fill = if (darkMap) 0xFF47505E.toInt() else 0xFFB8C2CE.toInt()
+        val border = if (darkMap) 0xFF333A46.toInt() else 0xFF94A0B0.toInt()
+        BitmapDescriptorFactory.fromBitmap(
+            navRouteStripBitmap(fillColor = fill, borderColor = border, withChevron = false),
+        )
+    }
     val endMarkerIcon = remember(colors.red) {
         BitmapDescriptorFactory.fromBitmap(destinationDot(context, colors.red.toArgb()))
     }
     val cameraPinCache = remember(colors.red) { mutableMapOf<Int?, BitmapDescriptor>() }
     val mapHolder = remember { arrayOfNulls<TextureMapView>(1) }
     val markerHolder = remember { arrayOfNulls<Marker>(1) }
+    val compassMarkerHolder = remember { arrayOfNulls<Marker>(1) }
     val endMarkerHolder = remember { arrayOfNulls<Marker>(1) }
     val cameraMarkers = remember { mutableListOf<Marker>() }
     val routeHolder = remember { arrayOfNulls<Polyline>(1) }
+    val turnArrowHolder = remember { arrayOfNulls<NavigateArrow>(1) }
     val lastFollowed = remember { arrayOfNulls<LatLng>(1) }
-    val routeWidth = remember { (6f * context.resources.displayMetrics.density).coerceAtLeast(5f) }
+    val previewRouteWidth = remember { (9f * context.resources.displayMetrics.density).coerceAtLeast(8f) }
+    val navRouteWidth = remember { (16f * context.resources.displayMetrics.density).coerceAtLeast(14f) }
     val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
     val snapshotGeneration = remember { AtomicInteger(0) }
     val fpsBoostGen = remember { AtomicInteger(0) }
@@ -544,9 +595,17 @@ private fun LiveAmapView(
     val dragGen = remember { intArrayOf(0) }
     val lastInteractiveApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastTrafficApplied = remember { arrayOfNulls<Boolean>(1) }
+    val lastBuildingsApplied = remember { arrayOfNulls<Boolean>(1) }
     val lastAppliedStyle = remember { arrayOfNulls<AmapMapStyle.ResolvedStyle>(1) }
     val lastMarkerTarget = remember { arrayOfNulls<LatLng>(1) }
-    val lastRouteRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
+    val lastMarkerNavMode = remember { arrayOfNulls<Boolean>(1) }
+    val lastMarkerAngle = remember { floatArrayOf(Float.NaN) }
+    val lastCompassDark = remember { arrayOfNulls<Boolean>(1) }
+    val lastRouteStyleKey = remember { arrayOf("") }
+    val lastRoutePointsCount = remember { intArrayOf(0) }
+    val lastPassedApplied = remember { floatArrayOf(-1f) }
+    val lastTurnArrowRendered = remember { arrayOfNulls<List<NavPoint>>(1) }
+    val lastTurnArrowDark = remember { arrayOfNulls<Boolean>(1) }
     val lastCameraSignature = remember { arrayOf("") }
     var autoNavRecenterTick by remember { mutableIntStateOf(0) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -635,6 +694,11 @@ private fun LiveAmapView(
                 markerHolder[0]?.remove()
                 markerHolder[0] = null
                 lastMarkerTarget[0] = null
+                lastMarkerNavMode[0] = null
+                lastMarkerAngle[0] = Float.NaN
+                compassMarkerHolder[0]?.remove()
+                compassMarkerHolder[0] = null
+                lastCompassDark[0] = null
                 endMarkerHolder[0]?.remove()
                 endMarkerHolder[0] = null
                 cameraMarkers.forEach { it.remove() }
@@ -642,6 +706,10 @@ private fun LiveAmapView(
                 cameraPinCache.clear()
                 routeHolder[0]?.remove()
                 routeHolder[0] = null
+                turnArrowHolder[0]?.remove()
+                turnArrowHolder[0] = null
+                lastTurnArrowRendered[0] = null
+                lastTurnArrowDark[0] = null
                 if (mapResumed.compareAndSet(true, false)) {
                     view.onPause()
                 }
@@ -1010,6 +1078,16 @@ private fun LiveAmapView(
         }
     }
 
+    // Show soft 3D extruded buildings in tilted 3D driving view; keep home/browse flat for 120 FPS.
+    LaunchedEffect(navActive, navFullView, firstFrame) {
+        val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
+        val show3dBuildings = navActive && !navFullView
+        if (lastBuildingsApplied[0] == show3dBuildings) return@LaunchedEffect
+        if (runCatching { aMap.showBuildings(show3dBuildings) }.isSuccess) {
+            lastBuildingsApplied[0] = show3dBuildings
+        }
+    }
+
     // User-initiated browse recenter.
     LaunchedEffect(recenterKey) {
         if (recenterKey == 0) return@LaunchedEffect
@@ -1222,27 +1300,68 @@ private fun LiveAmapView(
             }
             hasPositionNow.set(hasPosition)
 
-            // Route polyline & red destination dot (both preview and headless active navigation).
+            // Route polyline (traffic-colored textured ribbon + passed-route erasing) & end marker.
+            val effectiveRoute = if (navMapOverlay.routePoints.size >= 2) navMapOverlay.routePoints else route
+            val routeWidthNow = if (navActive && !navFullView) navRouteWidth else previewRouteWidth
+            val routeStyleKey = buildString {
+                append(navMapOverlay.routeRevision)
+                append(':')
+                append(effectiveRoute.size)
+                append(':')
+                append(System.identityHashCode(effectiveRoute))
+                append(':')
+                append(navActive)
+                append(':')
+                append(navFullView)
+                append(':')
+                append(darkMap)
+            }
             val poly = routeHolder[0]
             val endMarker = endMarkerHolder[0]
-            if (lastRouteRendered[0] !== route || ((poly == null || endMarker == null) && route.size >= 2)) {
-                lastRouteRendered[0] = route
-                val routePts = route.map { LatLng(it.lat, it.lng) }.filter {
-                    it.latitude.isFinite() && it.longitude.isFinite() &&
-                        it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+            if (lastRouteStyleKey[0] != routeStyleKey || ((poly == null || endMarker == null) && effectiveRoute.size >= 2)) {
+                lastRouteStyleKey[0] = routeStyleKey
+                val routePts = ArrayList<LatLng>(effectiveRoute.size)
+                val texIndices = ArrayList<Int>(effectiveRoute.size)
+                val overlayTraffic = navMapOverlay.trafficIndices
+                val alignTraffic = navMapOverlay.routePoints.size == effectiveRoute.size &&
+                    overlayTraffic.size == effectiveRoute.size
+                effectiveRoute.forEachIndexed { idx, pt ->
+                    if (pt.lat.isFinite() && pt.lng.isFinite() &&
+                        pt.lat in -90.0..90.0 && pt.lng in -180.0..180.0
+                    ) {
+                        routePts += LatLng(pt.lat, pt.lng)
+                        val statusIdx = if (alignTraffic) {
+                            overlayTraffic[idx].coerceIn(0, navRouteTextures.lastIndex)
+                        } else {
+                            AmapNavRouteVisuals.TRAFFIC_UNKNOWN
+                        }
+                        texIndices += statusIdx
+                    }
                 }
                 if (routePts.size >= 2) {
-                    if (poly == null) {
-                        routeHolder[0] = aMap.addPolyline(
-                            PolylineOptions()
-                                .addAll(routePts)
-                                .width(routeWidth)
-                                .color(colors.mint.toArgb())
-                                .zIndex(5f),
-                        )
+                    poly?.remove()
+                    val maxIdx = (routePts.size - 1).toFloat()
+                    val passed = if (navActive) {
+                        navMapOverlay.passedVertexIndex.coerceIn(0f, maxIdx)
                     } else {
-                        poly.points = routePts
+                        0f
                     }
+                    val opts = PolylineOptions()
+                        .addAll(routePts)
+                        .width(routeWidthNow)
+                        .setUseTexture(true)
+                        .setCustomTextureList(navRouteTextures)
+                        .setCustomTextureIndex(texIndices)
+                        .lineCapType(PolylineOptions.LineCapType.LineCapRound)
+                        .lineJoinType(PolylineOptions.LineJoinType.LineJoinRound)
+                        .zIndex(5f)
+                    if (navActive) {
+                        opts.setEraseTexture(true, navPassedRouteTexture)
+                        opts.setShownRange(passed, maxIdx)
+                    }
+                    routeHolder[0] = aMap.addPolyline(opts)
+                    lastRoutePointsCount[0] = routePts.size
+                    lastPassedApplied[0] = passed
                     val endPt = routePts.last()
                     if (endMarker == null) {
                         endMarkerHolder[0] = aMap.addMarker(
@@ -1259,8 +1378,73 @@ private fun LiveAmapView(
                 } else {
                     poly?.remove()
                     routeHolder[0] = null
+                    lastRoutePointsCount[0] = 0
+                    lastPassedApplied[0] = -1f
                     endMarker?.remove()
                     endMarkerHolder[0] = null
+                }
+            } else if (navActive && poly != null && lastRoutePointsCount[0] >= 2) {
+                val maxIdx = (lastRoutePointsCount[0] - 1).toFloat()
+                val passed = navMapOverlay.passedVertexIndex.coerceIn(0f, maxIdx)
+                if (abs(passed - lastPassedApplied[0]) >= 0.02f) {
+                    runCatching { poly.setShownRange(passed, maxIdx) }
+                    lastPassedApplied[0] = passed
+                }
+            }
+
+            // 3D intersection turn arrow (NavigateArrow) bending across the upcoming maneuver.
+            val desiredArrowPts = if (navActive && !navFullView) {
+                navMapOverlay.turnArrowPoints
+            } else {
+                emptyList()
+            }
+            val currentArrow = turnArrowHolder[0]
+            if (desiredArrowPts.size < 2) {
+                if (currentArrow != null) {
+                    currentArrow.remove()
+                    turnArrowHolder[0] = null
+                }
+                lastTurnArrowRendered[0] = null
+                lastTurnArrowDark[0] = null
+            } else if (
+                lastTurnArrowRendered[0] != desiredArrowPts ||
+                lastTurnArrowDark[0] != darkMap ||
+                currentArrow == null
+            ) {
+                val arrowLatLngs = desiredArrowPts.mapNotNull { pt ->
+                    if (pt.lat.isFinite() && pt.lng.isFinite() &&
+                        pt.lat in -90.0..90.0 && pt.lng in -180.0..180.0
+                    ) {
+                        LatLng(pt.lat, pt.lng)
+                    } else {
+                        null
+                    }
+                }
+                if (arrowLatLngs.size >= 2) {
+                    if (currentArrow != null && lastTurnArrowDark[0] == darkMap) {
+                        runCatching { currentArrow.points = arrowLatLngs }
+                    } else {
+                        currentArrow?.remove()
+                        val sideColor = if (darkMap) 0xFF3A8CFF.toInt() else 0xFF1368CF.toInt()
+                        turnArrowHolder[0] = runCatching {
+                            aMap.addNavigateArrow(
+                                NavigateArrowOptions()
+                                    .addAll(arrowLatLngs)
+                                    .width(navRouteWidth * 0.72f)
+                                    .topColor(android.graphics.Color.WHITE)
+                                    .sideColor(sideColor)
+                                    .set3DModel(true)
+                                    .zIndex(12f)
+                                    .visible(true),
+                            )
+                        }.getOrNull()
+                    }
+                    lastTurnArrowRendered[0] = desiredArrowPts
+                    lastTurnArrowDark[0] = darkMap
+                } else {
+                    currentArrow?.remove()
+                    turnArrowHolder[0] = null
+                    lastTurnArrowRendered[0] = null
                 }
             }
 
@@ -1300,32 +1484,90 @@ private fun LiveAmapView(
                 }
             }
 
-            // Car position marker (prefers AMapNavi road-snapped pose during active navigation).
+            // Car position marker (3D arrow puck + true-North compass ring in nav, blue dot in browse).
             val target = if (navActive && navCarPose.valid) {
                 LatLng(navCarPose.lat, navCarPose.lng)
             } else {
                 mapTargetGcj02(latitude, longitude)
             }
             val marker = markerHolder[0]
+            val compassMarker = compassMarkerHolder[0]
             if ((!hasPosition && !navCarPose.valid) || target == null) {
                 marker?.remove()
                 markerHolder[0] = null
                 lastMarkerTarget[0] = null
+                lastMarkerNavMode[0] = null
+                lastMarkerAngle[0] = Float.NaN
+                compassMarker?.remove()
+                compassMarkerHolder[0] = null
+                lastCompassDark[0] = null
                 return@AndroidView
             }
+
+            // True-North compass ring surrounds the car puck during 3D driving view.
+            val showCompass = navActive && !navFullView
+            if (showCompass) {
+                if (compassMarker == null) {
+                    compassMarkerHolder[0] = aMap.addMarker(
+                        MarkerOptions()
+                            .position(target)
+                            .icon(navCompassIcon)
+                            .anchor(0.5f, 0.5f)
+                            .rotateAngle(0f)
+                            .zIndex(13f)
+                            .setFlat(true),
+                    )
+                    lastCompassDark[0] = darkMap
+                } else {
+                    if (lastMarkerTarget[0] != target) {
+                        compassMarker.position = target
+                    }
+                    if (lastCompassDark[0] != darkMap) {
+                        compassMarker.setIcon(navCompassIcon)
+                        lastCompassDark[0] = darkMap
+                    }
+                }
+            } else if (compassMarker != null) {
+                compassMarker.remove()
+                compassMarkerHolder[0] = null
+                lastCompassDark[0] = null
+            }
+
+            val desiredAngle = if (navActive && navCarPose.valid) {
+                AmapNavRouteVisuals.toAmapMarkerRotateAngle(navCarPose.bearing)
+            } else {
+                0f
+            }
+            val desiredIcon = if (navActive) navCarPuckIcon else markerIcon
+            val desiredZ = if (navActive) 14f else 10f
             if (marker == null) {
                 markerHolder[0] = aMap.addMarker(
                     MarkerOptions()
                         .position(target)
-                        .icon(markerIcon)
+                        .icon(desiredIcon)
                         .anchor(0.5f, 0.5f)
-                        .zIndex(10f)
+                        .rotateAngle(desiredAngle)
+                        .zIndex(desiredZ)
                         .setFlat(true),
                 )
                 lastMarkerTarget[0] = target
-            } else if (lastMarkerTarget[0] != target) {
-                marker.position = target
-                lastMarkerTarget[0] = target
+                lastMarkerNavMode[0] = navActive
+                lastMarkerAngle[0] = desiredAngle
+            } else {
+                if (lastMarkerNavMode[0] != navActive) {
+                    marker.setIcon(desiredIcon)
+                    marker.zIndex = desiredZ
+                    lastMarkerNavMode[0] = navActive
+                    marker.rotateAngle = desiredAngle
+                    lastMarkerAngle[0] = desiredAngle
+                } else if (!lastMarkerAngle[0].isFinite() || abs(desiredAngle - lastMarkerAngle[0]) >= 0.4f) {
+                    marker.rotateAngle = desiredAngle
+                    lastMarkerAngle[0] = desiredAngle
+                }
+                if (lastMarkerTarget[0] != target) {
+                    marker.position = target
+                    lastMarkerTarget[0] = target
+                }
             }
         },
     )
@@ -1359,6 +1601,197 @@ private fun locationDot(context: Context, color: Int): Bitmap {
     paint.strokeWidth = center * 0.18f
     paint.color = android.graphics.Color.WHITE
     canvas.drawCircle(center, center, center * 0.54f, paint)
+    return bitmap
+}
+
+/**
+ * 3D-styled navigation car puck: soft radial shadow, crisp white circular disc with subtle
+ * bevel shading, and a two-tone faceted directional arrow pointing upward (North at 0 deg).
+ */
+private fun navCarPuckBitmap(context: Context): Bitmap {
+    val d = context.resources.displayMetrics.density
+    val size = (58 * d).toInt().coerceAtLeast(48)
+    val bitmap = createBitmap(size, size)
+    val canvas = AndroidCanvas(bitmap)
+    val cx = size / 2f
+    val cy = size / 2f
+    val discR = 19.5f * d
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Soft radial drop shadow beneath the puck.
+    paint.shader = RadialGradient(
+        cx,
+        cy + 1.5f * d,
+        discR + 7.5f * d,
+        intArrayOf(0x4A000000, 0x22000000, 0x00000000),
+        floatArrayOf(0.58f, 0.80f, 1f),
+        Shader.TileMode.CLAMP,
+    )
+    canvas.drawCircle(cx, cy + 1.5f * d, discR + 7.5f * d, paint)
+    paint.shader = null
+
+    // White circular disc with subtle top-to-bottom lighting gradient.
+    paint.shader = LinearGradient(
+        cx,
+        cy - discR,
+        cx,
+        cy + discR,
+        0xFFFFFFFF.toInt(),
+        0xFFECEFF4.toInt(),
+        Shader.TileMode.CLAMP,
+    )
+    canvas.drawCircle(cx, cy, discR, paint)
+    paint.shader = null
+
+    // Crisp outer rim stroke.
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 1.1f * d
+    paint.color = 0x28000000
+    canvas.drawCircle(cx, cy, discR - paint.strokeWidth / 2f, paint)
+
+    // Two-tone faceted navigation chevron arrow centered in the puck (pointing up).
+    val tipY = cy - discR * 0.56f
+    val tailY = cy + discR * 0.44f
+    val notchY = cy + discR * 0.21f
+    val wingX = discR * 0.44f
+
+    val leftWing = AndroidPath().apply {
+        moveTo(cx, tipY)
+        lineTo(cx - wingX, tailY)
+        lineTo(cx, notchY)
+        close()
+    }
+    val rightWing = AndroidPath().apply {
+        moveTo(cx, tipY)
+        lineTo(cx + wingX, tailY)
+        lineTo(cx, notchY)
+        close()
+    }
+    paint.style = Paint.Style.FILL
+    paint.color = 0xFF3A424E.toInt()
+    canvas.drawPath(leftWing, paint)
+    paint.color = 0xFF7B8594.toInt()
+    canvas.drawPath(rightWing, paint)
+    return bitmap
+}
+
+/**
+ * True-North flat compass ring surrounding the navigation car puck (`rotateAngle = 0`).
+ * Revolves naturally with the 3D driving camera heading to indicate real world N/E/S/W.
+ */
+private fun navCompassRingBitmap(context: Context, darkMap: Boolean): Bitmap {
+    val d = context.resources.displayMetrics.density
+    val size = (122 * d).toInt().coerceAtLeast(96)
+    val bitmap = createBitmap(size, size)
+    val canvas = AndroidCanvas(bitmap)
+    val cx = size / 2f
+    val cy = size / 2f
+    val ringR = 40f * d
+
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * d
+        color = if (darkMap) 0x55E6ECF5 else 0x42242C38
+    }
+    canvas.drawCircle(cx, cy, ringR, ringPaint)
+
+    // Subtle 45-degree minor ticks.
+    val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * d
+        strokeCap = Paint.Cap.ROUND
+        color = if (darkMap) 0x6CE6ECF5 else 0x52242C38
+    }
+    val diag = 0.70710677f
+    val innerT = ringR - 2.5f * d
+    val outerT = ringR + 2.5f * d
+    for (sx in listOf(-1f, 1f)) {
+        for (sy in listOf(-1f, 1f)) {
+            canvas.drawLine(
+                cx + sx * diag * innerT,
+                cy + sy * diag * innerT,
+                cx + sx * diag * outerT,
+                cy + sy * diag * outerT,
+                tickPaint,
+            )
+        }
+    }
+
+    val labelR = ringR + 10.5f * d
+    val textColor = if (darkMap) 0xFFE6ECF5.toInt() else 0xFF2B3340.toInt()
+    val northColor = if (darkMap) 0xFFFF6B5E.toInt() else 0xFFD93829.toInt()
+    val haloColor = if (darkMap) 0xD011161F.toInt() else 0xE6FFFFFF.toInt()
+
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f * d
+        strokeJoin = Paint.Join.ROUND
+        color = haloColor
+        textAlign = Paint.Align.CENTER
+        textSize = 11.5f * d
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        textAlign = Paint.Align.CENTER
+        textSize = 11.5f * d
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    val fm = textPaint.fontMetrics
+    val baselineShift = -(fm.ascent + fm.descent) / 2f
+
+    fun drawCardinal(label: String, x: Float, y: Float, color: Int) {
+        canvas.drawText(label, x, y + baselineShift, haloPaint)
+        textPaint.color = color
+        canvas.drawText(label, x, y + baselineShift, textPaint)
+    }
+
+    drawCardinal("北", cx, cy - labelR, northColor)
+    drawCardinal("南", cx, cy + labelR, textColor)
+    drawCardinal("西", cx - labelR, cy, textColor)
+    drawCardinal("东", cx + labelR, cy, textColor)
+    return bitmap
+}
+
+/**
+ * Vertical repeating ribbon texture for AMap `Polyline` (`y = 0` points forward along the route):
+ * anti-aliased edge padding, darker side borders, traffic fill, and crisp white forward chevron.
+ */
+private fun navRouteStripBitmap(
+    fillColor: Int,
+    borderColor: Int,
+    withChevron: Boolean,
+): Bitmap {
+    val w = 64
+    val h = 128
+    val bitmap = createBitmap(w, h)
+    val canvas = AndroidCanvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Outer darker border band (with 4px transparent margin on left/right for clean GL AA).
+    paint.style = Paint.Style.FILL
+    paint.color = borderColor
+    canvas.drawRect(4f, 0f, (w - 4).toFloat(), h.toFloat(), paint)
+
+    // Inner traffic fill band.
+    paint.color = fillColor
+    canvas.drawRect(11f, 0f, (w - 11).toFloat(), h.toFloat(), paint)
+
+    if (withChevron) {
+        val chevron = AndroidPath().apply {
+            moveTo(20f, 76f)
+            lineTo(32f, 50f)
+            lineTo(44f, 76f)
+        }
+        val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 5.4f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = 0xEBFFFFFF.toInt()
+        }
+        canvas.drawPath(chevron, chevronPaint)
+    }
     return bitmap
 }
 
