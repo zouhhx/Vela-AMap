@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
 
-> 基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
 > 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -8,10 +8,12 @@
 
 ## 1. 仓库隔离、安全与诚实验证铁律
 
-1. **唯一可修改仓库**：所有高德实验版代码与文档改动仅限高德实验版独立仓库；**严禁触碰**正式版（百度版）仓库的任何文件、分支或未跟踪文件。
+1. **唯一可修改仓库**：工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`），所有高德实验版代码与文档改动仅限 `Velora-AMap/`；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 或工作区根目录 `README.md`。
 2. **双开共存独立沙盒**：固定 `applicationId = "com.zouhu.speedlimit.amap"` 与应用名 `Velora AMap`（`namespace` 保持 `com.zouhu.speedlimit`），与正式版 `com.zouhu.speedlimit` 同机共存安装、数据互不覆盖；**不要改包名或签名**，否则高德 Android Key 鉴权失效。
 3. **保护工作区与本地配置**：严禁随意 `git reset --hard` 或 `git clean -x`，务必保留 `.gitignore` 内的 `local.properties`。
-4. **零密钥与零绝对路径**：Git 源码、文档、提交说明严禁写入真实 Key / AK / 密码或个人本机绝对路径；调试包含本机 `local.properties` 凭据，**仅供个人真机测试，严禁外发**。
+4. **源码零密钥、零绝对路径与 Beta 公开包策略**：
+   - **源码仓铁律（永不妥协）**：`local.properties` 永不入库，Git 源码、文档、提交说明严禁写入真实 Key / AK / 密码或个人本机绝对路径；
+   - **Beta 发行包现行策略（如实记录）**：`v1.0.0-beta` 阶段采用 debug-keystore 签名，并在 GitHub Releases 公开发布临时内置体验用高德 + MiMo Key 的安装包，方便零配置安装试用（用户可在设置页覆盖为自有 Key）；正式版 `v1.0.0` 转正前的独立 Release 签名与个人 Key 配额风控策略见 `OPEN_QUESTIONS.md`（`AQ-04`、`AQ-07`）。
 5. **诚实证据纪律**：任何未经对应层级实测的表现一律如实标注【未验证】；编译通过、单测绿、室内模拟 ≠ 实车/真实道路可用；外部 SDK 能力与回调签名必须以实装 AAR/JAR 字节码和官方文档为准，严禁臆测。
 6. **Debug 源码与单测隔离**：`app/src/debug/java/com/zouhu/speedlimit/diag/**` 与 `app/src/testDebug/java/com/zouhu/speedlimit/diag/**` 已通过 `.gitignore` 白名单纳入 Git；凡依赖 Debug 专属类的单测必须放 `app/src/testDebug/`，不得破坏 `testReleaseUnitTest`。
 
@@ -21,7 +23,7 @@
 
 | 编号 | 决策项 | 现行结论 | 状态 |
 |---|---|---|---|
-| **D-01** | 代码隔离方式 | 彻底物理复制为独立本地 Git 仓库，正式版零痕迹；手机端 `com.zouhu.speedlimit.amap` 共存安装 | ✅ 已落地 |
+| **D-01** | 代码隔离方式 | 彻底物理切出为独立公开 Git 仓库 `Velora-AMap/`（远端 `https://github.com/zouhhx/Velora-AMap.git`），与 `Velora-Baidu/`、`Velora-Web/` 平级隔离；手机端 `com.zouhu.speedlimit.amap` 共存安装 | ✅ 已落地 |
 | **D-02** | SDK 与数据路线 | **全高德**：移除全部百度 SDK、RxJava 1.3.8、Glide 4.16.0，统一使用高德合包 `navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`（原生 16 KB 对齐） | ✅ 已落地 |
 | **D-03** | 高德 Key 配置 | 个人实名账号绑定 `com.zouhu.speedlimit.amap` + 本机签名 SHA-1，凭据仅存 gitignored `local.properties`（并支持设置页加密覆盖） | ✅ 已配置 |
 | **D-04** | 无头导航架构（无 `AMapNaviView`） | 坚持不挂高德内置 `AMapNaviView`；保留自有单 `TextureMapView` + 自绘导航图层（`AmapNavRouteVisuals`）+ 现有 `NavHud` + MiMo `TtsPlayer`；**严禁重建/条件移除 `TextureMapView`** | ✅ 已落地 |

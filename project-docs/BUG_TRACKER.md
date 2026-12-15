@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -23,7 +23,7 @@
 | 编号 | 项 | 状态 | 说明 |
 |---|---|---|---|
 | **AMAP-GAP-01** | 导航态常态道路限速字段来源待实车确认 | 🟡 待实车 | `AmapNavSource` 当前从 `NaviInfo` 提取导航态限速/电子眼与 `updateIntervalCameraInfo` 区间状态；真实道路下常态道路限速的下发覆盖率与稳定性【未验证】。 |
-| **AMAP-GAP-02** | 正式版（Release）未开放 7 连点诊断入口 | ℹ️ 暂保持 Debug 专属 | 高德实验版目前仅供个人 Debug 真机折腾，`AmapDiagActivity` 与 `AmapEmulatorNavActivity` 位于 `app/src/debug/`；若未来计划打个人 Release 包长期随车使用，需按 `OPEN_QUESTIONS.md` 决定是否迁移诊断页至 `main`。 |
+| **AMAP-GAP-02** | 正式版（Release）未开放 7 连点诊断入口 | ℹ️ 暂保持 Debug 专属 | 当前 `v1.0.0-beta` 发布包为 debug-keystore 签名的 Debug 构型（7 连点版本号可唤出 4 项开发者工具），`AmapDiagActivity` 与 `AmapEmulatorNavActivity` 位于 `app/src/debug/`；转正 `v1.0.0` 切 Release 构建前，需按 `OPEN_QUESTIONS.md`（`AQ-04`）决定将 `AmapDiagActivity` 迁入 `main` 并隔离 `ProbeActivity`。 |
 
 ---
 
@@ -38,8 +38,8 @@
 | **AMAP-NAV-01** | 进导航静止初始朝向与白箭头方向（`51256d0`） | 🟡 单测通过 / 室内【未验证】 | 原地 `0 km/h` 进导航，相机与 3D 车标立刻朝向规划路线切线方向（不被 GPS `0°`/漂移带偏），宽幅路况色带白箭头朝行驶前方。 |
 | **AMAP-NAV-02** | 导航「总览 ↔ 跟随 / 回正」与 3D 前瞻偏移（`51256d0`） | 🟡 单测通过 / 室内【未验证】 | `520ms` 指数缩放耦合滑行是否丝滑、无乱甩、无中途整屏空白；低/自动/高视角下车标稳定在屏幕下方 ~70% 且不被底部 ETA 卡片遮挡；单指拖图后浮现「回正」与 6s 自动回正正常。 |
 | **AMAP-NAV-03** | 精简语音中途连播 & 结构化车道高亮（`e52e549`） | 🟡 单测通过 / 模拟导航【未验证】 | 通过 `AmapEmulatorNavActivity` 跑完多路口路线：精简语音跨多节点连续播报不被 1 Hz 距离刷新取消；高德原生语音无双播；`AMapLaneInfo` 推荐车道高亮稳定显示、不被废弃三参回调清空；路口 3D 转向箭头（`NavigateArrow`）与已走路线置灰（`setEraseTexture`）正常。 |
-| **AMAP-MAP-01** | 深色模式退出导航 & 快捷菜单跨模式切换（本轮修复） | ✅ 浅色夜间退出 4/4 已室内真机确认 / 🟡 深色模式与快捷菜单【未验证】 | 全局深色模式下退出导航（`velora:6 → velora_dark`）以及 `MapChrome` 右下角从「高德导航 / 高德标准(夜间)」切回「极简自定义」均稳定生效且无高德标准底图闪现。 |
-| **AMAP-MAP-02** | 冷启动小地图首显与同城短途预览（`30b6e5e` + 本轮） | ✅ 长途 4/4 已室内真机确认 / 🟡 冷启动速度与短途预览【未验证】 | 冷启动首屏小地图不再被边缘截图阻塞、快速平滑呈现；5 km 内短途路线预览在 ~0.5s 内掀开且切换「推荐 ↔ 省钱」卡片、切换子 POI 芯片无异常。 |
+| **AMAP-MAP-01** | 深色模式退出导航 & 快捷菜单跨模式切换（`7fe4efd`） | ✅ 浅色夜间退出 4/4 已室内真机确认 / 🟡 深色模式与快捷菜单【未验证】 | 全局深色模式下退出导航（`velora:6 → velora_dark`）以及 `MapChrome` 右下角从「高德导航 / 高德标准(夜间)」切回「极简自定义」均稳定生效且无高德标准底图闪现。 |
+| **AMAP-MAP-02** | 冷启动小地图首显与同城短途预览（`30b6e5e` + `7fe4efd`） | ✅ 长途 4/4 已室内真机确认 / 🟡 冷启动速度与短途预览【未验证】 | 冷启动首屏小地图不再被边缘截图阻塞、快速平滑呈现；5 km 内短途路线预览在 ~0.5s 内掀开且切换「推荐 ↔ 省钱」卡片、切换子 POI 芯片无异常。 |
 
 ### 3.2 待真实道路 / 实车路测（P1，当前无车，长期【未验证】）
 
@@ -58,5 +58,5 @@
 |---|---|---|
 | **AMAP-FIX-01** | 小地图展开/收起与大地图拖动卡顿 | ✅ `68dbdc1` 统一 `16.8f` 缩放 + 零 Offscreen `MapFeatherCurtains` + 离布局常驻 + 事件驱动 `RENDERMODE_CONTINUOUSLY`，室内真机确认 120 FPS 丝滑。 |
 | **AMAP-FIX-02** | 夜间自定义导航刺眼白路与日间光照白楼 | ✅ `30b6e5e` 夜间导航（`navActive && darkMap`）直切内置 `MAP_TYPE_NAVI_NIGHT`，室内真机确认清晰不刺眼。 |
-| **AMAP-FIX-03** | 退出夜间导航闪现高德标准底图 / 单阶段退化 | ✅ 本轮工作区恢复两阶段保护 + 同步抓 `TextureView` 冻帧遮罩 + `FadeOutSpec` 淡出，2026-12-13 室内真机 4/4 `twoPhase ok=true frame=true` 确认零闪现、稳定切回 `velora_light`。 |
-| **AMAP-FIX-04** | 路线预览页地图分块逐批加载 & 冷缓存长途半屏露馅 | ✅ 本轮工作区 `NavSearchScreen` 中性遮罩 + `MapScreen` `moveCamera` 直跳 + 连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 兜底），2026-12-13 室内真机 4/4 冷缓存跨省（昆山南/徐州站/武汉/郑州）全部 `complete=true` 一次性呈现。 |
+| **AMAP-FIX-03** | 退出夜间导航闪现高德标准底图 / 单阶段退化 | ✅ `7fe4efd` 恢复两阶段保护 + 同步抓 `TextureView` 冻帧遮罩 + `FadeOutSpec` 淡出，2026-12-13 室内真机 4/4 `twoPhase ok=true frame=true` 确认零闪现、稳定切回 `velora_light`。 |
+| **AMAP-FIX-04** | 路线预览页地图分块逐批加载 & 冷缓存长途半屏露馅 | ✅ `7fe4efd` `NavSearchScreen` 中性遮罩 + `MapScreen` `moveCamera` 直跳 + 连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 兜底），2026-12-13 室内真机 4/4 冷缓存跨省（昆山南/徐州站/武汉/郑州）全部 `complete=true` 一次性呈现。 |

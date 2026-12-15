@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`3.1.1-amap.1`（`versionCode 40`，2026-12-13 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -15,10 +15,18 @@
 
 ---
 
-## 2. 待产品 / 工程决策（❓ 按需拍板）
+## 2. 正式版 `v1.0.0` 前高优待决策（🔴 需拍板）
 
 | 编号 | 事项 | 状态 | 候选项与考量 |
 |---|---|---|---|
-| **AQ-04** | 是否将 `AmapDiagActivity` 等诊断入口像正式版 v3.1.2 那样开放到 Release 构建（7 连点版本号）并补齐 `tools/release-apk.ps1` | ❓ 待决策 | 当前实验版仅供个人 Debug 包测试，诊断与模拟导航留在 `app/src/debug/` 很干净；若未来计划打个人 Release 包长期随车使用，可参考正式版 v3.1.2 将 `AmapDiagActivity` + 轮转落盘迁入 `main` 并提供一键 Release 打包脚本。 |
-| **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码是否清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；保留暂不影响 APK 体积与性能，可在实验版路线完全定型后再批量清理。 |
-| **AQ-06** | 高德实验版与正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定高德版是长期作为独立实验分支并行，还是逐步成为主力路线。 |
+| **AQ-04** | 切换独立 Release keystore、补齐 `tools/release-apk.ps1` 与诊断入口迁入 `main` | 🔴 正式版前必决 | 当前 `v1.0.0-beta` 仍以 debug-keystore 签名发布，`AmapDiagActivity` 等诊断工具留在 `app/src/debug/`。转正 `v1.0.0` 前需拍板：① 切独立 Release keystore（并先在高德控制台增补新 SHA-1）；② 补齐类似 `Velora-Baidu/` 的 `tools/release-apk.ps1` 一键发布脚本；③ 将 `AmapDiagActivity`（7 连点版本号唤出，配轮转落盘）迁入 `main`，同时将 `ProbeActivity` 等纯开发探针严格隔离在 `debug`。 |
+| **AQ-07** | 公开包内置个人高德 Key 与 MiMo Key 的长期配额与风控策略 | 🔴 正式版前必决 | 当前 `v1.0.0-beta` 公开体验包为降低上手门槛临时内置个人高德 Key 与 MiMo Key（用户可在设置页覆盖自有 Key）。但高德个人搜索配额仅 **5,000 次/月**且 MiMo 存在个人额度/滥用风险；转正 `v1.0.0` 前需拍板长期策略：转为默认不内置密钥（用户自填 Key）、设置独立配额/限流保护，或仅在受控测试通道内置。 |
+
+---
+
+## 3. 中低优先级待决策 / 长期观察（⏸ 按需拍板）
+
+| 编号 | 事项 | 状态 | 候选项与考量 |
+|---|---|---|---|
+| **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码及 `app/build.gradle` 旧 `buildConfigField` 清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；为保休眠源码编译，`app/build.gradle` 暂保留对应 `buildConfigField`。保留暂不影响 APK 体积与性能，可在实验版路线完全定型后再批量清理。 |
+| **AQ-06** | 高德实验版与百度正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定 `Velora-AMap` 是长期作为独立分支与 `Velora-Baidu` 并行，还是逐步成为主力路线。 |

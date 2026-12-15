@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora AMap 真实技术架构
 
-> 基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---

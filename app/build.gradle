@@ -5,8 +5,8 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.serialization'
 }
 
-// The Android map AK is bound to package name + signing SHA1 at Baidu's console.
-// Keep it out of source control: local.properties is gitignored.
+// The AMap Android Key is bound to applicationId + signing SHA-1 in the AMap console.
+// Keep all credentials out of source control: local.properties is gitignored.
 def baiduMapAk = ''
 def amapApiKey = ''
 def mimoApiKey = ''
@@ -41,22 +41,19 @@ android {
         buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
         buildConfigField "boolean", "AMAP_ENABLED", amapApiKey ? "true" : "false"
         buildConfigField "String", "AMAP_API_KEY", "\"${amapApiKey}\""
-        // Build-time fallbacks for an open-source checkout. Users can override the
-        // two AKs and the MiMo key from Settings; these values are only used when
-        // no local override is stored. Never commit local.properties.
+        // Build-time fallbacks injected from gitignored local.properties (never commit it).
+        // Runtime values can be overridden in Settings; legacy Baidu fields are kept only
+        // while dormant provider/baidu sources remain in the repo (see OPEN_QUESTIONS AQ-05).
         buildConfigField "String", "BAIDU_MAP_AK", "\"${baiduMapAk}\""
-        // Direct MiMo TTS: user has no gateway; key is injected from gitignored
-        // local.properties for this personal build. Never distribute this APK.
+        // Direct MiMo TTS fallback key injected from gitignored local.properties.
+        // Public beta builds may embed a trial key; users can override it in Settings.
         buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
-        // Server AK for Horizon/HTTP cruise/lamp. Advanced services need a
-        // separate Baidu ticket; this is distinct from the Android map AK.
+        // Legacy dormant Baidu fields (unused by the active AMap runtime; tracked in AQ-05).
         buildConfigField "String", "HORIZON_AK", "\"${horizonAk}\""
-        // Optional: current Baidu endpoints authenticate with AK only. Kept as a
-        // build-time fallback for users who need an SK signing flow later.
         buildConfigField "String", "HORIZON_SK", "\"${horizonSk}\""
 
         ndk {
-            // Baidu ships ~19 MB of native map libs per ABI; ship arm64 only.
+            // Ship arm64-v8a only (all 9 AMap native .so libraries are 16 KB page aligned).
             abiFilters 'arm64-v8a'
         }
     }

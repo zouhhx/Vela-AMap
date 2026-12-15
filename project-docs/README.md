@@ -1,8 +1,8 @@
 # Velora AMap 项目文档
 
 > 本目录是 **Velora AMap（全高德实验版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`3.1.1-amap.1`（`versionCode 40`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-13**（同步 `cc67f66` → M10 全部演进：路线预览双确认遮罩、退出夜间导航冻帧两阶段遮罩与 `project-docs/` 重构）。
+> 当前版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
+> 最后核对时间：**2026-12-15**（同步至公开仓 `main` 基线 `519e5fd` / 最新 Tag `v1.0.0-beta (c47d7be)`，含 `7fe4efd` M10 与 `e0804d6` → `519e5fd` M11 公开仓发布演进）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -10,7 +10,7 @@
 
 ## 1. 项目是什么
 
-**Velora AMap** 是 Velora 的独立高德实验版 Android GPS 限速巡航/测速 App（基于正式版 `v3.1.1 / 91d5912` 独立物理切出，独立本地 Git 仓库，与正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
+**Velora AMap** 是 Velora 的独立高德实验版 Android GPS 限速巡航/测速 App（基于百度正式版 `v3.1.1 / 91d5912` 独立物理切出，独立公开 Git 仓库 `https://github.com/zouhhx/Velora-AMap.git`，与百度正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
 
 - **全高德链路**：彻底移除百度地图/导航/搜索 SDK、RxJava 1.3.8 与 Glide 4.16.0，统一接入高德一体化合包 `navi-3dmap-location-search` `11.3.100`（9/9 个 `arm64-v8a/*.so` 原生 16 KB 对齐）；
 - **核心产品聚焦**：延续 Velora Apple 式极简克制设计系统（`DESIGN_SYSTEM.md`），坚持**限速对象三分**、**提示与警示彻底划清**（标红与全屏四边红光闪烁唯一依据活跃测速电子眼或区间测速自身限速）、**无超速提示音**、全局外观模式与夜间防眩目联动；
@@ -23,12 +23,12 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
-| 版本 | `versionName "3.1.1-amap.1"` / `versionCode 40` |
-| 代码基线 | M10 基线（继 `51256d0`，含路线预览双确认遮罩、退导航冻帧两阶段修复与完整文档重构；独立本地仓库，无远端） |
-| 正式版隔离 | 与正式版仓库完全物理隔离，本仓库任何改动**绝不触碰**正式版仓库 |
+| 版本 | `versionName "1.0.0-beta"` / `versionCode 41`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`main` 基线 `519e5fd`（已含 M10 `7fe4efd` 及 M11 `e0804d6` → `519e5fd` 公开仓整理与发布） |
+| 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**370 total / 368 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**356 total / 354 passed / 2 skipped / 0 failures**；`assembleDebug` 通过；16 KB 对齐 **9/9 OK** |
-| 调试包 | `<工作区>/app/build/outputs/apk/debug/app-debug.apk`（含本机 `local.properties` 凭据且 `debuggable=true`，**仅供个人真机测试，严禁外发**） |
+| 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；**Beta 现行发布策略**：`v1.0.0-beta` 采用 debug-keystore 签名并临时内置体验用高德 + MiMo Key 于 GitHub Releases 公开发布（用户可在设置页覆盖自有 Key）；本地自编 `<工作区>/Velora-AMap/app/build/outputs/apk/debug/app-debug.apk` 同样注入 `local.properties` 凭据（`debuggable=true`），正式版转正前的独立签名与内置 Key 配额风控策略见 `OPEN_QUESTIONS.md` |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`，无标准底图闪现）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`，无分块加载与半屏露馅）；高德搜索 V2 与多路线规划；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |
 
@@ -71,7 +71,7 @@ mimo.api.key=...      # 小米 MiMo TTS Key（可选）
 # 2. 16 KB ELF 页大小对齐校验（须全部 arm64-v8a/*.so 为 OK）
 python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 
-# 3. 确认未误改正式版仓库（在正式版目录检查 git status --short）
+# 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
 - 快捷脚本：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。

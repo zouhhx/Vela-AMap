@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Velora AMap 里程碑实施记录
 
-> 版本基线：`3.1.1-amap.1`（`versionCode 40`，M10 基线，2026-12-13 更新）。
+> 版本基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -20,7 +20,8 @@
 | M7 | `a2b438f` | 2026-12-13 | 合并重构统一 Compose 诊断与日志页 `AmapDiagActivity` | 【单测 + 室内真机确认】 |
 | M8 | `30b6e5e` | 2026-12-13 | 夜间导航直切 `MAP_TYPE_NAVI_NIGHT`、总览/回正修复、预览刷新与冷启动去阻塞 | 【单测 + 室内真机确认（夜间样式）】 |
 | M9 | `51256d0` | 2026-12-13 | 进导航静止初始切线方位、移除 `setPointToCenter` 改 3D 前瞻偏移 + 指数耦合总览滑行、修白箭头朝向 | 【单测确认】 |
-| M10 | M10 提交（继 `51256d0`） | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
+| M10 | `7fe4efd` | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
+| M11 | `e0804d6` → `c47d7be` → `519e5fd` | 2026-12-13 ～ 2026-12-14 | 公开仓清理（移除旧百度 `backend/`/`docs/`/`prototype/`）、升级 `1.0.0-beta / 41` 发布 GitHub Release、重写含百度 vs 高德能力对比表的 `README.md` | 【代码确认】（公开包下载复核待补） |
 
 ---
 
@@ -74,7 +75,7 @@
   - 【单测确认】367 Debug / 353 Release 通过；
   - 【未验证】静止初始朝向、前瞻偏移与总览滑行手感待复测（`AMAP-NAV-01/02`）。
 
-### 2.6 M10：路线预览双确认遮罩、退出夜间导航冻帧两阶段遮罩与文档体系重构（2026-12-13）
+### 2.6 M10：路线预览双确认遮罩、退出夜间导航冻帧两阶段遮罩与文档体系重构（`7fe4efd`，2026-12-13）
 - **背景**：实机测试暴露两项体验缺陷——① 路线预览页地图分三批逐块加载（`zoom=13` 裸露 + 320ms 缩放废瓦片 + `WHEN_DIRTY` 脉冲饿死）；② 夜间退出导航时因两阶段 Phase 1 切 `MAP_TYPE_NORMAL` 等待 160ms，明显闪现高德标准底图（且一轮尝试去掉两阶段后真机证实 C++ 异步重载会彻底冲掉自定义样式）。
 - **实际改动**：
   - **路线预览**（`NavSearchScreen.kt`、`AmapNavSource.kt`、`MapScreen.kt`）：引入 `resolvePreviewRevealState`（`LOADING/READY/ERROR`）与覆盖地图+方案卡的 `colors.mapBg` 中性遮罩（`graphicsLayer { alpha }` 0 重组淡出 + `.pointerInput(Unit) {}` 防穿透）；`plan()` 清空旧路线；底层以 `moveCamera(bounds)` 直跳 + `previewSettling` 短暂连续渲染 + `awaitPreviewTilesReady` 连续 2 次 `status == 1` 确认（`3.2s` 硬超时兜底 + 超时后 3 次温和脉冲）并落盘 `preview ready` 耗时日志；
@@ -84,3 +85,13 @@
   - 【单测确认】Debug **370 / 368 passed / 2 skipped / 0 failures**，Release **356 / 354 passed / 2 skipped / 0 failures**；`assembleDebug` 通过；16 KB 对齐 **9/9 OK**；
   - 【真机确认（室内，2026-12-13）】4/4 冷缓存跨省长途预览全部 `complete=true`（昆山南 `2012ms` / 徐州站 `1186ms` / 武汉 `2647ms` / 郑州 `1507ms`），一次性完整呈现无分块；4/4 浅色夜间退出导航 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true`，稳定切回且零标准底图闪现；
   - 【未验证】全局深色模式退出导航、快捷菜单跨模式切回与同城短途预览待顺手复测（`AMAP-MAP-01/02`）。
+
+### 2.7 M11：公开仓库整理、首版 `v1.0.0-beta` 发布与 README 精简（`e0804d6` → `c47d7be` → `519e5fd`，2026-12-13 ～ 2026-12-14）
+- **背景**：完成 M10 室内验收后，准备将高德实验版推送至独立公开仓库 `https://github.com/zouhhx/Velora-AMap.git` 并发布首个可供公开下载体验的 `v1.0.0-beta` Release。
+- **实际改动**：
+  - `e0804d6`：移除继承自百度版的历史 `backend/`、`docs/`、`prototype/` 等门面与调研文件（共清理 105 个文件）；重写面向公开仓的根 `README.md` 与 `local.properties.example`；
+  - `c47d7be`（Tag `v1.0.0-beta`）：`app/build.gradle` 升级至 `versionName "1.0.0-beta"` / `versionCode 41`；`SettingsScreen.kt`「关于」页仓库外链指向 `Velora-AMap`；以 debug-keystore 签名并临时内置体验用高德 + MiMo Key 发布 GitHub Release `v1.0.0-beta`（Latest）；
+  - `519e5fd`：精简根 `README.md` 并补全「百度（Velora） vs 高德（Velora AMap）」全量能力对比表。
+- **验证状态**：
+  - 【代码确认】`origin/main` 与 `v1.0.0-beta` Tag 已推送同步；工作区无真实密钥入库；
+  - 【未验证】`v1.0.0-beta` Release 下载包实机安装复核、及全部室内/实车待验项（见 `BUG_TRACKER.md` §3）。

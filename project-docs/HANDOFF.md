@@ -1,15 +1,15 @@
 # HANDOFF.md — Velora AMap 开发交接基线
 
-> 版本：`3.1.1-amap.1`（`versionCode 40`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
-> 最后更新：**2026-12-13**
-> 代码基线：M10（含路线预览双确认遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 重构，继 `51256d0` 之后）
+> 版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
+> 最后更新：**2026-12-15**
+> 代码基线：`main` `519e5fd`（同步 `origin/main`，最新 Tag / Release：`v1.0.0-beta` / `c47d7be`；含 M10 `7fe4efd` 及 M11 `e0804d6` → `519e5fd`）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
 
 ## 1. 一句话现状
 
-Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `51256d0` 及本轮未提交工作区中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、统一 `AmapDiagActivity` + `AmapEmulatorNavActivity`、路线预览双确认中性遮罩、以及退出夜间导航冻帧两阶段零闪现切换**。
+Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `7fe4efd`（M10）及 `e0804d6` → `519e5fd`（M11 公开仓整理与 `v1.0.0-beta` 首发）中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、统一 `AmapDiagActivity` + `AmapEmulatorNavActivity`、路线预览双确认中性遮罩、以及退出夜间导航冻帧两阶段零闪现切换**。
 其中室内真机可验的核心交互（含冷缓存跨省预览与夜间退导航 4/4 零闪现）已通过实机验收；**所有涉及真实道路行驶/实车定位与高德 `AimlessMode` 巡航电子眼的表现仍为【未验证】**。
 
 ---
@@ -18,10 +18,10 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立本地 Git 仓库（无远端）；M10 基线（继 `51256d0` 后纳入路线预览双确认遮罩、退导航冻帧两阶段遮罩与文档体系重构） |
-| 正式版隔离 | 正式版仓库零修改（仅存原有未跟踪草稿，绝不触碰） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 基线 `519e5fd`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
+| 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | JVM 单测 | `testDebugUnitTest`：**370 / 368 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**356 / 354 passed / 2 skipped / 0 failures** |
-| Debug APK | `assembleDebug` 通过（`<工作区>/app/build/outputs/apk/debug/app-debug.apk`，含本机 `local.properties` 凭据，**严禁外发**） |
+| 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库）；`v1.0.0-beta` 阶段以 debug-keystore 签名并临时内置体验用高德 + MiMo Key 于 GitHub Releases 公开发布（设置页可覆盖自有 Key）；本地构建 `app/build/outputs/apk/debug/app-debug.apk` 通过 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途（昆山南 2012ms / 徐州站 1186ms / 武汉 2647ms / 郑州 1507ms）`complete=true`；夜间退导航 4/4 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
@@ -49,7 +49,7 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 
 ## 4. 不可踩坑红线速查（完整论证见 `DECISIONS_AND_BOUNDARIES.md`）
 
-1. **只改高德实验版仓库**：严禁修改正式版仓库任何文件；严禁 `git reset --hard` 或 `git clean -x` 破坏 gitignored 的 `local.properties`；严禁把真实 Key/AK 或本机绝对路径写入代码/文档/提交。
+1. **只改 `Velora-AMap/` 仓库**：工作区三端平级，严禁触碰 `Velora-Baidu/`、`Velora-Web/` 或工作区根目录 `README.md`；严禁 `git reset --hard` 或 `git clean -x` 破坏 gitignored 的 `local.properties`；严禁把真实 Key/AK 或本机绝对路径写入代码/文档/提交。
 2. **严守极简设计系统**：见 `DESIGN_SYSTEM.md`——统一 `SlmMotion`、`slmFloatingCard`、`slmPressable`、同心圆角、0 组合期读动画值；禁止堆砌解释性小字和多余弹窗；无超速提示音、提示与警示彻底分离。
 3. **不要破坏 120 FPS 地图交互**：保留 `MAP_DEFAULT_ZOOM = 16.8f`、纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains`、离布局常驻 `CruiseLayer`/`MapChrome`、事件驱动 `shouldUseContinuousMapRender` / `syncRenderMode`，禁止重建 `TextureMapView`。
 4. **高德 SDK `11.3.100` 六大实证坑点（切勿踩回）**：
