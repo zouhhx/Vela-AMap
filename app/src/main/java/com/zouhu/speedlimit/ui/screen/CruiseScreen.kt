@@ -1055,21 +1055,13 @@ private fun MapChromeHost(
             exit = fadeOut(exitFade),
         ) {
             val navCruise by viewModel.state.collectAsStateWithLifecycle()
-            val mergedEnforcement = remember(navCruise.navEnforcement, navInterval) {
-                if (navInterval.interval.phase != IntervalPhase.NONE) {
-                    navCruise.navEnforcement.copy(
-                        interval = navInterval.interval,
-                        intervalSpeedLimit = navInterval.intervalSpeedLimit,
-                        intervalAvgVisible = navInterval.intervalAvgVisible,
-                    )
-                } else {
-                    navCruise.navEnforcement
-                }
-            }
-            val navAlert = remember(nav, mergedEnforcement, navCruise.thresholdPct) {
+            // AMap AimlessMode cruise and active navigation are mutually exclusive by SDK contract.
+            // Feed only navigation-native interval enforcement here (point cameras arrive via
+            // `nav.camera`) so no stale pre-navigation cruise snapshot can mask native nav alerts.
+            val navAlert = remember(nav, navInterval, navCruise.thresholdPct) {
                 NavAlertResolver.resolve(
                     nav = nav,
-                    cruise = mergedEnforcement,
+                    cruise = navInterval,
                     thresholdPct = navCruise.thresholdPct,
                 )
             }

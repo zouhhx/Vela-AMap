@@ -1,8 +1,8 @@
 # HANDOFF.md — Velora AMap 开发交接基线
 
 > 版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
-> 最后更新：**2026-12-15**
-> 代码基线：`main` `519e5fd`（同步 `origin/main`，最新 Tag / Release：`v1.0.0-beta` / `c47d7be`；含 M10 `7fe4efd` 及 M11 `e0804d6` → `519e5fd`）
+> 最后更新：**2026-12-16**
+> 代码基线：M12（Release 化发版脚本 + 诊断页迁入 `main` + 红队核实修复；继 `02f3143` 之后，最新 Tag `v1.0.0-beta` / `c47d7be`）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -20,8 +20,8 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 |---|---|
 | 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 基线 `519e5fd`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
-| JVM 单测 | `testDebugUnitTest`：**370 / 368 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**356 / 354 passed / 2 skipped / 0 failures** |
-| 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库）；`v1.0.0-beta` 阶段以 debug-keystore 签名并临时内置体验用高德 + MiMo Key 于 GitHub Releases 公开发布（设置页可覆盖自有 Key）；本地构建 `app/build/outputs/apk/debug/app-debug.apk` 通过 |
+| JVM 单测 | `testDebugUnitTest`：**381 / 379 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**371 / 369 passed / 2 skipped / 0 failures** |
+| 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；支持 `.\tools\release-apk.ps1` 构建正式 `release` 签名包（`debuggable=false` + 16 KB 校验 + 保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；切换独立 Release keystore 须先在高德控制台补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途（昆山南 2012ms / 徐州站 1186ms / 武汉 2647ms / 郑州 1507ms）`complete=true`；夜间退导航 4/4 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
@@ -70,5 +70,5 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 - **无头导航与视觉**：`data/nav/AmapNavSource.kt`（`compactVoiceCueFlow`、`resolveNaviStartPlan`）、`data/nav/AmapNavRouteVisuals.kt`、`ui/nav/NavSearchScreen.kt`（`resolvePreviewRevealState`）、`ui/nav/NavHud.kt`、`domain/engine/NavAlertResolver.kt`。
 - **巡航电子狗与映射**：`provider/amap/AmapCruiseProvider.kt`、`provider/amap/AmapMappers.kt`、`di/AppGraph.kt`。
 - **设置、凭据与主题**：`ui/screen/SettingsScreen.kt`、`SettingsActivity.kt`、`data/settings/SettingsRepository.kt`、`SecretStore.kt`、`ui/theme/ThemePolicy.kt`、`ui/theme/Motion.kt`。
-- **Debug 工具（`app/src/debug/`）**：`diag/AmapEmulatorNavActivity.kt`、`diag/AmapDiagActivity.kt`、`diag/AmapDiagLogger.kt`、`diag/NavAlertDemoActivity.kt`、`diag/CruiseDemoActivity.kt`。
-- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`provider/amap/AmapMappersTest.kt`、`app/src/testDebug/.../diag/{AmapDiagLoggerTest,AmapEmulatorConfigTest}.kt`。
+- **Release & Debug 诊断与 Debug 调试工具**：`app/src/main/.../diag/`（`AmapDiagActivity`、`DiagFileProvider`、`AmapDiagLogger`）；`app/src/debug/.../diag/`（`AmapEmulatorNavActivity`、`NavAlertDemoActivity`、`CruiseDemoActivity`，全部 `exported="false"`）。
+- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`data/nav/AmapNavSourcePolicyTest.kt`、`provider/amap/AmapMappersTest.kt`、`ui/nav/NavSearchQuotaPolicyTest.kt`、`diag/AmapDiagLoggerTest.kt`、`app/src/testDebug/.../diag/AmapEmulatorConfigTest.kt`。

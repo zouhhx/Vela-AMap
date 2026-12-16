@@ -234,10 +234,16 @@ internal fun buildCruiseUiState(
     val distText: String
     when {
         inside && roadUsable -> {
+            val hasLength = road.interval.lengthM > 1.0
+            val remainingM = road.interval.remainingM.coerceAtLeast(0.0)
             displayCameraType = CameraType.INTERVAL
             cameraLimit = intervalLimit
-            label = "区间测速结束"
-            distText = DistanceFormat.format(road.interval.remainingM)
+            label = if (hasLength && remainingM <= com.zouhu.speedlimit.domain.engine.NavAlertResolver.INTERVAL_END_APPROACH_M) {
+                "区间测速结束"
+            } else {
+                "区间测速"
+            }
+            distText = if (hasLength) DistanceFormat.format(remainingM) else ""
         }
         !cameraAhead -> {
             displayCameraType = CameraType.OTHER

@@ -147,7 +147,19 @@ class AmapNavSource : NavSource {
     private var routeReady = false
     private var planInFlight = false
     private var pendingPlanCallback: ((Boolean) -> Unit)? = null
-    private var planGeneration = 0
+    private val planOwner = PlanRequestOwner()
+    @Volatile
+    private var activePlanToken = 0
+    @Volatile
+    private var pendingPlanEnd: NavPoint? = null
+    @Volatile
+    private var pendingPlanEndUid: String = ""
+    private var planTimeoutRunnable: Runnable? = null
+
+    @Volatile
+    private var lastLocationSpeedKmh: Int = -1
+    @Volatile
+    private var lastLocationSpeedAtMs: Long = 0L
 
     @Volatile
     private var guideActive = false
@@ -297,10 +309,13 @@ class AmapNavSource : NavSource {
             onResult(false)
             return
         }
-        planGeneration += 1
-        val gen = planGeneration
+        val token = planOwner.begin()
+        activePlanToken = token
+        cancelPlanTimeout()
         planInFlight = true
         pendingPlanCallback = onResult
+        pendingPlanEnd = NavPoint(end.lat, end.lng)
+        pendingPlanEndUid = endUid.orEmpty().trim()
         routeReady = false
         routeIds = emptyList()
         routePaths = emptyList()
@@ -313,6 +328,20 @@ class AmapNavSource : NavSource {
             _state.update { it.copy(route = emptyList()) }
         }
         _status.value = "规划路线中…"
+
+        val timeoutTask = Runnable {
+            if (!planOwner.isCurrent(token) || !planInFlight) return@Runnable
+            planTimeoutRunnable = null
+            planInFlight = false
+            routeReady = false
+            _status.value = "算路超时"
+            val cb = pendingPlanCallback
+            pendingPlanCallback = null
+            NavTrace.log("AMAP_ROUTE", "timeout token=$token")
+            cb?.invoke(false)
+        }
+        planTimeoutRunnable = timeoutTask
+        mainHandler.postDelayed(timeoutTask, PLAN_TIMEOUT_MS)
 
         val startPoi = NaviPoi("我的位置", LatLng(sLat, sLng), "")
         val endPoi = NaviPoi(endName.ifBlank { "终点" }, LatLng(end.lat, end.lng), endUid.orEmpty())
@@ -328,12 +357,18 @@ class AmapNavSource : NavSource {
             NavTrace.log("AMAP_ROUTE", "calculateDriveRoute threw ${err.javaClass.simpleName}: ${err.message}")
         }.getOrDefault(false)
 
-        if (!started && gen == planGeneration) {
+        if (!started && planOwner.isCurrent(token)) {
+            cancelPlanTimeout()
             planInFlight = false
             pendingPlanCallback = null
             _status.value = "算路失败"
             onResult(false)
         }
+    }
+
+    private fun cancelPlanTimeout() {
+        planTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        planTimeoutRunnable = null
     }
 
     fun selectRoute(index: Int) {
@@ -350,9 +385,12 @@ class AmapNavSource : NavSource {
 
     fun clearPreviewRoute() {
         if (guideActive) return
-        planGeneration += 1
+        planOwner.cancel()
+        cancelPlanTimeout()
         planInFlight = false
         pendingPlanCallback = null
+        pendingPlanEnd = null
+        pendingPlanEndUid = ""
         routeReady = false
         routeIds = emptyList()
         routePaths = emptyList()
@@ -399,6 +437,8 @@ class AmapNavSource : NavSource {
         if (ok) {
             guideActive = true
             emulatorActive = startPlan.naviType == NaviType.EMULATOR
+            lastLocationSpeedKmh = -1
+            lastLocationSpeedAtMs = 0L
             lastCurStep = 0
             lastCurLink = 0
             lastCurPoint = 0
@@ -465,9 +505,14 @@ class AmapNavSource : NavSource {
         val wasActive = guideActive
         guideActive = false
         emulatorActive = false
-        planGeneration += 1
+        planOwner.cancel()
+        cancelPlanTimeout()
         planInFlight = false
         pendingPlanCallback = null
+        pendingPlanEnd = null
+        pendingPlanEndUid = ""
+        lastLocationSpeedKmh = -1
+        lastLocationSpeedAtMs = 0L
         _active.value = false
         _carPose.value = NavCarPose()
         _navInterval.value = CruiseEnforcementSnapshot()
@@ -505,21 +550,53 @@ class AmapNavSource : NavSource {
     }
 
     private fun handleRouteSuccess(ids: IntArray?) {
+        val capturedToken = activePlanToken
         mainHandler.post {
-            if (!shouldConsumeRouteCallback(planInFlight = planInFlight, guideActive = guideActive)) {
+            val tokenCurrent = planOwner.isCurrent(capturedToken)
+            if (!shouldConsumeRouteCallback(
+                    planInFlight = planInFlight,
+                    guideActive = guideActive,
+                    planTokenCurrent = tokenCurrent,
+                )
+            ) {
                 return@post
             }
-            val hadPlan = planInFlight
-            planInFlight = false
             val instance = navi
             val pathsMap = runCatching { instance?.naviPaths }.getOrNull().orEmpty()
             val orderedIds = ids?.toList()?.filter { pathsMap.containsKey(it) }
                 ?.ifEmpty { pathsMap.keys.toList() }
                 ?: pathsMap.keys.toList()
 
+            // When a new plan is in flight (not a live reroute), reject stale callbacks from an
+            // earlier destination that arrived after the user already switched destinations.
+            if (planInFlight && !guideActive && orderedIds.isNotEmpty()) {
+                val firstPath = pathsMap[orderedIds.first()]
+                val endPoi = runCatching { firstPath?.endPoi }.getOrNull()
+                val endPoiCoord = endPoi?.coordinate?.let { NavPoint(it.latitude, it.longitude) }
+                val endPoint = runCatching { firstPath?.endPoint }.getOrNull()
+                    ?.let { NavPoint(it.latitude, it.longitude) }
+                if (!matchesPlannedDestination(
+                        expectedEnd = pendingPlanEnd,
+                        expectedUid = pendingPlanEndUid,
+                        actualEndPoiCoord = endPoiCoord,
+                        actualEndPoiUid = endPoi?.poiId,
+                        actualEndPoint = endPoint,
+                    )
+                ) {
+                    NavTrace.log("AMAP_ROUTE", "drop stale route success token=$capturedToken")
+                    return@post
+                }
+            }
+
+            val hadPlan = planInFlight && tokenCurrent
+            if (hadPlan) {
+                cancelPlanTimeout()
+                planInFlight = false
+            }
+
             if (orderedIds.isEmpty()) {
                 val cb = if (hadPlan) pendingPlanCallback else null
-                pendingPlanCallback = null
+                if (hadPlan) pendingPlanCallback = null
                 _status.value = "算路失败：无可用路线"
                 cb?.invoke(false)
                 return@post
@@ -557,23 +634,33 @@ class AmapNavSource : NavSource {
             }
             _status.value = "算路成功"
             val cb = if (hadPlan) pendingPlanCallback else null
-            pendingPlanCallback = null
+            if (hadPlan) pendingPlanCallback = null
             cb?.invoke(routeReady)
             NavTrace.log("AMAP_ROUTE", "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0}")
         }
     }
 
     private fun handleRouteFailure(code: Int, detail: String?) {
+        val capturedToken = activePlanToken
         mainHandler.post {
-            if (!shouldConsumeRouteCallback(planInFlight = planInFlight, guideActive = guideActive)) {
+            val tokenCurrent = planOwner.isCurrent(capturedToken)
+            if (!shouldConsumeRouteCallback(
+                    planInFlight = planInFlight,
+                    guideActive = guideActive,
+                    planTokenCurrent = tokenCurrent,
+                )
+            ) {
                 return@post
             }
-            val hadPlan = planInFlight
-            planInFlight = false
+            val hadPlan = planInFlight && tokenCurrent
+            if (hadPlan) {
+                cancelPlanTimeout()
+                planInFlight = false
+            }
             routeReady = false
             _status.value = "算路失败 code=$code"
             val cb = if (hadPlan) pendingPlanCallback else null
-            pendingPlanCallback = null
+            if (hadPlan) pendingPlanCallback = null
             cb?.invoke(false)
             NavTrace.log("AMAP_ROUTE", "failure code=$code detail=${detail.orEmpty()}")
         }
@@ -678,7 +765,10 @@ class AmapNavSource : NavSource {
             if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return
             val spd = location.speed
             if (spd.isFinite() && spd >= 0f) {
-                _state.update { it.copy(speedKmh = spd.toInt()) }
+                val spdInt = spd.toInt()
+                lastLocationSpeedKmh = spdInt
+                lastLocationSpeedAtMs = System.currentTimeMillis()
+                _state.update { it.copy(speedKmh = spdInt) }
             }
             val geo = activeGeometry
             var nextPassed = _mapOverlay.value.passedVertexIndex
@@ -739,6 +829,8 @@ class AmapNavSource : NavSource {
                 it.copy(
                     navState = NavState.ARRIVED,
                     arrived = true,
+                    speedKmh = 0,
+                    turn = null,
                     lanes = emptyList(),
                     camera = null,
                 )
@@ -748,10 +840,12 @@ class AmapNavSource : NavSource {
 
         override fun onArriveDestination() {
             if (!guideActive) return
+            NavTrace.log("AMAP_NAV", "onArriveDestination")
             _state.update {
                 it.copy(
                     navState = NavState.ARRIVED,
                     arrived = true,
+                    turn = null,
                     lanes = emptyList(),
                     camera = null,
                 )
@@ -804,7 +898,12 @@ class AmapNavSource : NavSource {
                 distanceM = remainDist,
                 arrivalEpoch = System.currentTimeMillis() + remainSec * 1_000L,
             )
-            val speedKmh = naviInfo.currentSpeed.coerceAtLeast(0)
+            val nowMs = System.currentTimeMillis()
+            val resolvedSpeedKmh = resolveNavInfoSpeedKmh(
+                naviInfoSpeedKmh = naviInfo.currentSpeed,
+                lastLocationSpeedKmh = lastLocationSpeedKmh,
+                lastLocationAgeMs = if (lastLocationSpeedAtMs > 0L) nowMs - lastLocationSpeedAtMs else Long.MAX_VALUE,
+            )
             lastCurStep = naviInfo.curStep
             lastCurLink = naviInfo.curLink
             lastCurPoint = naviInfo.curPoint
@@ -836,8 +935,8 @@ class AmapNavSource : NavSource {
             _state.update { cur ->
                 cur.copy(
                     navState = if (cur.arrived) NavState.ARRIVED else NavState.TURN,
-                    speedKmh = if (speedKmh > 0) speedKmh else cur.speedKmh,
-                    turn = turn,
+                    speedKmh = resolvedSpeedKmh,
+                    turn = if (cur.arrived) null else turn,
                     eta = eta,
                     reroute = false,
                 )
@@ -865,41 +964,17 @@ class AmapNavSource : NavSource {
             status: Int,
         ) {
             if (!guideActive) return
-            val limit = (start?.cameraSpeed?.takeIf { it > 0 }
-                ?: end?.cameraSpeed?.takeIf { it > 0 })
-            when (status) {
-                CarEnterCameraStatus.UNENTER -> {
-                    val dist = (start?.cameraDistance ?: 0).coerceAtLeast(0).toDouble()
-                    _navInterval.value = CruiseEnforcementSnapshot(
-                        interval = IntervalSnapshot(
-                            phase = IntervalPhase.APPROACH,
-                            distanceToStartM = dist,
-                        ),
-                        intervalSpeedLimit = limit,
-                        intervalAvgVisible = false,
-                    )
-                }
-                CarEnterCameraStatus.ENTER -> {
-                    val remain = (end?.intervalRemainDistance?.takeIf { it > 0 }
-                        ?: end?.cameraDistance ?: 0).coerceAtLeast(0).toDouble()
-                    val avg = (end?.averageSpeed ?: start?.averageSpeed ?: 0).coerceAtLeast(0).toDouble()
-                    val total = (end?.distance ?: 0).coerceAtLeast(remain.toInt()).toDouble()
-                    val effectiveLen = total.coerceAtLeast(remain)
-                    _navInterval.value = CruiseEnforcementSnapshot(
-                        interval = IntervalSnapshot(
-                            phase = IntervalPhase.INSIDE,
-                            avgKmh = avg,
-                            lengthM = effectiveLen,
-                            traveledM = (effectiveLen - remain).coerceAtLeast(0.0),
-                        ),
-                        intervalSpeedLimit = limit,
-                        intervalAvgVisible = avg > 0.0,
-                    )
-                }
-                else -> {
-                    _navInterval.value = CruiseEnforcementSnapshot()
-                }
-            }
+            _navInterval.value = buildNavIntervalSnapshot(
+                status = status,
+                startSpeedLimit = start?.cameraSpeed,
+                endSpeedLimit = end?.cameraSpeed,
+                startDistanceM = start?.cameraDistance,
+                endRemainDistanceM = end?.intervalRemainDistance,
+                endCameraDistanceM = end?.cameraDistance,
+                endTotalDistanceM = end?.distance,
+                endAverageSpeed = end?.averageSpeed,
+                startAverageSpeed = start?.averageSpeed,
+            )
         }
 
         override fun onServiceAreaUpdate(infoArray: Array<out AMapServiceAreaInfo>?) = Unit
@@ -959,6 +1034,10 @@ class AmapNavSource : NavSource {
         const val DEFAULT_EMULATOR_SPEED_KMH = 80
         const val EMULATOR_MIN_SPEED_KMH = 30
         const val EMULATOR_MAX_SPEED_KMH = 150
+        internal const val PLAN_TIMEOUT_MS = 15_000L
+        internal const val LOCATION_SPEED_FRESH_MS = 2_500L
+        private const val EXPECTED_POI_TOLERANCE_M = 80.0
+        private const val SNAPPED_ENDPOINT_TOLERANCE_M = 1_500.0
 
         internal fun clampEmulatorSpeed(speedKmh: Int): Int =
             speedKmh.coerceIn(EMULATOR_MIN_SPEED_KMH, EMULATOR_MAX_SPEED_KMH)
@@ -1004,11 +1083,134 @@ class AmapNavSource : NavSource {
 
         /**
          * Prevents shared-singleton `AMapNavi` route-calculation callbacks from cross-wiring
-         * into an idle [AmapNavSource] instance belonging to another Activity.
+         * into an idle [AmapNavSource] instance or delivering superseded/cancelled plans.
          */
         internal fun shouldConsumeRouteCallback(
             planInFlight: Boolean,
             guideActive: Boolean,
-        ): Boolean = planInFlight || guideActive
+            planTokenCurrent: Boolean = true,
+        ): Boolean = guideActive || (planInFlight && planTokenCurrent)
+
+        /**
+         * Checks whether a returned `AMapNaviPath` matches the currently active plan destination
+         * so a late SDK callback for destination A cannot overwrite destination B's preview.
+         */
+        internal fun matchesPlannedDestination(
+            expectedEnd: NavPoint?,
+            expectedUid: String,
+            actualEndPoiCoord: NavPoint?,
+            actualEndPoiUid: String?,
+            actualEndPoint: NavPoint?,
+        ): Boolean {
+            val expUid = expectedUid.trim()
+            val actUid = actualEndPoiUid.orEmpty().trim()
+            if (expUid.isNotEmpty() && actUid.isNotEmpty()) {
+                return expUid == actUid
+            }
+            if (expectedEnd == null) return true
+            if (actualEndPoiCoord != null &&
+                actualEndPoiCoord.lat.isFinite() && actualEndPoiCoord.lng.isFinite() &&
+                (actualEndPoiCoord.lat != 0.0 || actualEndPoiCoord.lng != 0.0)
+            ) {
+                return haversineMeters(
+                    expectedEnd.lat,
+                    expectedEnd.lng,
+                    actualEndPoiCoord.lat,
+                    actualEndPoiCoord.lng,
+                ) <= EXPECTED_POI_TOLERANCE_M
+            }
+            if (actualEndPoint != null &&
+                actualEndPoint.lat.isFinite() && actualEndPoint.lng.isFinite() &&
+                (actualEndPoint.lat != 0.0 || actualEndPoint.lng != 0.0)
+            ) {
+                return haversineMeters(
+                    expectedEnd.lat,
+                    expectedEnd.lng,
+                    actualEndPoint.lat,
+                    actualEndPoint.lng,
+                ) <= SNAPPED_ENDPOINT_TOLERANCE_M
+            }
+            return true
+        }
+
+        /**
+         * Resolves HUD speed on `onNaviInfoUpdate` so stopped vehicles cleanly zero out to 0 km/h
+         * instead of freezing on the last non-zero speed, while shielding against a transient 0
+         * when `onLocationChange` just reported movement within [LOCATION_SPEED_FRESH_MS].
+         */
+        internal fun resolveNavInfoSpeedKmh(
+            naviInfoSpeedKmh: Int,
+            lastLocationSpeedKmh: Int,
+            lastLocationAgeMs: Long,
+        ): Int {
+            if (naviInfoSpeedKmh > 0) return naviInfoSpeedKmh
+            val freshLoc = lastLocationAgeMs in 0L..LOCATION_SPEED_FRESH_MS
+            if (naviInfoSpeedKmh == 0) {
+                return if (freshLoc && lastLocationSpeedKmh > 0) lastLocationSpeedKmh else 0
+            }
+            return if (freshLoc && lastLocationSpeedKmh >= 0) lastLocationSpeedKmh else 0
+        }
+
+        /**
+         * Pure mapper for AMap `updateIntervalCameraInfo`.
+         *
+         * Note: `AMapNaviCameraInfo` does not expose a speed-coverage ratio field (verified via
+         * javap on SDK 11.3.100), so `intervalAvgVisible` is gated on `avg > 0.0` (an explicit
+         * SDK exception documented in `DECISIONS_AND_BOUNDARIES.md` D-10).
+         */
+        internal fun buildNavIntervalSnapshot(
+            status: Int,
+            startSpeedLimit: Int?,
+            endSpeedLimit: Int?,
+            startDistanceM: Int?,
+            endRemainDistanceM: Int?,
+            endCameraDistanceM: Int?,
+            endTotalDistanceM: Int?,
+            endAverageSpeed: Int?,
+            startAverageSpeed: Int?,
+        ): CruiseEnforcementSnapshot {
+            val limit = startSpeedLimit?.takeIf { it > 0 } ?: endSpeedLimit?.takeIf { it > 0 }
+            return when (status) {
+                CarEnterCameraStatus.UNENTER -> {
+                    val dist = (startDistanceM ?: 0).coerceAtLeast(0).toDouble()
+                    CruiseEnforcementSnapshot(
+                        interval = IntervalSnapshot(
+                            phase = IntervalPhase.APPROACH,
+                            distanceToStartM = dist,
+                        ),
+                        intervalSpeedLimit = limit,
+                        intervalAvgVisible = false,
+                    )
+                }
+                CarEnterCameraStatus.ENTER -> {
+                    val remain = (endRemainDistanceM?.takeIf { it > 0 }
+                        ?: endCameraDistanceM ?: 0).coerceAtLeast(0).toDouble()
+                    val avg = (endAverageSpeed ?: startAverageSpeed ?: 0).coerceAtLeast(0).toDouble()
+                    val total = (endTotalDistanceM ?: 0).coerceAtLeast(remain.toInt()).toDouble()
+                    val effectiveLen = total.coerceAtLeast(remain)
+                    CruiseEnforcementSnapshot(
+                        interval = IntervalSnapshot(
+                            phase = IntervalPhase.INSIDE,
+                            avgKmh = avg,
+                            lengthM = effectiveLen,
+                            traveledM = (effectiveLen - remain).coerceAtLeast(0.0),
+                        ),
+                        intervalSpeedLimit = limit,
+                        intervalAvgVisible = avg > 0.0,
+                    )
+                }
+                else -> CruiseEnforcementSnapshot()
+            }
+        }
+
+        private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
+            val r = 6_371_000.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLng = Math.toRadians(lng2 - lng1)
+            val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+                kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+                kotlin.math.sin(dLng / 2) * kotlin.math.sin(dLng / 2)
+            return 2 * r * kotlin.math.asin(kotlin.math.min(1.0, kotlin.math.sqrt(a)))
+        }
     }
 }

@@ -57,6 +57,22 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
             android:theme="@style/Theme.SpeedLimitMeter.Page" />
 
+        <activity
+            android:name=".diag.AmapDiagActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
+            android:theme="@style/Theme.SpeedLimitMeter.Page" />
+
+        <provider
+            android:name=".diag.DiagFileProvider"
+            android:authorities="${applicationId}.diag.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/diag_file_paths" />
+        </provider>
+
         <service
             android:name=".service.CruiseService"
             android:exported="false"

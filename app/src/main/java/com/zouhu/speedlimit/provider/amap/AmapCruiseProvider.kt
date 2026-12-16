@@ -70,8 +70,42 @@ class AmapCruiseProvider(
         override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) = Unit
     }
 
+    private val coordinatorListener = object : AmapNaviCoordinator.Listener {
+        override fun onNavigationEntered() {
+            clearCruiseSnapshot()
+            if (!closed) {
+                statusSink.update { it.copy(cruise = resolveCruiseHealth(AmapSdk.available, AmapNaviCoordinator.AimlessState.PAUSED_BY_NAV)) }
+            }
+        }
+
+        override fun onAimlessStateChanged(state: AmapNaviCoordinator.AimlessState) {
+            if (closed) return
+            if (state == AmapNaviCoordinator.AimlessState.PAUSED_BY_NAV ||
+                state == AmapNaviCoordinator.AimlessState.STOPPED
+            ) {
+                clearCruiseSnapshot()
+            }
+            val health = resolveCruiseHealth(AmapSdk.available, state)
+            statusSink.update { it.copy(cruise = health) }
+            _status.value = when (state) {
+                AmapNaviCoordinator.AimlessState.STARTED -> ConnectionStatus.ONLINE
+                AmapNaviCoordinator.AimlessState.FAILED -> ConnectionStatus.OFFLINE
+                AmapNaviCoordinator.AimlessState.STOPPED,
+                AmapNaviCoordinator.AimlessState.PAUSED_BY_NAV,
+                -> if (AmapSdk.available) ConnectionStatus.ONLINE else ConnectionStatus.OFFLINE
+            }
+        }
+    }
+
+    private fun clearCruiseSnapshot() {
+        lastCameraUpdateMs = 0L
+        if (_road.value.isValid || _road.value.cameraAhead || _road.value.cameras.isNotEmpty()) {
+            _road.value = RoadData()
+        }
+    }
+
     private fun handleFacilities(source: String, raw: Array<out AMapNaviTrafficFacilityInfo>?) {
-        if (closed || !cruiseActive) return
+        if (closed || !cruiseActive || AmapNaviCoordinator.isNavRunning) return
         val now = clock()
         if (raw.isNullOrEmpty()) {
             // Only clear if an explicit empty camera list arrives from the camera callback.
@@ -115,12 +149,22 @@ class AmapCruiseProvider(
             statusSink.update { it.copy(cruise = ServiceHealth.UNCONFIGURED) }
             return
         }
+        AmapNaviCoordinator.addListener(coordinatorListener)
         _status.value = ConnectionStatus.ONLINE
-        statusSink.update { it.copy(cruise = ServiceHealth.ACTIVE) }
+        statusSink.update {
+            it.copy(
+                cruise = if (AmapNaviCoordinator.isAimlessRunning) {
+                    ServiceHealth.ACTIVE
+                } else {
+                    ServiceHealth.IDLE
+                },
+            )
+        }
     }
 
     override fun disconnect() {
         stopCruise()
+        AmapNaviCoordinator.removeListener(coordinatorListener)
         _status.value = ConnectionStatus.OFFLINE
     }
 
@@ -133,12 +177,22 @@ class AmapCruiseProvider(
             statusSink.update { it.copy(cruise = ServiceHealth.UNCONFIGURED) }
             return
         }
+        AmapNaviCoordinator.addListener(coordinatorListener)
         cruiseActive = true
-        _status.value = ConnectionStatus.ONLINE
-        statusSink.update { it.copy(cruise = ServiceHealth.ACTIVE) }
+        if (AmapNaviCoordinator.isNavRunning) {
+            clearCruiseSnapshot()
+            statusSink.update { it.copy(cruise = ServiceHealth.IDLE) }
+        } else {
+            statusSink.update { it.copy(cruise = ServiceHealth.CONNECTING) }
+        }
         runOnMain {
             if (closed || !cruiseActive) return@runOnMain
-            val navi = AmapNaviCoordinator.obtain(appContext) ?: return@runOnMain
+            val navi = AmapNaviCoordinator.obtain(appContext)
+            if (navi == null) {
+                _status.value = ConnectionStatus.OFFLINE
+                statusSink.update { it.copy(cruise = ServiceHealth.UNAVAILABLE) }
+                return@runOnMain
+            }
             if (attachedNavi !== navi) {
                 attachedNavi?.let { runCatching { it.removeAimlessModeListener(listener) } }
                 runCatching { navi.addAimlessModeListener(listener) }
@@ -150,7 +204,10 @@ class AmapCruiseProvider(
 
     override fun stopCruise() {
         cruiseActive = false
-        _road.value = RoadData()
+        clearCruiseSnapshot()
+        if (AmapSdk.available) {
+            statusSink.update { it.copy(cruise = ServiceHealth.IDLE) }
+        }
         runOnMain {
             AmapNaviCoordinator.requestAimlessCruise(appContext, false)
             attachedNavi?.let { runCatching { it.removeAimlessModeListener(listener) } }
@@ -176,6 +233,7 @@ class AmapCruiseProvider(
 
     override fun close() {
         closed = true
+        AmapNaviCoordinator.removeListener(coordinatorListener)
         stopCruise()
     }
 
@@ -189,5 +247,19 @@ class AmapCruiseProvider(
 
     companion object {
         private const val STALE_CAMERA_MS = 18_000L
+
+        internal fun resolveCruiseHealth(
+            sdkAvailable: Boolean,
+            aimlessState: AmapNaviCoordinator.AimlessState,
+        ): ServiceHealth {
+            if (!sdkAvailable) return ServiceHealth.UNCONFIGURED
+            return when (aimlessState) {
+                AmapNaviCoordinator.AimlessState.STARTED -> ServiceHealth.ACTIVE
+                AmapNaviCoordinator.AimlessState.FAILED -> ServiceHealth.UNAVAILABLE
+                AmapNaviCoordinator.AimlessState.STOPPED,
+                AmapNaviCoordinator.AimlessState.PAUSED_BY_NAV,
+                -> ServiceHealth.IDLE
+            }
+        }
     }
 }

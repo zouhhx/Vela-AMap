@@ -7,6 +7,7 @@ local.properties.*
 !local.properties.example
 dist/
 *.apk
+*.apk.idsig
 *.jks
 *.keystore
 keystore.properties
@@ -23,6 +24,10 @@ backend/node_modules/
 *.jsonl
 diag/
 **/diag/
+!app/src/main/java/com/zouhu/speedlimit/diag/
+!app/src/main/java/com/zouhu/speedlimit/diag/**
+!app/src/test/java/com/zouhu/speedlimit/diag/
+!app/src/test/java/com/zouhu/speedlimit/diag/**
 !app/src/debug/java/com/zouhu/speedlimit/diag/
 !app/src/debug/java/com/zouhu/speedlimit/diag/**
 !app/src/testDebug/java/com/zouhu/speedlimit/diag/

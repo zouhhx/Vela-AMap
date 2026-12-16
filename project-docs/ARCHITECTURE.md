@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora AMap 真实技术架构
 
-> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-16 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -22,12 +22,12 @@ MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
            ├─ NavSearchScreen（高德搜索 V2 + 路线预览双确认中性遮罩 + 方案切换）
            └─ NavHud（无头导航 HUD，夜间防眩目切深色主题，无 AMapNaviView）
 
-独立子页 Activity（平台默认原生转场，均跟随全局 appearanceMode）
+独立子页 Activity（平台默认原生转场，均跟随全局 appearanceMode，全部 exported=false）
   ├─ SettingsActivity / DataServicesActivity（SettingsScreen，高德 Key/SHA-1/MiMo Key/底图风格/巡航状态）
   ├─ AccelActivity（AccelScreen + AccelViewModel + 离线 MiMo WAV + Debug 模拟面板）
-  └─ Debug 专属开发者选项（app/src/debug/，7 连点版本号唤出，均 exported=false）：
+  ├─ AmapDiagActivity（app/src/main/，Release 与 Debug 均通过 7 连点版本号唤出：日志/实时双 Tab、限容轮转、去原始坐标一键分享）
+  └─ Debug 专属开发者选项（app/src/debug/，Release 完全剔除，全部 exported=false）：
        ├─ AmapEmulatorNavActivity（高德真实模拟导航 NaviType.EMULATOR = 2，复用生产 MapLayer + NavHud + TtsPlayer）
-       ├─ AmapDiagActivity（统一 Compose 诊断与日志页：日志/实时双 Tab、清空、一键分享）
        ├─ NavAlertDemoActivity（仅反映高德真实导航能力的提醒演示）
        └─ CruiseDemoActivity（仅反映高德真实自由巡航能力的电子眼演示）
 
@@ -58,7 +58,8 @@ AppGraph（单高德数据主链路）
 | `domain/engine/` | 限速/超速/区间/导航提醒纯逻辑 | `OverspeedDetector`、`NavAlertResolver`、`IntervalEngine`、`SpeedFilter`、`DistanceFormat` |
 | `feature/accel/` | 零百加速与离线 WAV 语音 | `AccelViewModel`、`AccelScreen`、`AccelMilestoneTracker`、`AccelVoiceCuePlayer`、`AccelAssistSensor` |
 | `di/` & `service/` | 依赖装配与前台巡航服务 | `AppGraph`、`CruiseService` |
-| `app/src/debug/.../diag/` | Debug 专属高德模拟导航、统一诊断与演示 | `AmapEmulatorNavActivity`、`AmapEmulatorConfig`、`AmapDiagActivity`、`AmapDiagLogger`、`NavAlertDemoActivity`、`CruiseDemoActivity` |
+| `app/src/main/.../diag/` | Release & Debug 共用统一诊断与日志导出 | `AmapDiagActivity`、`DiagFileProvider`、`AmapDiagLogger` |
+| `app/src/debug/.../diag/` | Debug 专属高德模拟导航与离线演示 | `AmapEmulatorNavActivity`、`AmapEmulatorConfig`、`NavAlertDemoActivity`、`CruiseDemoActivity` |
 | `app/src/main/assets/map_styles/` | 离线 GeoHUB 自定义底图二进制 | `velora_light/`、`velora_dark/`（含 `style.data`、`style_extra.data`） |
 
 > 注：`data/map/baidu/CoordUtil.kt`（纯本地离线 `wgs84ToGcj02`）与 `BaiduMappers.haversine` 仍被高德链路复用；其余历史 `provider/baidu/*` 文件未进入运行时主链路。

@@ -147,7 +147,13 @@ object AmapMappers {
         )
     }
 
-    /** Select the nearest speed-enforcement camera from AMap Navi `updateCameraInfo`. */
+    /**
+     * Select the nearest point speed-enforcement camera from AMap Navi `updateCameraInfo`.
+     *
+     * Interval start/end endpoints (`AMAP_CAM_INTERVAL_START` / `AMAP_CAM_INTERVAL_END`) are
+     * excluded here because interval enforcement is managed exclusively by AMap's dedicated
+     * `updateIntervalCameraInfo` state machine (`IntervalSnapshot`).
+     */
     fun selectNearestNavCamera(cameras: List<AmapNavCamera>): NavCamera? {
         val nearest = cameras
             .filter { it.distanceM >= 0 }
@@ -164,7 +170,7 @@ object AmapMappers {
                     limit = cam.speedLimitKmh.takeIf { it > 0 },
                 )
             }
-            .filter { it.type.isSpeedEnforcement }
+            .filter { it.type.isSpeedEnforcement && it.type != CameraType.INTERVAL }
             .minByOrNull { it.distanceM }
         return nearest
     }

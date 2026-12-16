@@ -3,6 +3,7 @@ package com.zouhu.speedlimit.diag
 import com.zouhu.speedlimit.data.location.LocationStatus
 import com.zouhu.speedlimit.data.location.LocationTier
 import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
+import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.GpsSample
 import com.zouhu.speedlimit.domain.model.RoadData
@@ -64,9 +65,43 @@ class AmapDiagLoggerTest {
     }
 
     @Test
-    fun `snapshot formatters summarize location, road data, and resolved map style`() {
+    fun `disk logger rotates files when maxFileBytes is exceeded and readTail stitches backup`() {
+        val logFile = File(tempFolder.root, "amap-rotate.log")
+        val logger = AmapDiagLogger(
+            logFile = logFile,
+            maxLines = 200,
+            maxFileBytes = 256L,
+            zoneId = ZoneOffset.UTC,
+            clock = { 1_700_000_000_000L },
+        )
+        for (i in 0 until 20) {
+            logger.append("ROT", "entry-$i payload-0123456789abcdef")
+        }
+        logger.flushAndClose()
+
+        val rotated = File(tempFolder.root, "amap-rotate.log.1")
+        assertTrue("Rotated backup file should exist", rotated.exists())
+        assertTrue("Current file must stay bounded", logFile.length() < 512L)
+        val tail = AmapDiagLogger.readTail(logFile, maxChars = 10_000)
+        assertTrue(tail.contains("entry-19"))
+    }
+
+    @Test
+    fun `NavTrace rotation helper bounds disk size and preserves newest entries`() {
+        val traceFile = File(tempFolder.root, "nav-trace.log")
+        for (i in 0 until 15) {
+            NavTrace.appendWithRotation(traceFile, "line-$i-abcdef0123456789\n", maxBytes = 128L)
+        }
+        val backup = File(tempFolder.root, "nav-trace.log.1")
+        assertTrue(backup.exists())
+        val tail = NavTrace.readRotatedTail(traceFile, maxChars = 500)
+        assertTrue(tail.contains("line-14"))
+    }
+
+    @Test
+    fun `snapshot formatters summarize location without raw coordinates, road data, and map style`() {
         val locText = AmapDiagLogger.formatLocation(
-            sample = GpsSample(latitude = 32.0415, longitude = 118.7841, speedMps = 20.0),
+            sample = GpsSample(latitude = 32.04152, longitude = 118.78413, speedMps = 20.0),
             status = LocationStatus(
                 tier = LocationTier.GOOD,
                 hasPosition = true,
@@ -78,6 +113,8 @@ class AmapDiagLoggerTest {
         assertTrue(locText.contains("tier=GOOD"))
         assertTrue(locText.contains("72.0kmh"))
         assertTrue(locText.contains("acc=8m"))
+        assertFalse("Raw latitude must not be logged in diagnostics", locText.contains("32.041"))
+        assertFalse("Raw longitude must not be logged in diagnostics", locText.contains("118.784"))
 
         val roadText = AmapDiagLogger.formatRoadData(
             RoadData(
@@ -143,8 +180,9 @@ class AmapDiagLoggerTest {
     }
 
     @Test
-    fun `clear resets in-memory buffer and truncates backing file`() {
+    fun `clear resets in-memory buffer and truncates backing and rotated files`() {
         val logFile = File(tempFolder.root, "amap-live-clear.log")
+        val rotated = File(tempFolder.root, "amap-live-clear.log.1").apply { writeText("old-rotated") }
         val logger = AmapDiagLogger(logFile = logFile, zoneId = ZoneOffset.UTC, clock = { 1_700_000_000_000L })
         logger.append("INIT", "hello")
         assertEquals(1, logger.snapshotLines().size)
@@ -152,5 +190,6 @@ class AmapDiagLoggerTest {
         logger.flushAndClose()
         assertTrue(logger.snapshotLines().isEmpty())
         assertEquals("", logFile.readText())
+        assertFalse(rotated.exists())
     }
 }

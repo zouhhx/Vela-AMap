@@ -2,7 +2,7 @@
 
 > 本目录是 **Velora AMap（全高德实验版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
 > 当前版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-15**（同步至公开仓 `main` 基线 `519e5fd` / 最新 Tag `v1.0.0-beta (c47d7be)`，含 `7fe4efd` M10 与 `e0804d6` → `519e5fd` M11 公开仓发布演进）。
+> 最后核对时间：**2026-12-16**（同步至 M12：Release 化打包脚本、诊断页迁入 `main` 与组件导出收敛、切断旧百度凭据注入、及红队核实后的导航/巡航/搜索隐患修复）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -27,8 +27,8 @@
 | 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`main` 基线 `519e5fd`（已含 M10 `7fe4efd` 及 M11 `e0804d6` → `519e5fd` 公开仓整理与发布） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
-| 自动化基线 | `testDebugUnitTest`：**370 total / 368 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**356 total / 354 passed / 2 skipped / 0 failures**；`assembleDebug` 通过；16 KB 对齐 **9/9 OK** |
-| 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；**Beta 现行发布策略**：`v1.0.0-beta` 采用 debug-keystore 签名并临时内置体验用高德 + MiMo Key 于 GitHub Releases 公开发布（用户可在设置页覆盖自有 Key）；本地自编 `<工作区>/Velora-AMap/app/build/outputs/apk/debug/app-debug.apk` 同样注入 `local.properties` 凭据（`debuggable=true`），正式版转正前的独立签名与内置 Key 配额风控策略见 `OPEN_QUESTIONS.md` |
+| 自动化基线 | `testDebugUnitTest`：**381 total / 379 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**371 total / 369 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 校验）全部通过；16 KB 对齐 **9/9 OK** |
+| 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；启用新 `keystore.properties` 正式签名须先在高德控制台增补新 SHA-1 |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`，无标准底图闪现）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`，无分块加载与半屏露馅）；高德搜索 V2 与多路线规划；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |
 
@@ -74,8 +74,9 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 # 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
-- 快捷脚本：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
-- **单测源码隔离铁律**：生产共享单测放 `app/src/test/`；凡引用 Debug 专属类（`AmapDiagLogger`、`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
+- **发布脚本**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验）。
+- **快捷脚本**：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
+- **单测源码隔离铁律**：生产共享单测（含已迁入 `main` 的 `AmapDiagLoggerTest`）放 `app/src/test/`；凡引用 Debug 专属类（`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
 
 ---
 
@@ -87,11 +88,12 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 - **高德无头导航与视觉**：`data/nav/AmapNavSource.kt`（算路/引导/车道/电子眼/区间/TTS）、`data/nav/AmapNavRouteVisuals.kt`（路况色带/已走置灰/3D 转向箭头/前瞻中心偏移/指数耦合总览插值）、`ui/nav/NavSearchScreen.kt`（搜索 V2 + 路线预览遮罩）、`ui/nav/NavHud.kt`、`domain/engine/NavAlertResolver.kt`。
 - **设置、主题与设计系统**：`ui/screen/SettingsActivity.kt`、`SettingsScreen.kt`、`ui/theme/*`、`ui/component/Slm*.kt`（规范见 `DESIGN_SYSTEM.md`）。
 - **零百加速**：`feature/accel/*`、`res/raw/accel_*.wav`（继承自 v3.1.1）。
-- **Debug 专属开发者工具**（`app/src/debug/`，设置 → 关于 → 7 连点版本号唤出，共 4 项）：
+- **Release & Debug 共用诊断工具**（`app/src/main/.../diag/`，设置 → 关于 → 7 连点版本号唤出，`exported="false"`）：
+  - `diag/AmapDiagActivity.kt` + `DiagFileProvider` + `diag/AmapDiagLogger.kt`（统一 Compose 诊断与日志页：「日志 / 实时」切换、限容轮转、无原始经纬度脱敏、清空与一键分享报告）。
+- **Debug 专属开发者工具**（`app/src/debug/`，Release 完全剔除，全部 `exported="false"`）：
   1. `diag/AmapEmulatorNavActivity.kt` + `AmapEmulatorConfig.kt`（高德真实模拟导航 `NaviType.EMULATOR = 2`）；
-  2. `diag/AmapDiagActivity.kt` + `AmapDiagLogger.kt`（统一 Compose 诊断与日志页：「日志 / 实时」切换、清空、一键分享报告）；
-  3. `diag/NavAlertDemoActivity.kt` + `NavAlertDemoScenario.kt`（仅反映高德真实导航能力的提醒演示）；
-  4. `diag/CruiseDemoActivity.kt` + `CruiseDemoScenario.kt`（仅反映高德真实自由巡航能力的电子眼演示）。
+  2. `diag/NavAlertDemoActivity.kt` + `NavAlertDemoScenario.kt`（仅反映高德真实导航能力的提醒演示）；
+  3. `diag/CruiseDemoActivity.kt` + `CruiseDemoScenario.kt`（仅反映高德真实自由巡航能力的电子眼演示）。
   （以及零百桌面模拟器 `feature/accel/AccelDebugSimulator.kt` 与早期 `probe/ProbeActivity.kt`。）
 
 ---

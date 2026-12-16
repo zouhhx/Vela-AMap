@@ -86,13 +86,16 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/** Dedicated FileProvider for sharing redacted diagnostic reports in Debug and Release builds. */
+class DiagFileProvider : FileProvider()
+
 /**
- * Unified Debug-only diagnostics & log center ("诊断与日志").
+ * Unified diagnostics & log center ("诊断与日志"), available via the hidden 7-tap version
+ * gesture in both Debug and Release builds (`exported="false"`).
  *
- * Replaces the former split `AmapDiagActivity` + `NavDiagActivity` pages:
- *  - Tab 0 ("日志"): reads `nav-trace.log` (+ `crash.log` summary if present).
- *  - Tab 1 ("实时"): passively observes AMap `AimlessModeListener`, GPS, road data, and map style
- *    without ever calling `startAimlessMode`, `stopAimlessMode`, `startNavi`, or `stopNavi`.
+ *  - Tab 0 ("日志"): reads size-bounded rotated `nav-trace.log` (+ `crash.log` summary if present).
+ *  - Tab 1 ("实时"): passively observes AMap `AimlessModeListener`, GPS health, road data, and map
+ *    style without ever starting/stopping SDK engines or recording raw GPS coordinates.
  *  - Single "分享日志" action bundles runtime status, Android process exits, crash log, nav trace,
  *    and live observer log into one redacted plain-text file.
  */
@@ -137,6 +140,8 @@ class AmapDiagActivity : ComponentActivity() {
     }
 }
 
+private const val LIVE_LOC_THROTTLE_MS = 2_000L
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 private fun UnifiedDiagScreen(
@@ -152,9 +157,7 @@ private fun UnifiedDiagScreen(
     val scope = rememberCoroutineScope()
 
     val diagDir = remember(appContext) {
-        (appContext.getExternalFilesDir("diag") ?: File(appContext.filesDir, "diag")).apply {
-            mkdirs()
-        }
+        NavTrace.diagDir(appContext)
     }
     val liveLogger = remember(diagDir) {
         AmapDiagLogger(File(diagDir, AmapDiagLogger.AMAP_LIVE_FILE))
@@ -173,8 +176,8 @@ private fun UnifiedDiagScreen(
 
     suspend fun reloadTracePreview() {
         val text = withContext(Dispatchers.IO) {
-            val crash = AmapDiagLogger.readTail(File(diagDir, AmapDiagLogger.CRASH_FILE), 8_000)
-            val trace = AmapDiagLogger.readTail(File(diagDir, AmapDiagLogger.NAV_TRACE_FILE), 28_000)
+            val crash = NavTrace.readCrashTail(appContext, 8_000)
+            val trace = NavTrace.readTraceTail(appContext, 28_000)
             buildString {
                 if (crash.isNotEmpty()) {
                     appendLine("===== 最近崩溃 =====")
@@ -228,7 +231,8 @@ private fun UnifiedDiagScreen(
         val sdkVer = runCatching { MapsInitializer.getVersion() }.getOrNull() ?: "unknown"
         appendLive(
             "INIT",
-            "amapReady=${AmapSdk.available} sdk=$sdkVer aimless=${AmapNaviCoordinator.isAimlessRunning} " +
+            "amapReady=${AmapSdk.available} build=${BuildConfig.BUILD_TYPE} sdk=$sdkVer " +
+                "aimless=${AmapNaviCoordinator.isAimlessRunning} " +
                 "nav=${AmapNaviCoordinator.isNavRunning} hook=${passiveHookRef[0] != null}",
         )
         onDispose {
@@ -281,8 +285,17 @@ private fun UnifiedDiagScreen(
                 }
         }
         launch {
+            var lastLocLogAt = 0L
+            var lastTierKey = ""
             combine(locationRepo.latest, locationRepo.status) { gps, status -> gps to status }
                 .collect { (gps, status) ->
+                    val now = System.currentTimeMillis()
+                    val tierKey = "${status.tier}:${status.hasPosition}:${status.cruiseData}"
+                    if (tierKey == lastTierKey && now - lastLocLogAt < LIVE_LOC_THROTTLE_MS) {
+                        return@collect
+                    }
+                    lastTierKey = tierKey
+                    lastLocLogAt = now
                     appendLive("LOC", AmapDiagLogger.formatLocation(gps, status))
                 }
         }
@@ -399,11 +412,11 @@ private fun UnifiedDiagScreen(
                                 enabled = !exporting,
                                 onClickLabel = "清空诊断日志",
                                 onClick = {
-                                    NavTrace.clearDebugLogs()
                                     liveLogger.clear()
                                     livePreview = ""
                                     tracePreview = "暂无运行日志"
                                     scope.launch(Dispatchers.IO) {
+                                        NavTrace.clearPersistedLogs(appContext)
                                         AmapDiagLogger.pruneOldExports(diagDir)
                                     }
                                     toast.show("日志已清空")
@@ -507,7 +520,7 @@ private fun exportUnifiedReport(
     val sdkVer = runCatching { MapsInitializer.getVersion() }.getOrNull() ?: "unknown"
     val headers = listOf(
         "time=${Date()}",
-        "package=${context.packageName} version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        "package=${context.packageName} version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) build=${BuildConfig.BUILD_TYPE}",
         "device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE} sdk=${Build.VERSION.SDK_INT}",
         "amapReady=${AmapSdk.available} mapSdk=$sdkVer aimless=${AmapNaviCoordinator.isAimlessRunning} " +
             "nav=${AmapNaviCoordinator.isNavRunning} crashHandler=${NavTrace.armedReason}",
@@ -573,7 +586,7 @@ private fun shareDiagnosticFile(
     onError: (String) -> Unit,
 ) {
     runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.probe.fileprovider", file)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.diag.fileprovider", file)
         context.startActivity(
             Intent.createChooser(
                 Intent(Intent.ACTION_SEND).apply {
@@ -592,8 +605,7 @@ private fun shareDiagnosticFile(
 private fun formatFacilities(infos: Array<out AMapNaviTrafficFacilityInfo>?): String {
     if (infos.isNullOrEmpty()) return "count=0"
     val items = infos.take(6).joinToString("; ") { info ->
-        "type=${info.broadcastType} dist=${info.distance}m limit=${info.limitSpeed} " +
-            "(${String.format(Locale.US, "%.5f,%.5f", info.coorY, info.coorX)})"
+        "type=${info.broadcastType} dist=${info.distance}m limit=${info.limitSpeed}"
     }
     return "count=${infos.size} [$items]"
 }

@@ -2,36 +2,29 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- Debug-only Phase 0 probe. NOT the launcher: normal debug builds launch
-             MainActivity. Reach the probe via:
-             adb shell am start -n com.zouhu.speedlimit.amap/com.zouhu.speedlimit.probe.ProbeActivity -->
+        <!-- Debug-only activities: keep exported="false" so third-party apps cannot launch
+             probe, emulator, or demo surfaces or trigger AMap quota consumption. -->
         <activity
             android:name="com.zouhu.speedlimit.probe.ProbeActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@style/Theme.AppCompat.NoActionBar" />
 
         <activity
-            android:name="com.zouhu.speedlimit.diag.AmapDiagActivity"
-            android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
-            android:theme="@style/Theme.SpeedLimitMeter" />
-
-        <activity
             android:name="com.zouhu.speedlimit.diag.AmapEmulatorNavActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
             android:theme="@style/Theme.SpeedLimitMeter" />
 
         <activity
             android:name="com.zouhu.speedlimit.diag.NavAlertDemoActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
             android:theme="@style/Theme.SpeedLimitMeter" />
 
         <activity
             android:name="com.zouhu.speedlimit.diag.CruiseDemoActivity"
-            android:exported="true"
+            android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|fontScale|locale"
             android:theme="@style/Theme.SpeedLimitMeter" />
 

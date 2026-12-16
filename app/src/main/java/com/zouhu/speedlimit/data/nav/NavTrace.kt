@@ -14,19 +14,18 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Debug-only file trace for navigation lifecycle transitions.
- *
- * Why [arm] exists: Baidu Map-Navi installs its OWN `Thread.UncaughtExceptionHandler`
- * when the navi engine initialises (`com.baidu.navisdk.n`). That handler swallows the
- * Java stack — it uploads a statistic, then calls `System.exit(10)` and launches HOME.
- * A real-device crash therefore leaves no `crash.log`, no `[CRASH]` line, and shows up
- * in `ApplicationExitInfo` as `EXIT_SELF status=10` (exit code 10), which is exactly
- * what the 2026-11-15 report shows. So every time we hand control to the navi SDK we
- * re-install our handler on top of theirs and chain to it, keeping SDK behaviour intact
- * while finally recording the stack.
+ * Size-bounded file trace for navigation, cruise services, and crash diagnostics.
+ * Enabled in both debug and release builds with strict rotation (2 MB x 2 trace, 512 KB x 2 crash)
+ * and credential redaction so road issues can always be diagnosed without unbounded disk growth.
  */
 internal object NavTrace {
+    private const val TRACE_FILE_NAME = "nav-trace.log"
+    private const val CRASH_FILE_NAME = "crash.log"
+    internal const val MAX_TRACE_BYTES = 2L * 1024 * 1024
+    internal const val MAX_CRASH_BYTES = 512L * 1024
+
     private val lock = Any()
+    private val fileIoLock = Any()
     private val clock = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
     private val writeExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "VeloraNavTraceIO").apply { isDaemon = true }
@@ -43,17 +42,24 @@ internal object NavTrace {
     var armedReason: String = "none"
         private set
 
+    fun diagDir(context: Context): File =
+        dir ?: synchronized(lock) {
+            dir ?: (context.getExternalFilesDir("diag") ?: File(context.filesDir, "diag")).also {
+                runCatching { it.mkdirs() }
+                dir = it
+            }
+        }
+
     fun init(context: Context) {
         if (file == null) {
             synchronized(lock) {
                 if (file == null) {
-                    val d = context.getExternalFilesDir("diag") ?: File(context.filesDir, "diag")
-                    d.mkdirs()
-                    dir = d
-                    file = File(d, "nav-trace.log")
+                    val d = diagDir(context)
+                    file = File(d, TRACE_FILE_NAME)
                     log(
                         "APP",
                         "version=${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE}) " +
+                            "build=${BuildConfig.BUILD_TYPE} " +
                             "device=${Build.MANUFACTURER} ${Build.MODEL} android=${Build.VERSION.RELEASE} " +
                             "sdk=${Build.VERSION.SDK_INT}",
                     )
@@ -65,8 +71,7 @@ internal object NavTrace {
 
     /**
      * Re-install our uncaught handler on top of whatever is currently default.
-     * Idempotent and cheap when ours is already in place. Must be called after every
-     * SDK entry point that may replace the default handler.
+     * Idempotent and cheap when ours is already in place.
      */
     fun arm(reason: String) {
         val current = Thread.getDefaultUncaughtExceptionHandler()
@@ -85,28 +90,93 @@ internal object NavTrace {
             "${clock.format(Date())} [$tag] $redacted"
         }
         Log.i("VeloraNavTrace", line)
-        // Release keeps the logcat line and the uncaught handler, but not the file: it grew
-        // without rotation or a size cap and release had no way to export it. Matches
-        // CameraTrace, which is debug-gated the same way.
-        if (!BuildConfig.DEBUG) return
         val target = file ?: return
         runCatching {
             writeExecutor.execute {
-                runCatching { target.appendText(line + "\n") }
+                runCatching {
+                    synchronized(fileIoLock) {
+                        appendWithRotation(target, line + "\n", MAX_TRACE_BYTES)
+                    }
+                }
             }
         }
     }
 
-    /** Debug-only: truncate trace & crash files on the writer thread before a fresh road test. */
+    fun readTraceTail(context: Context, maxChars: Int = 200_000): String {
+        val d = diagDir(context)
+        return SecretRedaction.redact(readRotatedTail(File(d, TRACE_FILE_NAME), maxChars)).trimEnd()
+    }
+
+    fun readCrashTail(context: Context, maxChars: Int = 100_000): String {
+        val d = diagDir(context)
+        return SecretRedaction.redact(readRotatedTail(File(d, CRASH_FILE_NAME), maxChars)).trimEnd()
+    }
+
+    /**
+     * Clears persisted trace, crash, and legacy diagnostic files synchronously on the IO lock.
+     * Call from a background dispatcher.
+     */
+    fun clearPersistedLogs(context: Context) {
+        val d = diagDir(context)
+        runCatching { writeExecutor.submit {}.get() }
+        synchronized(fileIoLock) {
+            listOf(
+                TRACE_FILE_NAME,
+                "$TRACE_FILE_NAME.1",
+                CRASH_FILE_NAME,
+                "$CRASH_FILE_NAME.1",
+                "amap-diag.log",
+                "amap-diag.log.1",
+            ).forEach { name ->
+                runCatching { File(d, name).delete() }
+            }
+            d.listFiles()?.forEach { candidate ->
+                val n = candidate.name
+                if (n.startsWith("velora-diag-") || n.startsWith("nav-diag-")) {
+                    runCatching { candidate.delete() }
+                }
+            }
+        }
+    }
+
+    /** Legacy convenience helper kept for callers without a Context. */
     fun clearDebugLogs() {
-        if (!BuildConfig.DEBUG) return
         val d = dir ?: return
         runCatching {
             writeExecutor.execute {
-                runCatching { File(d, "nav-trace.log").writeText("") }
-                runCatching { File(d, "crash.log").delete() }
+                synchronized(fileIoLock) {
+                    listOf(
+                        TRACE_FILE_NAME,
+                        "$TRACE_FILE_NAME.1",
+                        CRASH_FILE_NAME,
+                        "$CRASH_FILE_NAME.1",
+                    ).forEach { name ->
+                        runCatching { File(d, name).delete() }
+                    }
+                }
             }
         }
+    }
+
+    internal fun appendWithRotation(target: File, content: String, maxBytes: Long) {
+        if (target.exists() && target.length() >= maxBytes) {
+            val rotated = File(target.parentFile, "${target.name}.1")
+            runCatching { rotated.delete() }
+            runCatching { target.renameTo(rotated) }
+        }
+        target.parentFile?.mkdirs()
+        target.appendText(content)
+    }
+
+    internal fun readRotatedTail(current: File, maxChars: Int): String = synchronized(fileIoLock) {
+        val previous = File(current.parentFile, "${current.name}.1")
+        val curText = if (current.exists()) runCatching { current.readText() }.getOrDefault("") else ""
+        if (curText.length >= maxChars || !previous.exists()) {
+            return@synchronized curText.takeLast(maxChars)
+        }
+        val need = maxChars - curText.length
+        val prevText = runCatching { previous.readText().takeLast(need) }.getOrDefault("")
+        (prevText + curText).takeLast(maxChars)
     }
 
     /** Durable write: a native kill or `System.exit` right after must not lose the stack. */
@@ -117,23 +187,30 @@ internal object NavTrace {
         )
         val crashLine = "$stamp [CRASH] $crashSummary"
         Log.i("VeloraNavTrace", crashLine)
-        // Handler stays armed in release (it is what records the stack the Baidu SDK
-        // swallows); only the on-disk artefacts are debug-only.
-        if (!BuildConfig.DEBUG) return
-        runCatching { file?.appendText(crashLine + "\n") }
         val d = dir ?: return
         val block = buildString {
             appendLine("==== $stamp thread=${thread.name} armedAt=$armedReason")
             appendLine(SecretRedaction.redact(throwable.stackTraceToString()))
             appendLine()
         }
-        runCatching {
-            FileOutputStream(File(d, "crash.log"), true).use { out ->
-                out.write(block.toByteArray())
-                out.flush()
-                out.fd.sync()
+        synchronized(fileIoLock) {
+            runCatching {
+                file?.let { appendWithRotation(it, crashLine + "\n", MAX_TRACE_BYTES) }
             }
-        }.onFailure { Log.w("VeloraNavTrace", "crash write failed: ${it.message}") }
+            runCatching {
+                val crashFile = File(d, CRASH_FILE_NAME)
+                if (crashFile.exists() && crashFile.length() >= MAX_CRASH_BYTES) {
+                    val rotated = File(d, "$CRASH_FILE_NAME.1")
+                    runCatching { rotated.delete() }
+                    runCatching { crashFile.renameTo(rotated) }
+                }
+                FileOutputStream(crashFile, true).use { out ->
+                    out.write(block.toByteArray())
+                    out.flush()
+                    out.fd.sync()
+                }
+            }.onFailure { Log.w("VeloraNavTrace", "crash write failed: ${it.message}") }
+        }
     }
 
     private class CrashHandler(
@@ -143,7 +220,6 @@ internal object NavTrace {
             runCatching { writeCrash(thread, throwable) }
             val prev = previous
             if (prev != null) {
-                // Preserve the SDK's own post-crash behaviour (statistic, exit, HOME intent).
                 prev.uncaughtException(thread, throwable)
             } else {
                 Process.killProcess(Process.myPid())

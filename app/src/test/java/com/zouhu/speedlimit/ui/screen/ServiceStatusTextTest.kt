@@ -8,81 +8,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Stage 4 added two pure helpers that turn the bounded `ServiceHealth` enum into
- * user-facing text. Before stage 4 the Settings home only showed a 7dp coloured dot, so
- * an expired entitlement, an exhausted quota and a transient outage were indistinguishable.
+ * Pure helpers that turn the bounded `ServiceHealth` enum into user-facing text
+ * for Velora AMap's Settings status dot and Data Services page.
  */
 class ServiceStatusTextTest {
 
     private fun ui(
-        horizon: ServiceHealth = ServiceHealth.ACTIVE,
-        lamp: ServiceHealth = ServiceHealth.ACTIVE,
         cruise: ServiceHealth = ServiceHealth.ACTIVE,
-        serverAkConfigured: Boolean = true,
+        mapAkConfigured: Boolean = true,
     ) = SettingsUi(
-        serverAkConfigured = serverAkConfigured,
-        serviceStatus = ServiceStatus(horizon = horizon, lamp = lamp, cruise = cruise),
+        mapAkConfigured = mapAkConfigured,
+        serviceStatus = ServiceStatus(cruise = cruise),
     )
 
     @Test
-    fun `all active reads as healthy`() {
+    fun `active cruise reads as healthy`() {
         assertEquals("数据服务正常", serviceSummaryDescription(ui()))
     }
 
     @Test
-    fun `missing server ak is reported before any per-service state`() {
+    fun `missing amap key is reported before per-service state`() {
         val text = serviceSummaryDescription(
-            ui(serverAkConfigured = false, horizon = ServiceHealth.ACTIVE),
+            ui(mapAkConfigured = false, cruise = ServiceHealth.ACTIVE),
         )
-        assertEquals("数据服务异常：服务端 AK 未配置", text)
+        assertEquals("数据服务异常：高德 Android Key 未配置", text)
     }
 
     @Test
-    fun `expired outranks quota and unavailable`() {
-        val text = serviceSummaryDescription(
-            ui(
-                horizon = ServiceHealth.EXPIRED,
-                lamp = ServiceHealth.QUOTA,
-                cruise = ServiceHealth.UNAVAILABLE,
-            ),
-        )
-        assertEquals("数据服务异常：未开通或已过期", text)
-    }
-
-    @Test
-    fun `quota outranks unavailable`() {
-        val text = serviceSummaryDescription(
-            ui(horizon = ServiceHealth.QUOTA, lamp = ServiceHealth.UNAVAILABLE),
-        )
-        assertEquals("数据服务异常：配额已用尽", text)
-    }
-
-    @Test
-    fun `unavailable is distinguished from quota and expiry`() {
-        val text = serviceSummaryDescription(ui(lamp = ServiceHealth.UNAVAILABLE))
-        assertEquals("数据服务异常：暂不可用", text)
-    }
-
-    @Test
-    fun `connecting outranks idle`() {
-        val text = serviceSummaryDescription(
-            ui(horizon = ServiceHealth.CONNECTING, lamp = ServiceHealth.IDLE),
-        )
-        assertEquals("数据服务连接中", text)
-    }
-
-    @Test
-    fun `idle and unconfigured fall back to not-connected`() {
-        assertEquals("数据服务未连接", serviceSummaryDescription(ui(horizon = ServiceHealth.IDLE)))
-        assertEquals(
-            "数据服务未连接",
-            serviceSummaryDescription(ui(cruise = ServiceHealth.UNCONFIGURED)),
-        )
+    fun `expired, quota, unavailable, connecting, and idle map to distinct descriptions`() {
+        assertEquals("数据服务异常：未开通或已过期", serviceSummaryDescription(ui(ServiceHealth.EXPIRED)))
+        assertEquals("数据服务异常：配额已用尽", serviceSummaryDescription(ui(ServiceHealth.QUOTA)))
+        assertEquals("数据服务异常：暂不可用", serviceSummaryDescription(ui(ServiceHealth.UNAVAILABLE)))
+        assertEquals("数据服务连接中", serviceSummaryDescription(ui(ServiceHealth.CONNECTING)))
+        assertEquals("数据服务未连接", serviceSummaryDescription(ui(ServiceHealth.IDLE)))
+        assertEquals("数据服务未连接", serviceSummaryDescription(ui(ServiceHealth.UNCONFIGURED)))
     }
 
     @Test
     fun `advice is actionable for every failing state`() {
-        // Every state that needs user action must carry a non-blank hint.
         listOf(
             ServiceHealth.IDLE,
             ServiceHealth.UNCONFIGURED,
@@ -103,9 +66,7 @@ class ServiceStatusTextTest {
 
     @Test
     fun `every health value is covered by advice`() {
-        // Guards against a new enum constant silently rendering without guidance.
         ServiceHealth.entries.forEach { health ->
-            // Must not throw; exhaustiveness is enforced by the `when` in production code.
             serviceAdvice(health)
         }
     }

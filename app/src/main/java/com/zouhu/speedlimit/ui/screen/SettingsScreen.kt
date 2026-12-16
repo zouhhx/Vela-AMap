@@ -169,7 +169,6 @@ fun SettingsScreen(
     var lastVersionTapAt by remember { mutableLongStateOf(0L) }
 
     fun onVersionTap() {
-        if (!BuildConfig.DEBUG) return
         val now = System.currentTimeMillis()
         // A pause longer than the window restarts the gesture.
         versionTapCount = if (now - lastVersionTapAt > DEV_TAP_WINDOW_MS) 1 else versionTapCount + 1
@@ -305,67 +304,68 @@ fun SettingsScreen(
                     )
                 }
 
-                // Developer tools are hidden behind a version-tap gesture and only exist in
-                // debug builds. They used to sit in the main list as a normal-looking
-                // "诊断" section, which advertised non-product tooling to anyone running a
-                // debug APK. The two activities themselves are deliberately untouched.
-                if (BuildConfig.DEBUG && devOptionsVisible) {
+                // Developer tools stay hidden behind a 7-tap version gesture in both Debug and
+                // Release builds: Release exposes only the redacted diagnostics & log page,
+                // while Debug additionally exposes the AMap emulator and offline UI demos.
+                if (devOptionsVisible) {
                     SettingsSection(title = "开发者选项") {
-                        NavigationRow(
-                            title = "高德真实模拟导航",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.AmapEmulatorNavActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                        SettingsDivider()
                         NavigationRow(
                             title = "诊断与日志",
                             onClick = {
                                 runCatching {
                                     context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.AmapDiagActivity",
+                                        Intent(
+                                            context,
+                                            com.zouhu.speedlimit.diag.AmapDiagActivity::class.java,
                                         ),
                                     )
                                 }
                             },
                         )
-                        SettingsDivider()
-                        NavigationRow(
-                            title = "导航提醒效果演示",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.NavAlertDemoActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
-                        SettingsDivider()
-                        NavigationRow(
-                            title = "主页巡航胶囊效果演示",
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent().setClassName(
-                                            context.packageName,
-                                            "com.zouhu.speedlimit.diag.CruiseDemoActivity",
-                                        ),
-                                    )
-                                }
-                            },
-                        )
+                        if (BuildConfig.DEBUG) {
+                            SettingsDivider()
+                            NavigationRow(
+                                title = "高德真实模拟导航",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent().setClassName(
+                                                context.packageName,
+                                                "com.zouhu.speedlimit.diag.AmapEmulatorNavActivity",
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                            SettingsDivider()
+                            NavigationRow(
+                                title = "导航提醒效果演示",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent().setClassName(
+                                                context.packageName,
+                                                "com.zouhu.speedlimit.diag.NavAlertDemoActivity",
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                            SettingsDivider()
+                            NavigationRow(
+                                title = "主页巡航胶囊效果演示",
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent().setClassName(
+                                                context.packageName,
+                                                "com.zouhu.speedlimit.diag.CruiseDemoActivity",
+                                            ),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -829,21 +829,16 @@ private fun serviceSummaryColor(state: SettingsUi): Color {
     }
 }
 
-/** Non-colour channel for the Settings-home status dot. */
+/** Non-colour channel for the Settings-home status dot (AMap cruise service). */
 internal fun serviceSummaryDescription(state: SettingsUi): String {
-    if (!state.serverAkConfigured) return "数据服务异常：服务端 AK 未配置"
-    val statuses = listOf(
-        state.serviceStatus.cruise,
-        state.serviceStatus.horizon,
-        state.serviceStatus.lamp,
-    )
-    return when {
-        statuses.all { it == ServiceHealth.ACTIVE } -> "数据服务正常"
-        statuses.any { it == ServiceHealth.EXPIRED } -> "数据服务异常：未开通或已过期"
-        statuses.any { it == ServiceHealth.QUOTA } -> "数据服务异常：配额已用尽"
-        statuses.any { it == ServiceHealth.UNAVAILABLE } -> "数据服务异常：暂不可用"
-        statuses.any { it == ServiceHealth.CONNECTING } -> "数据服务连接中"
-        else -> "数据服务未连接"
+    if (!state.mapAkConfigured) return "数据服务异常：高德 Android Key 未配置"
+    return when (state.serviceStatus.cruise) {
+        ServiceHealth.ACTIVE -> "数据服务正常"
+        ServiceHealth.EXPIRED -> "数据服务异常：未开通或已过期"
+        ServiceHealth.QUOTA -> "数据服务异常：配额已用尽"
+        ServiceHealth.UNAVAILABLE -> "数据服务异常：暂不可用"
+        ServiceHealth.CONNECTING -> "数据服务连接中"
+        ServiceHealth.IDLE, ServiceHealth.UNCONFIGURED -> "数据服务未连接"
     }
 }
 
@@ -852,10 +847,10 @@ internal fun serviceAdvice(health: ServiceHealth): String? = when (health) {
     ServiceHealth.ACTIVE -> null
     ServiceHealth.CONNECTING -> null
     ServiceHealth.IDLE -> "进入巡航后自动连接"
-    ServiceHealth.UNCONFIGURED -> "在上方填写对应 AK 后生效"
-    ServiceHealth.EXPIRED -> "到百度控制台续期高级服务后自动恢复"
-    ServiceHealth.QUOTA -> "约 15 分钟后自动重试，也可换用新的 AK"
-    ServiceHealth.UNAVAILABLE -> "稍后自动重试；若持续请检查网络"
+    ServiceHealth.UNCONFIGURED -> "在上方填写高德 Android Key 后生效"
+    ServiceHealth.EXPIRED -> "请检查高德控制台 Key 授权状态"
+    ServiceHealth.QUOTA -> "共享配额已达上限，可在上方填入自有高德 Key"
+    ServiceHealth.UNAVAILABLE -> "稍后自动重试；若持续请检查网络与 Key 配置"
 }
 
 @Composable

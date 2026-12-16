@@ -111,8 +111,49 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicBoolean
 
-private enum class SearchPhase { IDLE, SEARCHING, EMPTY }
+private enum class SearchPhase { IDLE, SEARCHING, EMPTY, QUOTA_OR_KEY_ERROR }
 internal enum class PlanPhase { IDLE, NO_POSITION, PLANNING, FAILED }
+
+internal enum class SuggestOutcomeAction {
+    PUBLISH_RESULTS,
+    FALLBACK_POI_V2,
+    FINISH_EMPTY_NO_FALLBACK,
+    QUOTA_OR_KEY_ERROR,
+}
+
+/** AMap Search SDK v9.x error codes indicating invalid key or daily/monthly quota exhaustion. */
+internal fun isAmapQuotaOrKeyError(rCode: Int): Boolean =
+    rCode == 10001 || rCode == 10003 || rCode == 10004 || rCode == 10009 || rCode == 10044
+
+/**
+ * Pure policy for Inputtips suggest outcomes that protects AMap's 5,000/month search quota:
+ *  - Timeout NEVER triggers a fallback PoiSearchV2 call;
+ *  - Late valid Inputtips results arriving after timeout are still published instead of wasted;
+ *  - Non-OK SDK error codes NEVER trigger a fallback PoiSearchV2 call;
+ *  - Fallback to PoiSearchV2 happens ONLY when Inputtips returns `1000` with genuinely 0 results
+ *    before timing out.
+ */
+internal fun resolveSuggestOutcome(
+    timedOut: Boolean,
+    rCode: Int?,
+    resultCount: Int,
+): SuggestOutcomeAction {
+    if (timedOut) {
+        return if (rCode == AMAP_SEARCH_OK && resultCount > 0) {
+            SuggestOutcomeAction.PUBLISH_RESULTS
+        } else {
+            SuggestOutcomeAction.FINISH_EMPTY_NO_FALLBACK
+        }
+    }
+    val code = rCode ?: return SuggestOutcomeAction.FINISH_EMPTY_NO_FALLBACK
+    if (isAmapQuotaOrKeyError(code)) return SuggestOutcomeAction.QUOTA_OR_KEY_ERROR
+    if (code != AMAP_SEARCH_OK) return SuggestOutcomeAction.FINISH_EMPTY_NO_FALLBACK
+    return if (resultCount > 0) {
+        SuggestOutcomeAction.PUBLISH_RESULTS
+    } else {
+        SuggestOutcomeAction.FALLBACK_POI_V2
+    }
+}
 
 internal enum class PreviewRevealState {
     /** Route planning or initial map-tile settle in progress behind the neutral placeholder. */
@@ -318,10 +359,14 @@ fun NavSearchScreen(
         )
     }
 
-    fun publish(seq: Int, places: List<SearchPlace>) {
+    fun publish(seq: Int, places: List<SearchPlace>, quotaError: Boolean = false) {
         if (disposed.get() || seq != searchSeq) return
         results = places
-        searchPhase = if (places.isEmpty()) SearchPhase.EMPTY else SearchPhase.IDLE
+        searchPhase = when {
+            quotaError -> SearchPhase.QUOTA_OR_KEY_ERROR
+            places.isEmpty() -> SearchPhase.EMPTY
+            else -> SearchPhase.IDLE
+        }
     }
 
     fun runPoiV2(q: String, inCity: String, center: LatLonPoint?, nearby: Boolean, seq: Int) {
@@ -343,28 +388,41 @@ fun NavSearchScreen(
         if (nearby && center != null) {
             searcher.bound = PoiSearchV2.SearchBound(center, NEARBY_RADIUS_M, true)
         }
-        var settled = false
-        fun finish(places: List<SearchPlace>) {
-            if (disposed.get() || settled || seq != searchSeq) return
-            settled = true
-            publish(seq, SearchRanking.rank(q, places, emptyList()))
+        var timedOut = false
+        var completed = false
+        val timeoutTask = Runnable {
+            if (disposed.get() || completed || seq != searchSeq) return@Runnable
+            timedOut = true
+            publish(seq, emptyList())
         }
         searcher.setOnPoiSearchListener(object : PoiSearchV2.OnPoiSearchListener {
             override fun onPoiSearched(result: PoiResultV2?, rCode: Int) {
+                searchHandler.removeCallbacks(timeoutTask)
+                if (disposed.get() || completed || seq != searchSeq) return
+                completed = true
                 val places = if (rCode == AMAP_SEARCH_OK) {
                     result?.pois.orEmpty().mapNotNull { toPlace(it, center) }
                 } else {
                     emptyList()
                 }
-                NavTrace.log("SEARCH", "amap poiV2 q=$q code=$rCode n=${places.size}")
-                finish(places)
+                NavTrace.log("SEARCH", "amap poiV2 q=$q code=$rCode n=${places.size} late=$timedOut")
+                val quotaErr = isAmapQuotaOrKeyError(rCode)
+                if (!timedOut || places.isNotEmpty() || quotaErr) {
+                    publish(seq, SearchRanking.rank(q, places, emptyList()), quotaError = quotaErr)
+                }
             }
 
             override fun onPoiItemSearched(item: PoiItemV2?, rCode: Int) = Unit
             override fun onVisualSearched(result: VisualSearchResult?, rCode: Int) = Unit
         })
-        runCatching { searcher.searchPOIAsyn() }.onFailure { finish(emptyList()) }
-        searchHandler.postDelayed({ finish(emptyList()) }, SEARCH_TIMEOUT_MS)
+        runCatching { searcher.searchPOIAsyn() }.onFailure {
+            searchHandler.removeCallbacks(timeoutTask)
+            completed = true
+            publish(seq, emptyList())
+        }
+        if (!completed) {
+            searchHandler.postDelayed(timeoutTask, SEARCH_TIMEOUT_MS)
+        }
     }
 
     /** Single lightweight Inputtips request while typing to conserve AMap's 5,000/month search quota. */
@@ -375,28 +433,48 @@ fun NavSearchScreen(
             if (center != null) location = center
         }
         val tips = Inputtips(context.applicationContext, tipQuery)
-        var settled = false
-        fun finish(places: List<SearchPlace>) {
-            if (disposed.get() || settled || seq != searchSeq) return
-            settled = true
-            val ranked = SearchRanking.rank(q, places, emptyList())
-            NavTrace.log("SEARCH", "amap inputtips q=$q city=$inCity out=${ranked.size}")
-            if (ranked.isNotEmpty()) {
-                publish(seq, ranked)
-            } else {
-                runPoiV2(q, inCity, center, nearby = SearchRanking.isCategoryQuery(q), seq = seq)
-            }
+        var timedOut = false
+        var completed = false
+        val timeoutTask = Runnable {
+            if (disposed.get() || completed || seq != searchSeq) return@Runnable
+            timedOut = true
+            NavTrace.log("SEARCH", "amap inputtips timeout q=$q (no poiV2 fallback)")
+            publish(seq, emptyList())
         }
         tips.setInputtipsListener { list, rCode ->
+            searchHandler.removeCallbacks(timeoutTask)
+            if (disposed.get() || completed || seq != searchSeq) return@setInputtipsListener
+            completed = true
             val places = if (rCode == AMAP_SEARCH_OK) {
                 list.orEmpty().mapNotNull { toPlace(it, center) }
             } else {
                 emptyList()
             }
-            finish(places)
+            val ranked = SearchRanking.rank(q, places, emptyList())
+            val action = resolveSuggestOutcome(
+                timedOut = timedOut,
+                rCode = rCode,
+                resultCount = ranked.size,
+            )
+            NavTrace.log("SEARCH", "amap inputtips q=$q city=$inCity code=$rCode out=${ranked.size} action=$action")
+            when (action) {
+                SuggestOutcomeAction.PUBLISH_RESULTS -> publish(seq, ranked)
+                SuggestOutcomeAction.FALLBACK_POI_V2 ->
+                    runPoiV2(q, inCity, center, nearby = SearchRanking.isCategoryQuery(q), seq = seq)
+                SuggestOutcomeAction.QUOTA_OR_KEY_ERROR ->
+                    publish(seq, emptyList(), quotaError = true)
+                SuggestOutcomeAction.FINISH_EMPTY_NO_FALLBACK ->
+                    if (!timedOut) publish(seq, emptyList())
+            }
         }
-        runCatching { tips.requestInputtipsAsyn() }.onFailure { finish(emptyList()) }
-        searchHandler.postDelayed({ finish(emptyList()) }, SEARCH_TIMEOUT_MS)
+        runCatching { tips.requestInputtipsAsyn() }.onFailure {
+            searchHandler.removeCallbacks(timeoutTask)
+            completed = true
+            publish(seq, emptyList())
+        }
+        if (!completed) {
+            searchHandler.postDelayed(timeoutTask, SEARCH_TIMEOUT_MS)
+        }
     }
 
     /** Explicit IME Search submits PoiSearchV2 with sub-POIs & navigation entrance points. */
@@ -605,6 +683,8 @@ fun NavSearchScreen(
             SearchBanner.Progress("规划路线中…")
         planPhase == PlanPhase.PLANNING -> SearchBanner.Progress("规划路线中…")
         searchPhase == SearchPhase.SEARCHING && results.isEmpty() -> SearchBanner.Progress("搜索中…")
+        searchPhase == SearchPhase.QUOTA_OR_KEY_ERROR && selected == null ->
+            SearchBanner.Error("搜索配额已达上限或 Key 异常，可在设置中填入自有高德 Key")
         searchPhase == SearchPhase.EMPTY && selected == null -> SearchBanner.Info("无结果，换个关键词")
         !cruise.hasPosition && selected == null && query.isBlank() ->
             SearchBanner.Info("未定位：仍可搜索全国目的地，规划路线需等待定位")

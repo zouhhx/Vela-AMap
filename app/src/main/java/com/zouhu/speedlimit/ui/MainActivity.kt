@@ -67,10 +67,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        AmapSdk.initialize(this)
-        // Single crash sink. NavTrace also re-arms itself after the navi SDK replaces
-        // the default handler at init (that handler exits the process silently).
+        // Initialize trace and crash sink before SDK setup so startup events persist to disk.
         NavTrace.init(this)
+        AmapSdk.initialize(this)
 
         if (hasLocationPermission()) {
             pendingStart = true

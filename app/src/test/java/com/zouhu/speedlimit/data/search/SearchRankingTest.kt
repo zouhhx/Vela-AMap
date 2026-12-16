@@ -166,6 +166,18 @@ class SearchRankingTest {
     }
 
     @Test
+    fun `city or landmark query containing gate character still demotes peripheral parking and gates (Q-30)`() {
+        // Queries containing "门" as part of a city/landmark name must still demote auxiliary sub-places.
+        assertTrue(SearchRanking.isAuxiliarySubPlace("厦门北站-南广场停车场", "停车场", "厦门北站"))
+        assertTrue(SearchRanking.isAuxiliarySubPlace("澳门塔-地下车库", "停车场", "澳门"))
+        assertTrue(SearchRanking.isAuxiliarySubPlace("天安门广场-东入口", "出入口", "天安门"))
+        // Explicit gate intent (named or numbered gates) must NOT demote.
+        assertFalse(SearchRanking.isAuxiliarySubPlace("厦门北站-南门", "出入口", "厦门北站南门"))
+        assertFalse(SearchRanking.isAuxiliarySubPlace("清华大学-1号门", "出入口", "清华大学1号门"))
+        assertFalse(SearchRanking.isAuxiliarySubPlace("南京站-东1门", "出入口", "南京站东1门"))
+    }
+
+    @Test
     fun `category query detection separates generic services from specific places`() {
         assertTrue(SearchRanking.isCategoryQuery("健身房"))
         assertTrue(SearchRanking.isCategoryQuery("充电"))

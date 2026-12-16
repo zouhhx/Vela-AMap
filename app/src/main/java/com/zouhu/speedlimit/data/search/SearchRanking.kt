@@ -40,9 +40,12 @@ object SearchRanking {
     private val AUXILIARY_INTENT_TOKENS = listOf(
         "停车", "车场", "车库", "车位",
         "入口", "出口", "出入口", "进站", "出站", "检票", "候车", "售票", "落客", "上客", "接站", "送站",
-        "东门", "西门", "南门", "北门", "正门", "侧门", "大门", "后门", "门",
+        "东门", "西门", "南门", "北门", "东南门", "东北门", "西南门", "西北门", "正门", "侧门", "大门", "后门", "小门", "校门", "门岗",
         "地铁口", "公交", "出租车", "网约车", "厕所", "卫生间", "公厕",
     )
+
+    /** Matches numbered gate queries such as "1号门" or "东1门" without matching city/landmark names like "厦门"/"澳门". */
+    private val NUMBERED_GATE_INTENT = Regex("(?:\\d+号门|[东南西北]\\d+门)")
 
     /** Name suffixes / markers typical of peripheral sub-facilities attached to a major POI. */
     private val AUXILIARY_NAME_SUFFIXES = listOf(
@@ -82,7 +85,9 @@ object SearchRanking {
     fun isAuxiliarySubPlace(name: String, tag: String, query: String): Boolean {
         val q = normalize(query)
         if (q.isEmpty()) return false
-        if (AUXILIARY_INTENT_TOKENS.any { q.contains(it) }) return false
+        if (AUXILIARY_INTENT_TOKENS.any { q.contains(it) } || NUMBERED_GATE_INTENT.containsMatchIn(q)) {
+            return false
+        }
 
         val n = normalize(name)
         if (n.isEmpty()) return false

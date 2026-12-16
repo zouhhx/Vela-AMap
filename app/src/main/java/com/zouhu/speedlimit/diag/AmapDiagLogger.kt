@@ -16,16 +16,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Thread-safe diagnostic logger, formatter, and single-file report bundler for [AmapDiagActivity].
+ * Thread-safe, size-bounded diagnostic logger, formatter, and single-file report bundler
+ * for [AmapDiagActivity] (available in both Debug and Release builds via 7-tap version unlock).
  *
  * - Uses immutable `java.time.format.DateTimeFormatter` (safe across binder/main/IO threads).
  * - Redacts credentials via [SecretRedaction.redact] before storing, displaying, or exporting.
- * - Serializes all disk writes onto a dedicated single-thread writer so callback threads never
- *   race on file I/O or interleave partial lines.
+ * - Omits raw GPS / facility coordinates from live diagnostic snapshots and exports.
+ * - Serializes disk writes onto a dedicated single-thread writer with strict size rotation.
  */
 class AmapDiagLogger(
     private val logFile: File?,
     private val maxLines: Int = 400,
+    private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -61,10 +63,7 @@ class AmapDiagLogger(
             runCatching {
                 exec.execute {
                     runCatching {
-                        file.parentFile?.mkdirs()
-                        FileWriter(file, true).use { fw ->
-                            fw.append(line).append('\n')
-                        }
+                        appendWithRotation(file, line + "\n", maxFileBytes)
                     }
                 }
             }
@@ -83,6 +82,8 @@ class AmapDiagLogger(
                 exec.execute {
                     runCatching {
                         if (file.exists()) file.writeText("")
+                        val rotated = File(file.parentFile, "${file.name}.1")
+                        if (rotated.exists()) rotated.delete()
                     }
                 }
             }
@@ -105,13 +106,32 @@ class AmapDiagLogger(
         const val NAV_TRACE_FILE = "nav-trace.log"
         const val CRASH_FILE = "crash.log"
         const val AMAP_LIVE_FILE = "amap-diag.log"
+        const val DEFAULT_MAX_FILE_BYTES = 1024L * 1024L
         private const val EXPORT_PREFIX = "velora-diag-"
 
+        internal fun appendWithRotation(target: File, content: String, maxBytes: Long) {
+            target.parentFile?.mkdirs()
+            if (maxBytes > 0L && target.exists() && target.length() >= maxBytes) {
+                val rotated = File(target.parentFile, "${target.name}.1")
+                runCatching { rotated.delete() }
+                runCatching { target.renameTo(rotated) }
+            }
+            FileWriter(target, true).use { fw ->
+                fw.append(content)
+            }
+        }
+
         fun readTail(file: File, maxChars: Int = 120_000): String {
-            if (!file.exists()) return ""
-            val content = runCatching { file.readText() }.getOrElse { return "" }
-            val trimmed = if (content.length > maxChars) content.takeLast(maxChars) else content
-            return SecretRedaction.redact(trimmed).trimEnd()
+            val previous = File(file.parentFile, "${file.name}.1")
+            val curText = if (file.exists()) runCatching { file.readText() }.getOrDefault("") else ""
+            val combined = if (curText.length >= maxChars || !previous.exists()) {
+                curText.takeLast(maxChars)
+            } else {
+                val need = maxChars - curText.length
+                val prevText = runCatching { previous.readText().takeLast(need) }.getOrDefault("")
+                (prevText + curText).takeLast(maxChars)
+            }
+            return SecretRedaction.redact(combined).trimEnd()
         }
 
         /**
@@ -170,9 +190,12 @@ class AmapDiagLogger(
             return deleted
         }
 
+        /**
+         * Summarizes location health & speed without raw GPS latitude/longitude so exported
+         * reports never leak personal travel coordinates.
+         */
         fun formatLocation(sample: GpsSample, status: LocationStatus): String =
             "tier=${status.tier} pos=${status.hasPosition} cruise=${status.cruiseData} " +
-                "lat=${formatCoord(sample.latitude)} lng=${formatCoord(sample.longitude)} " +
                 "spd=${String.format(Locale.US, "%.1f", sample.speedKmh)}kmh " +
                 "acc=${status.accuracyM?.let { "${it.toInt()}m" } ?: "-"}"
 
@@ -194,8 +217,5 @@ class AmapDiagLogger(
                 "darkMap=$darkMap navActive=$navActive traffic=$trafficEnabled " +
                 "mapType=${resolved.mapType} custom=${resolved.customAssetDir ?: "none"}"
         }
-
-        private fun formatCoord(v: Double): String =
-            if (v.isFinite() && v != 0.0) String.format(Locale.US, "%.5f", v) else "-"
     }
 }

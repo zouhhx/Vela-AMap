@@ -13,6 +13,8 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.settings.SecretStore
 
+import java.util.concurrent.CopyOnWriteArraySet
+
 /**
  * Single initialization point for AMap 3D Map + Navi + Location + Search bundle
  * (`navi-3dmap-location-search` 11.3.x).
@@ -73,8 +75,21 @@ object AmapSdk {
  * transitions are serialized on the main looper here.
  */
 object AmapNaviCoordinator {
+    enum class AimlessState {
+        STOPPED,
+        STARTED,
+        PAUSED_BY_NAV,
+        FAILED,
+    }
+
+    interface Listener {
+        fun onAimlessStateChanged(state: AimlessState)
+        fun onNavigationEntered() {}
+    }
+
     private const val TAG = "VeloraAmapCoord"
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val listeners = CopyOnWriteArraySet<Listener>()
 
     @Volatile
     private var naviInstance: AMapNavi? = null
@@ -91,6 +106,22 @@ object AmapNaviCoordinator {
     val isCruiseDesired: Boolean get() = cruiseDesired
     val isAimlessRunning: Boolean get() = aimlessRunning
     val isNavRunning: Boolean get() = navRunning
+
+    fun addListener(listener: Listener) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: Listener) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyAimlessState(state: AimlessState) {
+        listeners.forEach { runCatching { it.onAimlessStateChanged(state) } }
+    }
+
+    private fun notifyNavigationEntered() {
+        listeners.forEach { runCatching { it.onNavigationEntered() } }
+    }
 
     /** Read-only peek for passive diagnostics; never creates or starts the engine. */
     fun peek(): AMapNavi? = naviInstance
@@ -122,17 +153,24 @@ object AmapNaviCoordinator {
         cruiseDesired = enable
         runOnMain {
             if (enable) {
-                if (!navRunning) startAimlessLocked(context)
+                if (navRunning) {
+                    notifyAimlessState(AimlessState.PAUSED_BY_NAV)
+                } else {
+                    startAimlessLocked(context)
+                }
             } else {
                 stopAimlessLocked()
+                notifyAimlessState(AimlessState.STOPPED)
             }
         }
     }
 
     fun enterNavigation(context: Context) {
         navRunning = true
+        notifyNavigationEntered()
         runOnMain {
             stopAimlessLocked()
+            notifyAimlessState(AimlessState.PAUSED_BY_NAV)
         }
     }
 
@@ -146,16 +184,29 @@ object AmapNaviCoordinator {
     }
 
     private fun startAimlessLocked(context: Context) {
-        if (aimlessRunning || navRunning) return
-        val navi = obtain(context) ?: return
-        runCatching {
+        if (navRunning) {
+            notifyAimlessState(AimlessState.PAUSED_BY_NAV)
+            return
+        }
+        if (aimlessRunning) {
+            notifyAimlessState(AimlessState.STARTED)
+            return
+        }
+        val navi = obtain(context)
+        if (navi == null) {
+            notifyAimlessState(AimlessState.FAILED)
+            return
+        }
+        val ok = runCatching {
             navi.setUseInnerVoice(false, true)
             navi.startAimlessMode(AimLessMode.CAMERA_AND_SPECIALROAD_DETECTED)
             aimlessRunning = true
             NavTrace.log("AMAP", "startAimlessMode(3)")
         }.onFailure { err ->
+            aimlessRunning = false
             NavTrace.log("AMAP", "startAimlessMode failed: ${err.javaClass.simpleName}")
-        }
+        }.isSuccess
+        notifyAimlessState(if (ok) AimlessState.STARTED else AimlessState.FAILED)
     }
 
     private fun stopAimlessLocked() {

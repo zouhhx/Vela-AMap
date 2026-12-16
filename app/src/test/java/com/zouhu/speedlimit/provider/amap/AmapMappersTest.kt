@@ -114,6 +114,26 @@ class AmapMappersTest {
     }
 
     @Test
+    fun `nav camera selector excludes interval endpoints so they stay on the interval state machine`() {
+        val onlyInterval = AmapMappers.selectNearestNavCamera(
+            listOf(
+                AmapNavCamera(AmapMappers.AMAP_CAM_INTERVAL_START, 150, 80, 31.1, 121.1),
+                AmapNavCamera(AmapMappers.AMAP_CAM_INTERVAL_END, 250, 80, 31.2, 121.2),
+            ),
+        )
+        assertNull("Interval endpoints must not leak into point nav.camera", onlyInterval)
+
+        val mixed = AmapMappers.selectNearestNavCamera(
+            listOf(
+                AmapNavCamera(AmapMappers.AMAP_CAM_INTERVAL_START, 100, 80, 31.1, 121.1),
+                AmapNavCamera(AmapMappers.AMAP_CAM_FLOWSPEED, 400, 100, 31.2, 121.2),
+            ),
+        )
+        assertEquals(CameraType.MOBILE, mixed?.type)
+        assertEquals(400, mixed?.distanceM)
+    }
+
+    @Test
     fun `amap icon types map to velora maneuvers`() {
         assertEquals(NavManeuver.LEFT, AmapMappers.mapIconTypeToManeuver(2))
         assertEquals(NavManeuver.RIGHT, AmapMappers.mapIconTypeToManeuver(3))

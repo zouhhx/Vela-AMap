@@ -229,7 +229,7 @@ class SettingsRepository(context: Context) {
     fun currentMimoVoice(): String = VoiceConfig.normalizeMimoVoice(latest.mimoVoice)
 
     fun currentMapAk(): String = secrets.current().mapAk.ifBlank {
-        com.zouhu.speedlimit.BuildConfig.BAIDU_MAP_AK
+        com.zouhu.speedlimit.BuildConfig.AMAP_API_KEY
     }
 
     suspend fun setDebugLog(v: Boolean) { ds.edit { it[Keys.LOG] = v } }

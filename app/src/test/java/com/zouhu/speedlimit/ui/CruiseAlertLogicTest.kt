@@ -236,4 +236,43 @@ class CruiseAlertLogicTest {
         assertEquals(OverSpeedState.SEVERE, state.overSpeed)
         assertTrue(isCruiseSevereAlertActive(state))
     }
+
+    @Test
+    fun `home cruise interval capsule shows ending copy only within 500m`() {
+        val midSection = buildState(
+            road = RoadData(
+                interval = IntervalSnapshot(
+                    phase = IntervalPhase.INSIDE,
+                    lengthM = 3_000.0,
+                    traveledM = 1_200.0, // remaining = 1800m > 500m
+                    elapsedS = 60.0,
+                    validSpeedS = 54.0,
+                    avgKmh = 75.0,
+                ),
+                intervalSpeedLimit = 80,
+                isValid = true,
+            ),
+            speedKmh = 76.0,
+        )
+        assertEquals("区间测速", midSection.cameraLabel)
+        assertEquals("1.8km", midSection.cameraDistText)
+
+        val endingSection = buildState(
+            road = RoadData(
+                interval = IntervalSnapshot(
+                    phase = IntervalPhase.INSIDE,
+                    lengthM = 3_000.0,
+                    traveledM = 2_550.0, // remaining = 450m <= 500m
+                    elapsedS = 110.0,
+                    validSpeedS = 100.0,
+                    avgKmh = 78.0,
+                ),
+                intervalSpeedLimit = 80,
+                isValid = true,
+            ),
+            speedKmh = 76.0,
+        )
+        assertEquals("区间测速结束", endingSection.cameraLabel)
+        assertEquals("450m", endingSection.cameraDistText)
+    }
 }

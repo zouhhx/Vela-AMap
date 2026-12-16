@@ -339,4 +339,19 @@ class NavAlertResolverTest {
         assertEquals(OverSpeedState.NORMAL, noIntervalLimit.intervalAvgState)
         assertFalse(noIntervalLimit.severeAlertActive)
     }
+
+    @Test
+    fun `interval endpoint camera in nav camera never triggers point-camera SEVERE when interval phase is NONE`() {
+        val state = NavAlertResolver.resolve(
+            nav = NavUiState(
+                speedKmh = 110,
+                camera = NavCamera(type = CameraType.INTERVAL, distanceM = 200, limit = 80),
+            ),
+            cruise = CruiseEnforcementSnapshot(),
+            thresholdPct = 10,
+        )
+        assertNull(state.banner)
+        assertEquals(OverSpeedState.NORMAL, state.speedOverState)
+        assertFalse(state.severeAlertActive)
+    }
 }

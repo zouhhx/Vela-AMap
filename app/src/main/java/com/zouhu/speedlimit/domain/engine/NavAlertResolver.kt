@@ -8,8 +8,9 @@ import com.zouhu.speedlimit.domain.model.OverSpeedState
 import kotlin.math.roundToInt
 
 /**
- * Enforcement data supplied by [com.zouhu.speedlimit.provider.baidu.MergedBaiduProvider]
- * (Horizon priority with automatic HTTP cruise fallback) while location quality is GOOD.
+ * Enforcement data supplied by [com.zouhu.speedlimit.provider.amap.AmapCruiseProvider] (cruise)
+ * or [com.zouhu.speedlimit.data.nav.AmapNavSource.navInterval] (navigation-native interval
+ * speed enforcement via `updateIntervalCameraInfo`).
  *
  * Kept separate from home-screen `roadUsable` gating so navigation HUD can reuse the exact
  * same 800 m camera and interval pipelines without re-enabling home cruise overlays.
@@ -95,9 +96,12 @@ object NavAlertResolver {
             cruise.cameraType.isSpeedEnforcement &&
             cruise.cameraDistanceM <= CAMERA_ALERT_RANGE_M
         val navCamera = nav.camera
+        // Interval endpoints belong strictly to the IntervalSnapshot state machine, never to
+        // point-camera alerting (which would otherwise allow SEVERE red glow outside an interval).
         val navPointNear = !cruisePointNear &&
             navCamera != null &&
             navCamera.type.isSpeedEnforcement &&
+            navCamera.type != CameraType.INTERVAL &&
             navCamera.distanceM.toDouble() <= CAMERA_ALERT_RANGE_M
 
         val pointType = when {

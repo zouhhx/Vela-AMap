@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`1.0.0-beta`（`versionCode 41`，`main` 基线 `519e5fd`，最新 Tag `v1.0.0-beta / c47d7be`，2026-12-15 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-16 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -11,19 +11,19 @@
 |---|---|---|---|
 | **AMAP-BND-01** | 自由巡航无车道提示 | ⛔ SDK 硬边界 | `showLaneInfo(AMapLaneInfo)` 依赖已算路逐向导航，`startAimlessMode(3)` 巡航态不会触发；主页巡航无车道属 SDK 边界，非解析漏读。 |
 | **AMAP-BND-02** | 巡航与无头导航均无公开红绿灯倒计时回调 | ⛔ SDK 硬边界 | 公开 `AimlessModeListener` 与 `AMapNaviListener` 均不提供多方向红绿灯倒计时回调（高德红绿灯倒计时封装在内置 `AMapNaviDriveView` 或定制协议中）；UI 按“无数据即隐藏”处理，Demo 亦已去除红绿灯伪造。 |
-| **AMAP-BND-03** | 自由巡航无稳定常态道路限速与完整区间均速 | ⛔ SDK 硬边界 | `AimlessMode` 仅下发电子眼/交通设施限速，故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`，不以电子眼限速冒充道路限速；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供。 |
-| **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发保护配额，联调期间切勿高频刷搜。 |
+| **AMAP-BND-03** | 巡航与无头导航均无常态道路限速；巡航无原生区间均速 | ⛔ SDK 硬边界（【字节码确认】） | `AimlessMode` 仅下发电子眼/交通设施限速，故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`；经 `javap` 核实高德 SDK `11.3.100` `NaviInfo` 无常态道路限速字段，故导航态道路限速卡按“未知即隐藏”不显示（与根 `README.md` 能力表一致）；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
+| **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发 + 弱网超时/报错禁止回退 `PoiSearchV2` 保护配额，配额耗尽时引导用户在设置页填入自有 Key。 |
 | **AMAP-BND-05** | 跨模式切回自定义样式须两阶段等待 | ⛔ C++ 引擎边界 | 高德 SDK `11.3.100` 跨 `(mode, time)` 切回自定义样式必须先切 `mapType` 稳定 `180ms` 再写自定义字节；现通过同步冻帧遮罩 + 淡出完全隐藏中间态（总过渡约 `250ms` + `140ms` 淡出）。 |
-| **AMAP-BND-06** | 仓库残留未使用的历史百度源码 | ℹ️ 已知工程事实 | `data/map/baidu/*`（仅 `CoordUtil`、`BaiduMappers.haversine` 仍被共用）与 `provider/baidu/*` 暂未物理删除，但运行时 `AppGraph` 仅走 `AmapCruiseProvider`，且 `app/build.gradle` 零百度 SDK 依赖（由 `AmapSdkDependencyTest` 守护）。 |
+| **AMAP-BND-06** | 仓库残留未使用的历史百度源码 | ℹ️ 已知工程事实 | `data/map/baidu/*`（仅 `CoordUtil` 仍被共用）与 `provider/baidu/*` 暂未物理删除，但运行时 `AppGraph` 仅走 `AmapCruiseProvider`，`app/build.gradle` 已彻底切断百度凭据读取/注入（仅保留空常量占位供休眠源码编译），且零百度 SDK 依赖。 |
 
 ---
 
-## 2. 已知缺口 / 未定位问题
+## 2. 已知缺口 / 谨慎保留项
 
 | 编号 | 项 | 状态 | 说明 |
 |---|---|---|---|
-| **AMAP-GAP-01** | 导航态常态道路限速字段来源待实车确认 | 🟡 待实车 | `AmapNavSource` 当前从 `NaviInfo` 提取导航态限速/电子眼与 `updateIntervalCameraInfo` 区间状态；真实道路下常态道路限速的下发覆盖率与稳定性【未验证】。 |
-| **AMAP-GAP-02** | 正式版（Release）未开放 7 连点诊断入口 | ℹ️ 暂保持 Debug 专属 | 当前 `v1.0.0-beta` 发布包为 debug-keystore 签名的 Debug 构型（7 连点版本号可唤出 4 项开发者工具），`AmapDiagActivity` 与 `AmapEmulatorNavActivity` 位于 `app/src/debug/`；转正 `v1.0.0` 切 Release 构建前，需按 `OPEN_QUESTIONS.md`（`AQ-04`）决定将 `AmapDiagActivity` 迁入 `main` 并隔离 `ProbeActivity`。 |
+| **AMAP-GAP-01** | `AimlessMode` 非 `type=4` 设施限速字段实车语义待证伪 | 🟡 待实车 | `AmapMappers.mapAimlessFacilityType` 当前允许任意带正 `limitSpeedKmh` 的设施映射为测速；需实车日志核实高德全部 `broadcastType` 的 `limitSpeed` 分布后决定是否收敛为白名单。 |
+| **AMAP-GAP-02** | 谨慎保留的稳定链路（评估风险 > 收益，暂不盲改） | ℹ️ 有意保留 | ① `MapScreen` 手动 `Bitmap.recycle()`（对 SDK `BitmapDescriptor`/`onMapScreenShot` 强行回收有 GL 线程 SIGSEGV 风险）；② `AmapSdk.initialize`/`AMapNavi.getInstance` 主线程初始化（移出主线程易触 SDK Handler/Looper 崩溃）；③ `CruiseScreen`/`MapScreen` 现有 120 FPS 渲染调度与冻帧两阶段保护；④ `android:pageSizeCompat="enabled"`（待 16 KB 真机冒烟后再评估移除）。 |
 
 ---
 
@@ -60,3 +60,4 @@
 | **AMAP-FIX-02** | 夜间自定义导航刺眼白路与日间光照白楼 | ✅ `30b6e5e` 夜间导航（`navActive && darkMap`）直切内置 `MAP_TYPE_NAVI_NIGHT`，室内真机确认清晰不刺眼。 |
 | **AMAP-FIX-03** | 退出夜间导航闪现高德标准底图 / 单阶段退化 | ✅ `7fe4efd` 恢复两阶段保护 + 同步抓 `TextureView` 冻帧遮罩 + `FadeOutSpec` 淡出，2026-12-13 室内真机 4/4 `twoPhase ok=true frame=true` 确认零闪现、稳定切回 `velora_light`。 |
 | **AMAP-FIX-04** | 路线预览页地图分块逐批加载 & 冷缓存长途半屏露馅 | ✅ `7fe4efd` `NavSearchScreen` 中性遮罩 + `MapScreen` `moveCamera` 直跳 + 连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 兜底），2026-12-13 室内真机 4/4 冷缓存跨省（昆山南/徐州站/武汉/郑州）全部 `complete=true` 一次性呈现。 |
+| **AMAP-FIX-05** | 公开包 Debug 暴露面、百度凭据残留与导航/巡航/搜索竞态收口 | ✅【代码 + 单测 + Release 构建确认】搭建 `tools/release-apk.ps1`、`AmapDiagActivity` 迁入 `main`（限容轮转 + 去原始坐标）且全部非入口 Activity `exported="false"`；切断 `build.gradle` 百度凭据注入；修复算路 `PlanRequestOwner` 竞态与 15s 超时、进导航清巡航快照、停车车速归零、导航区间端点隔离、弱网搜索禁双发 `PoiSearchV2`、`Q-30` 排序、服务健康状态机与主页 `≤500m` 区间文案（真机/实车仍待复测）。 |

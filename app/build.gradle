@@ -7,20 +7,14 @@ plugins {
 
 // The AMap Android Key is bound to applicationId + signing SHA-1 in the AMap console.
 // Keep all credentials out of source control: local.properties is gitignored.
-def baiduMapAk = ''
 def amapApiKey = ''
 def mimoApiKey = ''
-def horizonAk = ''
-def horizonSk = ''
 def localProps = rootProject.file('local.properties')
 if (localProps.exists()) {
     def props = new Properties()
     localProps.withInputStream { props.load(it) }
-    baiduMapAk = props.getProperty('baidu.map.ak', '')
     amapApiKey = props.getProperty('amap.api.key', '')
     mimoApiKey = props.getProperty('mimo.api.key', '')
-    horizonAk = props.getProperty('horizon.ak', '')
-    horizonSk = props.getProperty('horizon.sk', '')
 }
 
 android {
@@ -37,20 +31,18 @@ android {
         // Compose UI tests for the 320 ms navigation start window (VA-F01/F02).
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
-        manifestPlaceholders = [baiduMapAk: baiduMapAk, amapApiKey: amapApiKey]
-        buildConfigField "boolean", "BAIDU_MAP_ENABLED", baiduMapAk ? "true" : "false"
+        manifestPlaceholders = [amapApiKey: amapApiKey]
         buildConfigField "boolean", "AMAP_ENABLED", amapApiKey ? "true" : "false"
         buildConfigField "String", "AMAP_API_KEY", "\"${amapApiKey}\""
-        // Build-time fallbacks injected from gitignored local.properties (never commit it).
-        // Runtime values can be overridden in Settings; legacy Baidu fields are kept only
-        // while dormant provider/baidu sources remain in the repo (see OPEN_QUESTIONS AQ-05).
-        buildConfigField "String", "BAIDU_MAP_AK", "\"${baiduMapAk}\""
         // Direct MiMo TTS fallback key injected from gitignored local.properties.
-        // Public beta builds may embed a trial key; users can override it in Settings.
+        // Public builds may embed a trial key; users can override it in Settings.
         buildConfigField "String", "MIMO_API_KEY", "\"${mimoApiKey}\""
-        // Legacy dormant Baidu fields (unused by the active AMap runtime; tracked in AQ-05).
-        buildConfigField "String", "HORIZON_AK", "\"${horizonAk}\""
-        buildConfigField "String", "HORIZON_SK", "\"${horizonSk}\""
+        // Legacy dormant Baidu fields kept as empty constants only so dormant
+        // provider/baidu sources continue compiling; never read or embed Baidu keys (AQ-05).
+        buildConfigField "boolean", "BAIDU_MAP_ENABLED", "false"
+        buildConfigField "String", "BAIDU_MAP_AK", "\"\""
+        buildConfigField "String", "HORIZON_AK", "\"\""
+        buildConfigField "String", "HORIZON_SK", "\"\""
 
         ndk {
             // Ship arm64-v8a only (all 9 AMap native .so libraries are 16 KB page aligned).
