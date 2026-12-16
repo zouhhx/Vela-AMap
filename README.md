@@ -6,13 +6,13 @@
 
 <br>
 
-[下载 APK](https://github.com/zouhhx/Velora-AMap/releases) · [开发文档](project-docs/) · [正式版 Velora（百度）](https://github.com/zouhhx/Velora)
+[下载 APK](https://github.com/zouhhx/Velora-AMap/releases) · [开发文档](project-docs/) · [正式版 Velora（百度）](https://github.com/zouhhx/Velora-Baidu)
 
 </div>
 
 ---
 
-**Velora AMap** 是 [Velora](https://github.com/zouhhx/Velora) 的独立全高德实验版
+**Velora AMap** 是 [Velora](https://github.com/zouhhx/Velora-Baidu) 的独立全高德实验版
 
 ## 能力对比
 
