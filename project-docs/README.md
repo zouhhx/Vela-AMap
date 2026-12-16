@@ -24,7 +24,7 @@
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
 | 版本 | `versionName "1.0.0-beta"` / `versionCode 41`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`main` 基线 `519e5fd`（已含 M10 `7fe4efd` 及 M11 `e0804d6` → `519e5fd` 公开仓整理与发布） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`main` 基线 `fd18e4b`（已含 M12 `c1ab9c4` Release 化与红队修复、`fd18e4b` 更新百度版 `Velora-Baidu` 外链；GitHub Release `v1.0.0-beta` 已替换为 `Velora-AMap-v1.0.0-beta-public.apk`） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**381 total / 379 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**371 total / 369 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 校验）全部通过；16 KB 对齐 **9/9 OK** |

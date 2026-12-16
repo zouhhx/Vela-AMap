@@ -22,7 +22,7 @@
 | M9 | `51256d0` | 2026-12-13 | 进导航静止初始切线方位、移除 `setPointToCenter` 改 3D 前瞻偏移 + 指数耦合总览滑行、修白箭头朝向 | 【单测确认】 |
 | M10 | `7fe4efd` | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
 | M11 | `e0804d6` → `c47d7be` → `519e5fd` → `02f3143` | 2026-12-13 ～ 2026-12-15 | 公开仓清理、升级 `1.0.0-beta / 41` 发布 GitHub Release、能力对比表 `README.md` 与文档基线对齐 | 【代码 + 单测确认】 |
-| M12 | 本次 M12 提交 | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
+| M12 | `c1ab9c4` → `fd18e4b` | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 + 替换 GitHub Release `v1.0.0-beta` 为正式 Release 包 & 更新 `Velora-Baidu` 外链 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 
 ---
 
@@ -97,12 +97,13 @@
   - 【代码确认】`origin/main` 与 `v1.0.0-beta` Tag 已推送同步；工作区无真实密钥入库；
   - 【未验证】`v1.0.0-beta` Release 下载包实机安装复核、及全部室内/实车待验项（见 `BUG_TRACKER.md` §3）。
 
-### 2.8 M12：Release 化安全收口与红队核实缺陷修复（2026-12-16）
+### 2.8 M12：Release 化安全收口、红队核实缺陷修复与 Release 正式包上线（`c1ab9c4` → `fd18e4b`，2026-12-16）
 - **背景**：对照外部红队审查报告逐项核实源码与高德 SDK `11.3.100` 字节码，配合“公开包转正为 `release` 签名包并继续内置高德 + MiMo Key、重点保护 5,000 次/月个人搜索配额”的产品决策，完成 Release 工程化与真实并发/状态/配额隐患修复。
 - **实际改动**：
   - **Release 化与安全收口**：新增 `tools/release-apk.ps1`（`testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` + Manifest 边界 + 9/9 16 KB ELF 校验）；升级 `NavTrace`（Debug/Release 均支持 2 MB × 2 轮转与 512 KB × 2 崩溃轮转）并调至 `MainActivity` 中先于 `AmapSdk.initialize` 初始化；将 `AmapDiagActivity` + `DiagFileProvider` + `AmapDiagLogger`（新增 1 MB × 2 轮转、2s 定位节流、去除原始经纬度/设施坐标）迁入 `app/src/main/` 并开放 Release 7 连点隐藏入口；`app/src/debug/AndroidManifest.xml` 全量 `exported="false"`；切断 `app/build.gradle` 旧百度凭据读取/注入（保留空常量占位供休眠源码编译）并修正 `SettingsRepository.currentMapAk()` 回退 `BuildConfig.AMAP_API_KEY`。
   - **导航、巡航与搜索隐患修复**：`AmapNavSource` 接入 `PlanRequestOwner` + 目的地核验 + 15s 算路超时兜底，修复停车车速不归零（`resolveNavInfoSpeedKmh`），保留 `onArriveDestination` 停留 `ARRIVED` 态与百度端一致（清 `turn`）；`AmapNaviCoordinator` 进导航即时通知 `AmapCruiseProvider` 清空旧快照，`CruiseScreen` 导航态直传 `navInterval` 消除巡航残留遮蔽；`AmapCruiseProvider` 服务健康不再过早报 `ACTIVE`（实际 `startAimlessMode` 成功才 `ACTIVE`，失败报 `UNAVAILABLE`，导航互斥暂停报 `IDLE`）并同步 `SettingsScreen` 文案；`AmapMappers.selectNearestNavCamera` 与 `NavAlertResolver` 双重隔离区间端点；`NavSearchScreen` 弱网超时/SDK 报错严禁回退 `PoiSearchV2` 且保留迟到有效结果，配额耗尽引导填自有 Key；`SearchRanking` 同步百度端 `Q-30` 门词修复；`CruiseViewModel` 主页区间胶囊对齐 `≤500m` 才显示“区间测速结束”。
   - **文档与字节码核实**：经 `javap` 证实高德 `11.3.100` `NaviInfo` 无常态道路限速字段、`AMapNaviCameraInfo` 无速度覆盖率字段，统一修正 `PRODUCT_REQUIREMENTS.md` / `DECISIONS_AND_BOUNDARIES.md` / `BUG_TRACKER.md` / `OPEN_QUESTIONS.md`。
+  - **发布与外链同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.0.0-beta-public.apk`（`debuggable=false`，SHA-256 `9742D5BE890CD5F9E3FF8B58BE8A8330805FE5340E78E0AC87C79DDB1CE99577`），上传替换 GitHub Release `v1.0.0-beta` 并删除原旧 Debug 附件；`fd18e4b` 将根 `README.md` 中百度版仓库外链更新为 `https://github.com/zouhhx/Velora-Baidu`。
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **381 / 379 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **371 / 369 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；

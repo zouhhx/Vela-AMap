@@ -2,14 +2,14 @@
 
 > 版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
 > 最后更新：**2026-12-16**
-> 代码基线：M12（Release 化发版脚本 + 诊断页迁入 `main` + 红队核实修复；继 `02f3143` 之后，最新 Tag `v1.0.0-beta` / `c47d7be`）
+> 代码基线：`main` `fd18e4b`（已同步 `origin/main`，含 M12 `c1ab9c4` Release 化与红队核实修复 + `fd18e4b` 外链同步；GitHub Release `v1.0.0-beta` 已替换为 `Velora-AMap-v1.0.0-beta-public.apk`，Tag 保持 `c47d7be`）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
 
 ## 1. 一句话现状
 
-Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `7fe4efd`（M10）及 `e0804d6` → `519e5fd`（M11 公开仓整理与 `v1.0.0-beta` 首发）中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、统一 `AmapDiagActivity` + `AmapEmulatorNavActivity`、路线预览双确认中性遮罩、以及退出夜间导航冻帧两阶段零闪现切换**。
+Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `7fe4efd`（M10）、`e0804d6` → `519e5fd`（M11 公开仓整理与 `v1.0.0-beta` 首发）及 `c1ab9c4`（M12 Release 化收口与红队核实修复）中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、迁入 `main` 的限容脱敏 `AmapDiagActivity`、路线预览双确认中性遮罩、退出夜间导航冻帧两阶段零闪现切换，以及 `debuggable=false` 正式 Release 打包与配额/竞态修复**。
 其中室内真机可验的核心交互（含冷缓存跨省预览与夜间退导航 4/4 零闪现）已通过实机验收；**所有涉及真实道路行驶/实车定位与高德 `AimlessMode` 巡航电子眼的表现仍为【未验证】**。
 
 ---
@@ -18,10 +18,10 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 基线 `519e5fd`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 基线 `fd18e4b`（同步 `origin/main`；GitHub Release `v1.0.0-beta` 已更新为 `Velora-AMap-v1.0.0-beta-public.apk`，Tag 保持 `c47d7be`） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | JVM 单测 | `testDebugUnitTest`：**381 / 379 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**371 / 369 passed / 2 skipped / 0 failures** |
-| 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；支持 `.\tools\release-apk.ps1` 构建正式 `release` 签名包（`debuggable=false` + 16 KB 校验 + 保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；切换独立 Release keystore 须先在高德控制台补录 SHA-1 |
+| 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；GitHub Release `v1.0.0-beta` 已上传由 `.\tools\release-apk.ps1` 构建的 `Velora-AMap-v1.0.0-beta-public.apk`（`debuggable=false` + 16 KB 校验，旧 Debug 附件已删；保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；切换独立 Release keystore 须先在高德控制台补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途（昆山南 2012ms / 徐州站 1186ms / 武汉 2647ms / 郑州 1507ms）`complete=true`；夜间退导航 4/4 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
