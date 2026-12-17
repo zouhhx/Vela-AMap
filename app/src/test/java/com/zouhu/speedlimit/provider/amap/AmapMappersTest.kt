@@ -84,10 +84,38 @@ class AmapMappersTest {
         assertEquals(3, lanes.size)
         assertEquals(listOf(LaneDirection.LEFT), lanes[0].directions)
         assertFalse(lanes[0].recommended)
+        assertTrue(lanes[0].recommendedDirections.isEmpty())
         assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.LEFT), lanes[1].directions)
         assertTrue(lanes[1].recommended)
+        assertEquals(listOf(LaneDirection.STRAIGHT), lanes[1].recommendedDirections)
         assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.RIGHT), lanes[2].directions)
         assertTrue(lanes[2].recommended)
+        assertEquals(listOf(LaneDirection.STRAIGHT), lanes[2].recommendedDirections)
+    }
+
+    @Test
+    fun `amap lane mapper preserves per-branch frontLane directions and falls back safely on mismatch`() {
+        val lanes = AmapMappers.mapAmapLanes(
+            laneCount = 4,
+            backgroundLane = intArrayOf(
+                AmapMappers.LANE_LEFT_RIGHT,
+                AmapMappers.LANE_AHEAD_LEFT_RIGHT,
+                AmapMappers.LANE_AHEAD_RIGHT,
+                AmapMappers.LANE_AHEAD_RIGHT,
+            ),
+            frontLane = intArrayOf(
+                AmapMappers.LANE_RIGHT,
+                AmapMappers.LANE_LEFT,
+                AmapMappers.LANE_AHEAD_RIGHT,
+                AmapMappers.LANE_LEFT, // disjoint defensive case
+            ),
+        )
+        assertEquals(4, lanes.size)
+        assertEquals(listOf(LaneDirection.RIGHT), lanes[0].recommendedDirections)
+        assertEquals(listOf(LaneDirection.LEFT), lanes[1].recommendedDirections)
+        assertEquals(listOf(LaneDirection.STRAIGHT, LaneDirection.RIGHT), lanes[2].recommendedDirections)
+        assertTrue(lanes[3].recommended)
+        assertTrue(lanes[3].recommendedDirections.isEmpty())
     }
 
     @Test

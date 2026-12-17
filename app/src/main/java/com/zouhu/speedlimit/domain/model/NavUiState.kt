@@ -21,6 +21,11 @@ data class NavTurn(
 data class NavLane(
     val directions: List<LaneDirection>,
     val recommended: Boolean,
+    /**
+     * Specific directions recommended within a compound lane (populated from AMap `frontLane`).
+     * Empty means the whole recommended lane cell highlights uniformly.
+     */
+    val recommendedDirections: List<LaneDirection> = emptyList(),
 )
 
 data class NavTrafficLight(

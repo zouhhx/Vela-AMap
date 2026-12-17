@@ -50,10 +50,75 @@ import com.zouhu.speedlimit.ui.theme.rememberReducedMotion
 import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 
 private val LaneCellShape = RoundedCornerShape(12.dp)
+internal const val LANE_STROKE_RATIO = 0.105f
+private const val FORK_BOTH_ASPECT_RATIO = 1.28f
+private val FORK_BOTH_CELL_HORIZONTAL_INSET = 14.dp
 
 internal enum class SharedLaneGlyph {
     STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, UTURN,
     FORK_LEFT, FORK_RIGHT, FORK_BOTH, DOUBLE_BRANCH, UTURN_COMBO,
+}
+
+internal enum class LaneBranch { STRAIGHT, LEFT, RIGHT, UTURN }
+
+private fun LaneDirection.toLaneBranch(): LaneBranch? = when (this) {
+    LaneDirection.STRAIGHT -> LaneBranch.STRAIGHT
+    LaneDirection.LEFT, LaneDirection.SLIGHT_LEFT -> LaneBranch.LEFT
+    LaneDirection.RIGHT, LaneDirection.SLIGHT_RIGHT -> LaneBranch.RIGHT
+    LaneDirection.UTURN -> LaneBranch.UTURN
+    else -> null
+}
+
+/**
+ * Resolve which sub-branches of a compound lane should be highlighted in bright foreground color
+ * while the remaining non-recommended branches stay dimmed.
+ *
+ * Returns `null` when the entire glyph should render uniformly (single-direction lane,
+ * non-recommended lane, empty/unmatched [recommendedDirections], or all visible branches active).
+ */
+internal fun resolveHighlightedLaneBranches(
+    glyph: SharedLaneGlyph,
+    dirs: Collection<LaneDirection>,
+    recommendedDirections: Collection<LaneDirection>,
+    recommended: Boolean,
+): Set<LaneBranch>? {
+    if (!recommended || recommendedDirections.isEmpty()) return null
+    val visibleBranches: Set<LaneBranch> = when (glyph) {
+        SharedLaneGlyph.FORK_LEFT -> setOf(LaneBranch.STRAIGHT, LaneBranch.LEFT)
+        SharedLaneGlyph.FORK_RIGHT -> setOf(LaneBranch.STRAIGHT, LaneBranch.RIGHT)
+        SharedLaneGlyph.FORK_BOTH -> setOf(LaneBranch.STRAIGHT, LaneBranch.LEFT, LaneBranch.RIGHT)
+        SharedLaneGlyph.DOUBLE_BRANCH -> setOf(LaneBranch.LEFT, LaneBranch.RIGHT)
+        SharedLaneGlyph.UTURN_COMBO -> {
+            val second = dirs.firstOrNull {
+                it != LaneDirection.UTURN && it != LaneDirection.EMPTY && !it.isSpecial
+            }
+            val secondBranch = when (second) {
+                LaneDirection.LEFT, LaneDirection.SLIGHT_LEFT -> LaneBranch.LEFT
+                LaneDirection.RIGHT, LaneDirection.SLIGHT_RIGHT -> LaneBranch.RIGHT
+                else -> LaneBranch.STRAIGHT
+            }
+            setOf(LaneBranch.UTURN, secondBranch)
+        }
+        else -> return null
+    }
+    val highlighted = recommendedDirections
+        .mapNotNull { it.toLaneBranch() }
+        .filterTo(LinkedHashSet()) { it in visibleBranches }
+    if (highlighted.isEmpty() || highlighted.size >= visibleBranches.size) return null
+    return highlighted
+}
+
+internal fun laneGlyphAspectRatio(glyph: SharedLaneGlyph): Float =
+    if (glyph == SharedLaneGlyph.FORK_BOTH) FORK_BOTH_ASPECT_RATIO else 1f
+
+internal fun laneCellMinWidthFor(
+    glyph: SharedLaneGlyph?,
+    baseMinWidth: Dp,
+    iconHeight: Dp,
+): Dp {
+    if (glyph != SharedLaneGlyph.FORK_BOTH) return baseMinWidth
+    val iconWidth = iconHeight * laneGlyphAspectRatio(glyph)
+    return maxOf(baseMinWidth, iconWidth + FORK_BOTH_CELL_HORIZONTAL_INSET)
 }
 
 internal fun resolveSharedLaneGlyph(dirs: Collection<LaneDirection>): SharedLaneGlyph {
@@ -150,59 +215,121 @@ internal fun drawManeuverPath(p: Path, m: NavManeuver, w: Float, h: Float) {
  * "Straight *or* left/right" lane glyph: a clean through shaft paired with a smooth 90-degree
  * horizontal turn elbow branching off mid-shaft, matching standard road-lane markings.
  */
-internal fun drawForkPath(p: Path, w: Float, h: Float, toRight: Boolean) {
+internal fun drawForkPath(
+    p: Path,
+    w: Float,
+    h: Float,
+    toRight: Boolean,
+    branches: Set<LaneBranch>? = null,
+) {
     val s = if (toRight) 1f else -1f
     val trunk = if (toRight) 0.35f else 0.65f
+    val turnBranch = if (toRight) LaneBranch.RIGHT else LaneBranch.LEFT
+    val drawStraight = branches == null || LaneBranch.STRAIGHT in branches
+    val drawTurn = branches == null || turnBranch in branches
     fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
     fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
     fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
     // Through movement.
-    move(trunk, 0.88f); line(trunk, 0.18f)
-    move(trunk - 0.15f, 0.34f); line(trunk, 0.17f); line(trunk + 0.15f, 0.34f)
-    // Smooth 90-degree horizontal turn arm leaving the shaft.
-    val armY = 0.49f
-    val tipX = if (toRight) 0.84f else 0.16f
-    move(trunk, 0.66f)
-    quad(trunk, armY, trunk + s * 0.18f, armY)
-    line(tipX, armY)
-    val wingX = tipX - s * 0.15f
-    move(wingX, armY - 0.13f); line(tipX, armY); line(wingX, armY + 0.13f)
+    if (drawStraight) {
+        move(trunk, 0.88f); line(trunk, 0.18f)
+        move(trunk - 0.15f, 0.34f); line(trunk, 0.17f); line(trunk + 0.15f, 0.34f)
+    }
+    // Smooth 90-degree horizontal turn arm leaving the shaft (includes shared lower stem when solo).
+    if (drawTurn) {
+        val armY = 0.49f
+        val tipX = if (toRight) 0.84f else 0.16f
+        if (drawStraight) {
+            move(trunk, 0.66f)
+        } else {
+            move(trunk, 0.88f); line(trunk, 0.66f)
+        }
+        quad(trunk, armY, trunk + s * 0.18f, armY)
+        line(tipX, armY)
+        val wingX = tipX - s * 0.15f
+        move(wingX, armY - 0.13f); line(tipX, armY); line(wingX, armY + 0.13f)
+    }
 }
 
-/** Straight + left + right: one through shaft with symmetric 90-degree left/right elbows. */
-internal fun drawForkBothPath(p: Path, w: Float, h: Float) {
+/**
+ * Straight + left + right: one through shaft with symmetric 90-degree left/right elbows.
+ * Drawn on a slightly wider canvas (`1.28:1`) with lower side branches (`armY = 0.57`) so the
+ * top straight arrowhead and both side arrowheads keep generous daylight and match the horizontal
+ * branch reach of `drawForkPath` without changing stroke thickness.
+ */
+internal fun drawForkBothPath(
+    p: Path,
+    w: Float,
+    h: Float,
+    branches: Set<LaneBranch>? = null,
+) {
+    val drawStraight = branches == null || LaneBranch.STRAIGHT in branches
+    val drawLeft = branches == null || LaneBranch.LEFT in branches
+    val drawRight = branches == null || LaneBranch.RIGHT in branches
     fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
     fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
     fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
-    move(0.50f, 0.88f); line(0.50f, 0.18f)
-    move(0.36f, 0.33f); line(0.50f, 0.17f); line(0.64f, 0.33f)
+    // Through movement.
+    if (drawStraight) {
+        move(0.50f, 0.89f); line(0.50f, 0.15f)
+        move(0.385f, 0.29f); line(0.50f, 0.14f); line(0.615f, 0.29f)
+    }
 
-    val armY = 0.50f
+    val armY = 0.57f
+    var stemDrawn = drawStraight
     // Left 90-degree branch.
-    move(0.50f, 0.66f); quad(0.50f, armY, 0.34f, armY); line(0.14f, armY)
-    move(0.27f, armY - 0.12f); line(0.13f, armY); line(0.27f, armY + 0.12f)
+    if (drawLeft) {
+        if (stemDrawn) {
+            move(0.50f, 0.72f)
+        } else {
+            move(0.50f, 0.89f); line(0.50f, 0.72f)
+            stemDrawn = true
+        }
+        quad(0.50f, armY, 0.385f, armY); line(0.11f, armY)
+        move(0.215f, armY - 0.13f); line(0.10f, armY); line(0.215f, armY + 0.13f)
+    }
     // Right 90-degree branch.
-    move(0.50f, 0.66f); quad(0.50f, armY, 0.66f, armY); line(0.86f, armY)
-    move(0.73f, armY - 0.12f); line(0.87f, armY); line(0.73f, armY + 0.12f)
+    if (drawRight) {
+        if (stemDrawn) {
+            move(0.50f, 0.72f)
+        } else {
+            move(0.50f, 0.89f); line(0.50f, 0.72f)
+        }
+        quad(0.50f, armY, 0.615f, armY); line(0.89f, armY)
+        move(0.785f, armY - 0.13f); line(0.90f, armY); line(0.785f, armY + 0.13f)
+    }
 }
 
 /**
  * Left *or* right with no through movement (T-junction): one vertical stem splitting cleanly
  * via smooth 90-degree elbows into horizontal left and right arrows.
  */
-internal fun drawDoubleBranchPath(p: Path, w: Float, h: Float) {
+internal fun drawDoubleBranchPath(
+    p: Path,
+    w: Float,
+    h: Float,
+    branches: Set<LaneBranch>? = null,
+) {
+    val drawLeft = branches == null || LaneBranch.LEFT in branches
+    val drawRight = branches == null || LaneBranch.RIGHT in branches
     fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
     fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
     fun quad(cx: Float, cy: Float, x: Float, y: Float) = p.quadraticTo(cx * w, cy * h, x * w, y * h)
     val armY = 0.42f
     // Shared approach stem.
-    move(0.50f, 0.88f); line(0.50f, 0.56f)
+    if (drawLeft || drawRight) {
+        move(0.50f, 0.88f); line(0.50f, 0.56f)
+    }
     // Smooth 90-degree left arm.
-    move(0.50f, 0.58f); quad(0.50f, armY, 0.34f, armY); line(0.16f, armY)
-    move(0.30f, armY - 0.14f); line(0.14f, armY); line(0.30f, armY + 0.14f)
+    if (drawLeft) {
+        move(0.50f, 0.58f); quad(0.50f, armY, 0.34f, armY); line(0.16f, armY)
+        move(0.30f, armY - 0.14f); line(0.14f, armY); line(0.30f, armY + 0.14f)
+    }
     // Smooth 90-degree right arm.
-    move(0.50f, 0.58f); quad(0.50f, armY, 0.66f, armY); line(0.84f, armY)
-    move(0.70f, armY - 0.14f); line(0.86f, armY); line(0.70f, armY + 0.14f)
+    if (drawRight) {
+        move(0.50f, 0.58f); quad(0.50f, armY, 0.66f, armY); line(0.84f, armY)
+        move(0.70f, armY - 0.14f); line(0.86f, armY); line(0.70f, armY + 0.14f)
+    }
 }
 
 /**
@@ -215,6 +342,7 @@ internal fun drawUturnComboPath(
     second: LaneDirection?,
     w: Float,
     h: Float,
+    branches: Set<LaneBranch>? = null,
 ) {
     fun move(x: Float, y: Float) = p.moveTo(x * w, y * h)
     fun line(x: Float, y: Float) = p.lineTo(x * w, y * h)
@@ -222,40 +350,68 @@ internal fun drawUturnComboPath(
     fun cubic(cx1: Float, cy1: Float, cx2: Float, cy2: Float, x: Float, y: Float) =
         p.cubicTo(cx1 * w, cy1 * h, cx2 * w, cy2 * h, x * w, y * h)
 
+    val drawUturn = branches == null || LaneBranch.UTURN in branches
     when (second) {
         LaneDirection.LEFT, LaneDirection.SLIGHT_LEFT -> {
+            val drawCompanion = branches == null || LaneBranch.LEFT in branches
             val trunk = 0.72f
             // Shared vertical trunk rising into a smooth 90-degree left-turn arm.
-            move(trunk, 0.88f); line(trunk, 0.44f)
-            quad(trunk, 0.25f, 0.53f, 0.25f); line(0.18f, 0.25f)
-            move(0.31f, 0.13f); line(0.16f, 0.25f); line(0.31f, 0.37f)
+            if (drawCompanion) {
+                move(trunk, 0.88f); line(trunk, 0.44f)
+                quad(trunk, 0.25f, 0.53f, 0.25f); line(0.18f, 0.25f)
+                move(0.31f, 0.13f); line(0.16f, 0.25f); line(0.31f, 0.37f)
+            }
             // U-turn loop branching leftward off the same trunk below the left-turn arm.
-            move(trunk, 0.64f)
-            cubic(trunk, 0.44f, 0.34f, 0.44f, 0.34f, 0.62f)
-            line(0.34f, 0.80f)
-            move(0.21f, 0.68f); line(0.34f, 0.82f); line(0.47f, 0.68f)
+            if (drawUturn) {
+                if (drawCompanion) {
+                    move(trunk, 0.64f)
+                } else {
+                    move(trunk, 0.88f); line(trunk, 0.64f)
+                }
+                cubic(trunk, 0.44f, 0.34f, 0.44f, 0.34f, 0.62f)
+                line(0.34f, 0.80f)
+                move(0.21f, 0.68f); line(0.34f, 0.82f); line(0.47f, 0.68f)
+            }
         }
         LaneDirection.RIGHT, LaneDirection.SLIGHT_RIGHT -> {
+            val drawCompanion = branches == null || LaneBranch.RIGHT in branches
             val trunk = 0.54f
             // Shared trunk branching right into a 90-degree right-turn arm.
-            move(trunk, 0.88f); line(trunk, 0.48f)
-            quad(trunk, 0.32f, 0.70f, 0.32f); line(0.86f, 0.32f)
-            move(0.74f, 0.20f); line(0.88f, 0.32f); line(0.74f, 0.44f)
+            if (drawCompanion) {
+                move(trunk, 0.88f); line(trunk, 0.48f)
+                quad(trunk, 0.32f, 0.70f, 0.32f); line(0.86f, 0.32f)
+                move(0.74f, 0.20f); line(0.88f, 0.32f); line(0.74f, 0.44f)
+            }
             // U-turn loop branching leftward from the same trunk.
-            move(trunk, 0.62f)
-            cubic(trunk, 0.42f, 0.22f, 0.42f, 0.22f, 0.60f)
-            line(0.22f, 0.79f)
-            move(0.11f, 0.67f); line(0.22f, 0.81f); line(0.33f, 0.67f)
+            if (drawUturn) {
+                if (drawCompanion) {
+                    move(trunk, 0.62f)
+                } else {
+                    move(trunk, 0.88f); line(trunk, 0.62f)
+                }
+                cubic(trunk, 0.42f, 0.22f, 0.42f, 0.22f, 0.60f)
+                line(0.22f, 0.79f)
+                move(0.11f, 0.67f); line(0.22f, 0.81f); line(0.33f, 0.67f)
+            }
         }
         else -> {
             // U-turn + Straight (also fallback): single straight through-trunk with left U-turn loop.
+            val drawCompanion = branches == null || LaneBranch.STRAIGHT in branches
             val trunk = 0.66f
-            move(trunk, 0.88f); line(trunk, 0.18f)
-            move(trunk - 0.14f, 0.33f); line(trunk, 0.17f); line(trunk + 0.14f, 0.33f)
-            move(trunk, 0.62f)
-            cubic(trunk, 0.39f, 0.28f, 0.39f, 0.28f, 0.59f)
-            line(0.28f, 0.80f)
-            move(0.15f, 0.68f); line(0.28f, 0.82f); line(0.41f, 0.68f)
+            if (drawCompanion) {
+                move(trunk, 0.88f); line(trunk, 0.18f)
+                move(trunk - 0.14f, 0.33f); line(trunk, 0.17f); line(trunk + 0.14f, 0.33f)
+            }
+            if (drawUturn) {
+                if (drawCompanion) {
+                    move(trunk, 0.62f)
+                } else {
+                    move(trunk, 0.88f); line(trunk, 0.62f)
+                }
+                cubic(trunk, 0.39f, 0.28f, 0.39f, 0.28f, 0.59f)
+                line(0.28f, 0.80f)
+                move(0.15f, 0.68f); line(0.28f, 0.82f); line(0.41f, 0.68f)
+            }
         }
     }
 }
@@ -287,8 +443,11 @@ private fun LaneVectorIcon(
     dirs: Collection<LaneDirection>,
     color: Color,
     size: Dp,
+    glyph: SharedLaneGlyph = resolveSharedLaneGlyph(dirs),
+    highlightedBranches: Set<LaneBranch>? = null,
+    dimmedColor: Color = color.copy(alpha = 0.36f),
 ) {
-    val glyph = resolveSharedLaneGlyph(dirs)
+    val iconWidth = size * laneGlyphAspectRatio(glyph)
     val secondForUturn = if (glyph == SharedLaneGlyph.UTURN_COMBO) {
         dirs.firstOrNull { it != LaneDirection.UTURN && it != LaneDirection.EMPTY && !it.isSpecial }
     } else {
@@ -296,11 +455,11 @@ private fun LaneVectorIcon(
     }
     Spacer(
         modifier = Modifier
-            .size(size)
+            .size(width = iconWidth, height = size)
             .drawWithCache {
                 val w = this.size.width
                 val h = this.size.height
-                val path = Path().also { p ->
+                val basePath = Path().also { p ->
                     when (glyph) {
                         SharedLaneGlyph.STRAIGHT -> drawManeuverPath(p, NavManeuver.STRAIGHT, w, h)
                         SharedLaneGlyph.LEFT -> drawManeuverPath(p, NavManeuver.LEFT, w, h)
@@ -315,9 +474,28 @@ private fun LaneVectorIcon(
                         SharedLaneGlyph.UTURN_COMBO -> drawUturnComboPath(p, secondForUturn, w, h)
                     }
                 }
-                val stroke = Stroke(width = w * 0.105f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                val highlightPath = highlightedBranches?.let { branches ->
+                    Path().also { p ->
+                        when (glyph) {
+                            SharedLaneGlyph.FORK_LEFT -> drawForkPath(p, w, h, toRight = false, branches = branches)
+                            SharedLaneGlyph.FORK_RIGHT -> drawForkPath(p, w, h, toRight = true, branches = branches)
+                            SharedLaneGlyph.FORK_BOTH -> drawForkBothPath(p, w, h, branches = branches)
+                            SharedLaneGlyph.DOUBLE_BRANCH -> drawDoubleBranchPath(p, w, h, branches = branches)
+                            SharedLaneGlyph.UTURN_COMBO -> drawUturnComboPath(p, secondForUturn, w, h, branches = branches)
+                            else -> Unit
+                        }
+                    }
+                }
+                // Anchor stroke width to icon height so wider 3-way glyphs keep the exact same
+                // physical stroke weight as every square lane glyph.
+                val stroke = Stroke(width = h * LANE_STROKE_RATIO, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 onDrawBehind {
-                    drawPath(path, color, style = stroke)
+                    if (highlightPath != null) {
+                        drawPath(basePath, dimmedColor, style = stroke)
+                        drawPath(highlightPath, color, style = stroke)
+                    } else {
+                        drawPath(basePath, color, style = stroke)
+                    }
                 }
             },
     )
@@ -326,6 +504,7 @@ private fun LaneVectorIcon(
 private data class LaneCellModel(
     val directions: Collection<LaneDirection>,
     val recommended: Boolean = false,
+    val recommendedDirections: Collection<LaneDirection> = emptyList(),
 )
 
 /**
@@ -381,7 +560,13 @@ fun NavLaneGuideRow(
     cellMinWidth: Dp = if (embedded) 44.dp else 46.dp,
 ) {
     UnifiedLaneRow(
-        items = lanes.map { LaneCellModel(directions = it.directions, recommended = it.recommended) },
+        items = lanes.map {
+            LaneCellModel(
+                directions = it.directions,
+                recommended = it.recommended,
+                recommendedDirections = it.recommendedDirections,
+            )
+        },
         cellHeight = cellHeight,
         cellMinWidth = cellMinWidth,
         embedded = embedded,
@@ -439,24 +624,33 @@ private fun UnifiedLaneCell(
         hasRecommended -> colors.text.copy(alpha = if (isDark) 0.44f else 0.34f)
         else -> colors.text
     }
+    val special = activeDirs.firstOrNull { it.isSpecial }
+    val arrowDirs = activeDirs.filter { !it.isSpecial }
+    val iconSize = (cellHeight * if (embedded) 0.62f else 0.59f).coerceAtLeast(24.dp)
+    val glyph = if (arrowDirs.isNotEmpty()) resolveSharedLaneGlyph(arrowDirs) else null
+    val resolvedMinWidth = laneCellMinWidthFor(
+        glyph = glyph,
+        baseMinWidth = cellMinWidth,
+        iconHeight = iconSize,
+    )
     val cellModifier = when {
         embedded && item.recommended -> Modifier
-            .widthIn(min = cellMinWidth)
+            .widthIn(min = resolvedMinWidth)
             .height(cellHeight)
             .clip(LaneCellShape)
             .background(colors.accent)
         embedded -> Modifier
-            .widthIn(min = cellMinWidth)
+            .widthIn(min = resolvedMinWidth)
             .height(cellHeight)
             .clip(LaneCellShape)
         item.recommended -> Modifier
-            .widthIn(min = cellMinWidth)
+            .widthIn(min = resolvedMinWidth)
             .height(cellHeight)
             .clip(LaneCellShape)
             .background(colors.accentDim)
             .border(0.5.dp, colors.accent, LaneCellShape)
         else -> Modifier
-            .widthIn(min = cellMinWidth)
+            .widthIn(min = resolvedMinWidth)
             .height(cellHeight)
             .slmFloatingCard(
                 shape = LaneCellShape,
@@ -464,9 +658,6 @@ private fun UnifiedLaneCell(
                 elevation = 6.dp,
             )
     }
-    val special = activeDirs.firstOrNull { it.isSpecial }
-    val arrowDirs = activeDirs.filter { !it.isSpecial }
-    val iconSize = (cellHeight * if (embedded) 0.62f else 0.59f).coerceAtLeast(24.dp)
 
     Box(
         modifier = cellModifier
@@ -478,8 +669,26 @@ private fun UnifiedLaneCell(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (arrowDirs.isNotEmpty()) {
-            LaneVectorIcon(dirs = arrowDirs, color = tint, size = iconSize)
+        if (arrowDirs.isNotEmpty() && glyph != null) {
+            val highlightedBranches = resolveHighlightedLaneBranches(
+                glyph = glyph,
+                dirs = arrowDirs,
+                recommendedDirections = item.recommendedDirections,
+                recommended = item.recommended,
+            )
+            val dimmedTint = if (embedded && item.recommended) {
+                Color.White.copy(alpha = 0.36f)
+            } else {
+                tint.copy(alpha = 0.32f)
+            }
+            LaneVectorIcon(
+                dirs = arrowDirs,
+                color = tint,
+                size = iconSize,
+                glyph = glyph,
+                highlightedBranches = highlightedBranches,
+                dimmedColor = dimmedTint,
+            )
         } else if (special != null) {
             val label = when (special) {
                 LaneDirection.BUS -> "公"

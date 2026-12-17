@@ -118,8 +118,8 @@ class AmapNavSourcePolicyTest {
         job.cancel()
         assertEquals(
             listOf(
-                "前方500米右转进入文澜路",
-                "前方300米右转进入文澜路",
+                "前方500米，右转进入文澜路",
+                "前方300米，右转进入文澜路",
                 "已到达目的地",
             ),
             spoken,
@@ -154,7 +154,7 @@ class AmapNavSourcePolicyTest {
 
         job.cancel()
         assertEquals(
-            listOf("前方500米右转进入文澜路", "前方500米右转进入文澜路"),
+            listOf("前方500米，右转进入文澜路", "前方500米，右转进入文澜路"),
             spoken,
         )
     }

@@ -53,10 +53,13 @@ fun navVoiceCue(nav: NavUiState): NavVoiceCue? {
     val turn = nav.turn ?: return null
     val (node, spokenM) = resolveVoiceDistance(turn.distanceM) ?: return null
     val road = turn.roadName.trim()
+    // Insert a comma pause after the distance phrase so generative TTS models do not merge
+    // `米 (mǐ, 3rd) + 左 (zuǒ, 3rd) + 转 (zhuǎn, 3rd)` into a continuous triple-3rd-tone cluster
+    // that drifts `转` into 4th tone (`zhuàn`).
     val text = if (road.isNotEmpty()) {
-        "前方${spokenM}米${maneuverText(turn.maneuver)}进入$road"
+        "前方${spokenM}米，${maneuverText(turn.maneuver)}进入$road"
     } else {
-        "前方${spokenM}米${maneuverText(turn.maneuver)}"
+        "前方${spokenM}米，${maneuverText(turn.maneuver)}"
     }
     return NavVoiceCue(
         key = "turn|${turn.maneuver}|$road|$node",

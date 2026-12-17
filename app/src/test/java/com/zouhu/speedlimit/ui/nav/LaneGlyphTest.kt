@@ -1,7 +1,15 @@
 package com.zouhu.speedlimit.ui.nav
 
+import androidx.compose.ui.unit.dp
 import com.zouhu.speedlimit.domain.model.LaneDirection
+import com.zouhu.speedlimit.ui.component.LaneBranch
+import com.zouhu.speedlimit.ui.component.SharedLaneGlyph
+import com.zouhu.speedlimit.ui.component.laneCellMinWidthFor
+import com.zouhu.speedlimit.ui.component.laneGlyphAspectRatio
+import com.zouhu.speedlimit.ui.component.resolveHighlightedLaneBranches
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -56,5 +64,78 @@ class LaneGlyphTest {
     fun orderDoesNotMatter() {
         assertEquals(laneGlyphFor(listOf(S, R)), laneGlyphFor(listOf(R, S)))
         assertEquals(laneGlyphFor(listOf(L, R)), laneGlyphFor(listOf(R, L)))
+    }
+
+    @Test
+    fun threeWayGlyphGetsWiderCanvasWhileOtherGlyphsStaySquare() {
+        assertTrue(laneGlyphAspectRatio(SharedLaneGlyph.FORK_BOTH) > 1.2f)
+        for (glyph in SharedLaneGlyph.entries) {
+            if (glyph != SharedLaneGlyph.FORK_BOTH) {
+                assertEquals(1f, laneGlyphAspectRatio(glyph), 0.0001f)
+            }
+        }
+    }
+
+    @Test
+    fun threeWayCellExpandsOnlyModeratelyWhileOtherCellsStayUnchanged() {
+        val baseEmbeddedMin = 44.dp
+        val embeddedIconHeight = 28.52.dp
+        val forkBothWidth = laneCellMinWidthFor(SharedLaneGlyph.FORK_BOTH, baseEmbeddedMin, embeddedIconHeight)
+        assertTrue(forkBothWidth > baseEmbeddedMin)
+        assertTrue(forkBothWidth <= 52.dp)
+
+        assertEquals(baseEmbeddedMin, laneCellMinWidthFor(null, baseEmbeddedMin, embeddedIconHeight))
+        for (glyph in SharedLaneGlyph.entries) {
+            if (glyph != SharedLaneGlyph.FORK_BOTH) {
+                assertEquals(baseEmbeddedMin, laneCellMinWidthFor(glyph, baseEmbeddedMin, embeddedIconHeight))
+            }
+        }
+    }
+
+    @Test
+    fun compoundLaneHighlightsOnlyRecommendedBranchesFromFrontLane() {
+        assertEquals(
+            setOf(LaneBranch.STRAIGHT),
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_RIGHT, listOf(S, R), listOf(S), recommended = true),
+        )
+        assertEquals(
+            setOf(LaneBranch.RIGHT),
+            resolveHighlightedLaneBranches(SharedLaneGlyph.DOUBLE_BRANCH, listOf(L, R), listOf(R), recommended = true),
+        )
+        assertEquals(
+            setOf(LaneBranch.LEFT),
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_BOTH, listOf(S, L, R), listOf(L), recommended = true),
+        )
+        assertEquals(
+            setOf(LaneBranch.STRAIGHT, LaneBranch.LEFT),
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_BOTH, listOf(S, L, R), listOf(S, L), recommended = true),
+        )
+        assertEquals(
+            setOf(LaneBranch.UTURN),
+            resolveHighlightedLaneBranches(SharedLaneGlyph.UTURN_COMBO, listOf(U, L), listOf(U), recommended = true),
+        )
+    }
+
+    @Test
+    fun uniformHighlightFallbackAppliesWhenAllOrNoBranchesMatch() {
+        // Full-coverage recommendation (fg == bg) renders uniformly bright.
+        assertNull(
+            resolveHighlightedLaneBranches(SharedLaneGlyph.DOUBLE_BRANCH, listOf(L, R), listOf(L, R), recommended = true),
+        )
+        // Non-recommended or empty recommendedDirections falls back to uniform rendering.
+        assertNull(
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_RIGHT, listOf(S, R), listOf(S), recommended = false),
+        )
+        assertNull(
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_RIGHT, listOf(S, R), emptyList(), recommended = true),
+        )
+        // Single-direction lane never splits into partial branches.
+        assertNull(
+            resolveHighlightedLaneBranches(SharedLaneGlyph.RIGHT, listOf(R), listOf(R), recommended = true),
+        )
+        // Disjoint defensive case falls back to uniform highlight instead of dimming whole lane.
+        assertNull(
+            resolveHighlightedLaneBranches(SharedLaneGlyph.FORK_RIGHT, listOf(S, R), listOf(L), recommended = true),
+        )
     }
 }

@@ -6,6 +6,7 @@ import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
 import com.zouhu.speedlimit.BuildConfig
+import com.zouhu.speedlimit.data.nav.NavTrace
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -22,6 +23,36 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Pure JVM helper shaping Xiaomi MiMo-V2.5-TTS style instructions and spoken text.
+ *
+ * Keeps the proven `messages[user, assistant]` JSON schema untouched while:
+ *  1. Inserting a clause comma between a distance in meters and a turning verb when absent
+ *     (e.g. `300米左转` -> `300米，左转`), breaking the continuous triple-3rd-tone `mǐ-zuǒ-zhuǎn`
+ *     cluster that can make generative TTS drift `转` into 4th tone (`zhuàn`);
+ *  2. Appending an explicit 3rd-tone pronunciation reminder (`zhuǎn`) to the `user` style
+ *     prompt whenever the utterance contains navigation turning words with `转`.
+ */
+internal object MimoTtsPrompt {
+    const val BASE_STYLE_INSTRUCTION = "请用自然、清晰、标准的普通话导航播报语气。"
+    const val TURN_PRONUNCIATION_HINT = "注意“左转”“右转”等转向词中的“转”字读第三声（zhuǎn）。"
+
+    private val METER_BEFORE_TURN = Regex("([0-9一二三四五六七八九十百千万]米)(?=(?:稍向|向左|向右|向)?[左右]转)")
+    private val TURN_POLYPHONE_WORDS = listOf("左转", "右转", "转弯", "转向", "转入")
+
+    fun normalizeSpokenText(text: String): String =
+        METER_BEFORE_TURN.replace(text.trim(), "$1，")
+
+    fun buildStyleInstruction(text: String): String {
+        val hasTurnWord = TURN_POLYPHONE_WORDS.any { text.contains(it) }
+        return if (hasTurnWord) {
+            "$BASE_STYLE_INSTRUCTION$TURN_PRONUNCIATION_HINT"
+        } else {
+            BASE_STYLE_INSTRUCTION
+        }
+    }
+}
 
 /** Pure JVM cache hygiene helper for temporary TTS WAV files. */
 internal object TtsCacheCleaner {
@@ -124,7 +155,10 @@ class TtsPlayer(
             }
             if (gen != generation) return@withContext null
             runCatching { directWav(text, gen) }
-                .onFailure { Log.w(TAG, "tts failed: ${it.javaClass.simpleName}") }
+                .onFailure {
+                    Log.w(TAG, "tts failed: ${it.javaClass.simpleName}")
+                    NavTrace.log("TTS", "request failed=${it.javaClass.simpleName}: ${it.message}")
+                }
                 .getOrNull()
         } ?: return false
         // A navigation may have ended while the request was blocked in execute().
@@ -335,7 +369,9 @@ class TtsPlayer(
 
     private fun directWav(text: String, gen: Int): ByteArray? {
         val key = apiKeyProvider().trim()
-        if (key.isBlank() || text.length > 500) return null
+        val spokenText = MimoTtsPrompt.normalizeSpokenText(text)
+        if (key.isBlank() || spokenText.isBlank() || spokenText.length > 500) return null
+        val stylePrompt = MimoTtsPrompt.buildStyleInstruction(spokenText)
         val voice = VoiceConfig.normalizeMimoVoice(voiceProvider())
         val body = JSONObject()
             .put("model", "mimo-v2.5-tts")
@@ -343,8 +379,8 @@ class TtsPlayer(
                 "messages",
                 JSONArray()
                     // MiMo TTS: user = style instruction, assistant = text to speak.
-                    .put(JSONObject().put("role", "user").put("content", "请用自然、清晰的导航播报语气。"))
-                    .put(JSONObject().put("role", "assistant").put("content", text)),
+                    .put(JSONObject().put("role", "user").put("content", stylePrompt))
+                    .put(JSONObject().put("role", "assistant").put("content", spokenText)),
             )
             .put("audio", JSONObject().put("format", "wav").put("voice", voice))
             .toString()
@@ -363,6 +399,7 @@ class TtsPlayer(
             return call.execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "tts upstream status=${response.code}")
+                    NavTrace.log("TTS", "upstream status=${response.code}")
                     return null
                 }
                 val json = JSONObject(response.body?.string() ?: return null)

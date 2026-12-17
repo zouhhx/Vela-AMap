@@ -28,17 +28,17 @@ class NavVoiceTextTest {
     fun `turn uses the fixed distance node`() {
         val nav = NavUiState().copy(turn = NavTurn(480, "仙林大道", NavManeuver.RIGHT))
         val cue = navVoiceCue(nav)
-        assertEquals("前方500米右转进入仙林大道", cue?.text)
+        assertEquals("前方500米，右转进入仙林大道", cue?.text)
         assertEquals("turn|RIGHT|仙林大道|500", cue?.key)
     }
 
     @Test
     fun `distance thresholds bucket to upper boundary without shifting early`() {
-        assertEquals("前方1000米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(999, "仙林大道", NavManeuver.RIGHT)))?.text)
-        assertEquals("前方500米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(500, "仙林大道", NavManeuver.RIGHT)))?.text)
-        assertEquals("前方300米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(299, "仙林大道", NavManeuver.RIGHT)))?.text)
-        assertEquals("前方100米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(99, "仙林大道", NavManeuver.RIGHT)))?.text)
-        assertEquals("前方50米右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(45, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方1000米，右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(999, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方500米，右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(500, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方300米，右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(299, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方100米，右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(99, "仙林大道", NavManeuver.RIGHT)))?.text)
+        assertEquals("前方50米，右转进入仙林大道", navVoiceCue(NavUiState().copy(turn = NavTurn(45, "仙林大道", NavManeuver.RIGHT)))?.text)
     }
 
     @Test
@@ -49,15 +49,15 @@ class NavVoiceTextTest {
         val at520 = navVoiceCue(NavUiState().copy(turn = NavTurn(520, "鸿雁路", NavManeuver.RIGHT)))
         val at495 = navVoiceCue(NavUiState().copy(turn = NavTurn(495, "鸿雁路", NavManeuver.RIGHT)))
 
-        assertEquals("前方600米右转进入鸿雁路", at620?.text)
-        assertEquals("前方700米右转进入鸿雁路", at680?.text)
-        assertEquals("前方800米右转进入鸿雁路", at840?.text)
+        assertEquals("前方600米，右转进入鸿雁路", at620?.text)
+        assertEquals("前方700米，右转进入鸿雁路", at680?.text)
+        assertEquals("前方800米，右转进入鸿雁路", at840?.text)
         // All distances in 550..1000 m share the 1000-node dedupe key so continuous driving
         // does not repeat until the 500 m node.
         assertEquals(at680?.key, at620?.key)
         assertEquals(at840?.key, at620?.key)
         // 501..549 m folds into the 500 m node so 520 m -> 495 m never double-announces.
-        assertEquals("前方500米右转进入鸿雁路", at520?.text)
+        assertEquals("前方500米，右转进入鸿雁路", at520?.text)
         assertEquals(at495?.key, at520?.key)
     }
 

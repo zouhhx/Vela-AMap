@@ -64,4 +64,25 @@ class TtsCacheCleanerTest {
         val missing = File(tempFolder.root, "does-not-exist")
         assertEquals(0, TtsCacheCleaner.pruneOrphans(missing))
     }
+
+    @Test
+    fun `MimoTtsPrompt inserts pause comma between meter distance and turn verb idempotently`() {
+        assertEquals("前方300米，左转进入铭鸿路", MimoTtsPrompt.normalizeSpokenText("前方300米左转进入铭鸿路"))
+        assertEquals("前方300米，左转进入铭鸿路", MimoTtsPrompt.normalizeSpokenText("前方300米，左转进入铭鸿路"))
+        assertEquals("前方50米，稍向右转进入无名道路", MimoTtsPrompt.normalizeSpokenText("前方50米稍向右转进入无名道路"))
+        assertEquals("前方200米直行", MimoTtsPrompt.normalizeSpokenText("前方200米直行"))
+    }
+
+    @Test
+    fun `MimoTtsPrompt adds third-tone turn hint only when turning polyphone appears`() {
+        val leftPrompt = MimoTtsPrompt.buildStyleInstruction("前方300米，左转进入铭鸿路")
+        val rightPrompt = MimoTtsPrompt.buildStyleInstruction("前方500米，右转进入鸿雁路")
+        val arrivePrompt = MimoTtsPrompt.buildStyleInstruction("已到达目的地")
+        val straightPrompt = MimoTtsPrompt.buildStyleInstruction("前方200米，直行")
+
+        assertTrue(leftPrompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
+        assertTrue(rightPrompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
+        assertEquals(MimoTtsPrompt.BASE_STYLE_INSTRUCTION, arrivePrompt)
+        assertEquals(MimoTtsPrompt.BASE_STYLE_INSTRUCTION, straightPrompt)
+    }
 }

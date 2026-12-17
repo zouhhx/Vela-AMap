@@ -2,7 +2,7 @@
 
 > 本目录是 **Velora AMap（全高德实验版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
 > 当前版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-17**（同步至 `b051ad1`，M13 预览页修复：修复透明遮罩永不卸载致手势/切线失效、按需显示高速过路费 `¥XX`、切避堵多路线策略与 `≥3` 卡单屏 2 卡横滑，已替换发布 `v1.0.0-beta` 正式 Release APK）。
+> 最后核对时间：**2026-12-17**（同步至 M14：复合车道 `frontLane` 单分支高亮 + `hideLaneInfo` 日志 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + MiMo TTS「左转」多音字停顿与发音提示加固，已替换发布 `v1.0.0-beta` 正式 Release APK）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -24,10 +24,10 @@
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
 | 版本 | `versionName "1.0.0-beta"` / `versionCode 41`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 M13（`b051ad1`）；GitHub Release `v1.0.0-beta` 已替换为 M13 `Velora-AMap-v1.0.0-beta-public.apk` |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 M14；GitHub Release `v1.0.0-beta` 已替换为 M14 `Velora-AMap-v1.0.0-beta-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
-| 自动化基线 | `testDebugUnitTest`：**385 total / 383 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**375 total / 373 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
+| 自动化基线 | `testDebugUnitTest`：**392 total / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**382 total / 380 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
 | 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；启用新 `keystore.properties` 正式签名须先在高德控制台增补新 SHA-1 |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`，无标准底图闪现）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`）与 M13 正式 Release 包真机预览交互/过路费/横滑（2026-12-17 实测通过）；高德搜索 V2 与多路线规划；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |

@@ -208,7 +208,16 @@ object AmapMappers {
             val dirs = laneActionToDirections(bg)
             if (dirs.isEmpty()) continue
             val recommended = fg >= 0 && fg != LANE_NULL && fg != LANE_EMPTY && fg != LANE_RESERVED
-            result += NavLane(directions = dirs, recommended = recommended)
+            val recommendedDirections = if (recommended) {
+                laneActionToDirections(fg).filter { it in dirs }
+            } else {
+                emptyList()
+            }
+            result += NavLane(
+                directions = dirs,
+                recommended = recommended,
+                recommendedDirections = recommendedDirections,
+            )
         }
         return result
     }

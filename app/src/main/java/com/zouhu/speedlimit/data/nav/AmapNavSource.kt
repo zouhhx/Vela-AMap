@@ -1023,6 +1023,7 @@ class AmapNavSource : NavSource {
 
         override fun hideLaneInfo() {
             if (!guideActive) return
+            NavTrace.log("AMAP_LANE", "hide")
             _state.update { it.copy(lanes = emptyList()) }
         }
 
