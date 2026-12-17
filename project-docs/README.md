@@ -74,7 +74,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 # 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
-- **发布脚本**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验）。
+- **发布脚本与不可变发版流程（`D-13`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。`D-13` 确认启用后，每次发版均须先递增 `versionCode`（`+1`）与 `versionName`（如 `1.0.0-beta.2`），提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release，仅写相对上一版的增量说明与 `Full Changelog` 链接，不再覆盖旧 Release。
 - **快捷脚本**：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
 - **单测源码隔离铁律**：生产共享单测（含已迁入 `main` 的 `AmapDiagLoggerTest`）放 `app/src/test/`；凡引用 Debug 专属类（`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
 
@@ -108,7 +108,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 | `HANDOFF.md` | 交接热快照：一句话现状、事实快照表、室内/实车待验证清单、不可踩坑红线速查、关键入口 |
 | `ARCHITECTURE.md` | 高德版真实技术架构：总览、包结构、120 FPS 与渲染模式、底图样式与冻帧遮罩、无头导航视觉与相机、预览遮罩、巡航/搜索/语音数据流 |
 | `PRODUCT_REQUIREMENTS.md` | 产品定位、核心功能预期行为、高德版能力边界差异、各模块当前验收态 |
-| `DECISIONS_AND_BOUNDARIES.md` | 仓库/安全/设计铁律、已拍板决策（`D-01`～`D-12`）、**高德 SDK `11.3.100` 实证坑点与禁止事项专章** |
+| `DECISIONS_AND_BOUNDARIES.md` | 仓库/安全/设计铁律、已拍板与拟定决策（`D-01`～`D-13`）、**高德 SDK `11.3.100` 实证坑点与禁止事项专章** |
 | `BUG_TRACKER.md` | SDK/配额硬边界、未定位/已知缺口、按证据等级分层的待室内/待实车验证清单（`AMAP-*` 编号） |
 | `IMPLEMENTATION_STATUS.md` | 从 `cc67f66` 起的完整里程碑实施记录（背景 / 改动 / 证据等级） |
 | `OPEN_QUESTIONS.md` | 仍未决 / 待实车观察 / 待产品拍板事项 |
