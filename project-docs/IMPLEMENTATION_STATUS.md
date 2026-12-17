@@ -23,7 +23,7 @@
 | M10 | `7fe4efd` | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
 | M11 | `e0804d6` → `c47d7be` → `519e5fd` → `02f3143` | 2026-12-13 ～ 2026-12-15 | 公开仓清理、升级 `1.0.0-beta / 41` 发布 GitHub Release、能力对比表 `README.md` 与文档基线对齐 | 【代码 + 单测确认】 |
 | M12 | `c1ab9c4` → `fd18e4b` → `8cdc1f7` | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 + 替换 GitHub Release `v1.0.0-beta` 为正式 Release 包 & 更新 `Velora-Baidu` 外链 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
-| M13 | 待提交工作区（继 `8cdc1f7`） | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 | 【代码 + 字节码 + 双端单测确认】（真机复测【未验证】） |
+| M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机复测【未验证】） |
 
 ---
 
@@ -110,14 +110,15 @@
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
   - 【未验证】Release 签名包真机安装交互、弱网搜索实测及全部真实道路/实车项。
 
-### 2.9 M13：路线预览页交互失效修复、高速过路费展示与 3+ 路线横滑适配（待提交工作区，2026-12-17）
+### 2.9 M13：路线预览页交互失效修复、高速过路费展示与 3+ 路线横滑适配（`b051ad1`，2026-12-17）
 - **背景**：真机复测 `v1.0.0-beta` 正式 Release 包（SM-S9210 / Android 16）时发现路线预览页地图无法拖动/缩放且底部备选路线卡片点击无响应（仅「开始导航」正常）；同时长途高速方案缺少过路费展示，且需评估 3 条路线下的窄屏布局。
 - **实际改动**：
   - **修复遮罩永不卸载**（`NavSearchScreen.kt`）：定位根因为无 key `remember { derivedStateOf { previewRevealState != READY || ... } }` 永久捕获普通局部变量初始值 `LOADING`，导致透明遮罩 `Box`（含 `.pointerInput(Unit) {}`）淡出至 `alpha = 0f` 后仍常驻拦截触摸；改为 `rememberUpdatedState(previewRevealState)` + 纯函数 `shouldShowPreviewCover`，淡出归零后彻底卸载遮罩；
   - **按需极简过路费 & 避堵多路线策略**（`AmapNavSource.kt`、`NavSearchScreen.kt`）：经 `javap` 确认 `AMapNaviPath.getTollCost()` 后在 `RouteTab` 新增 `tollCostYuan`，`RouteTabCard` 保持 3 行结构并在首行右侧仅于 `tollCostYuan > 0` 时展示 `¥XX`（免费留白）；算路策略切换为高德官推 `PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_AVOID_CONGESTION`；
   - **3+ 路线单屏 2 卡横滑**（`NavSearchScreen.kt`）：实算 360dp 屏宽 3 卡均分单卡净宽仅 `84dp` 会截断 `2 小时 37 分钟` / `238.7 公里 · 11灯`，因此 `≤ 2` 条保持等宽满铺，`≥ 3` 条走 `BoxWithConstraints` + `horizontalScroll` 单屏 2 张全卡（`resolveScrollableRouteCardWidthDp` 约 `148dp`，右侧留约 `16dp` 探头暗示）；
-  - **单测**（`NavSearchQuotaPolicyTest.kt`、`AmapNavSourcePolicyTest.kt`）：补齐遮罩卸载、过路费格式化、360dp 横滑卡宽与多路线策略单测。
+  - **单测**（`NavSearchQuotaPolicyTest.kt`、`AmapNavSourcePolicyTest.kt`）：补齐遮罩卸载、过路费格式化、360dp 横滑卡宽与多路线策略单测；
+  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.0.0-beta-public.apk`（`debuggable=false`，SHA-256 `AB91C4A09AB52B012A9103FDD8057EE3BA530B3202366B7009EE78806034A52E`），上传覆盖 GitHub Release `v1.0.0-beta` 并更新 Release 说明。
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **385 / 383 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **375 / 373 passed / 2 skipped / 0 failures**；
-  - 【构建与校验确认】`assembleDebug` 通过；16 KB 对齐 **9/9 OK**；
-  - 【未验证】待提交推送、重打 Release APK 并真机复测预览拖动/缩放、点击切换路线、高速过路费与 3 路线横滑（`AMAP-MAP-02`）。
+  - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
+  - 【未验证】待装包真机复测预览拖动/缩放、点击切换路线、高速过路费与 3 路线横滑（`AMAP-MAP-02`）。
