@@ -108,7 +108,7 @@ AppGraph（单高德数据主链路）
 
 ### 3.5 巡航电子狗、导航数据流与语音
 - **互斥与巡航**：`AppGraph` 监听 `SettingsRepository.settings.mapAk`，非空时挂载 `AmapCruiseProvider`；`AmapNaviCoordinator` 串行管理 `startAimlessMode(3)` ↔ `startNavi`，并在进导航前停巡航、退导航后自动恢复巡航。
-- **限速与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 消费 `onNaviInfoUpdate`、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参）、`updateCameraInfo` 与 `updateIntervalCameraInfo`，汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
-- **语音链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
-  - **精简播报**：`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；
+- **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 消费 `onNaviInfoUpdate`、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo` 与 `updateIntervalCameraInfo`，汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
+- **语音链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本经 `MimoTtsPrompt`（幂等补齐 `米，` 停顿以打断 `米+左+转` 三连三声粘连，并在 `role="user"` 指令中对转向词追加 `zhuǎn` 第三声提示）路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
+  - **精简播报**：`NavVoiceText` 输出带 `米，` 停顿的短句，`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；
   - **高德原生**：仅消费双参 `onGetNavigationText(int, String)`（忽略废弃单参），经 `NativeTtsDispatcher` 排队与打断。
