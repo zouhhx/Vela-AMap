@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -173,6 +176,27 @@ internal fun resolvePreviewRevealState(
     planPhase == PlanPhase.PLANNING || !hasRoute || !previewMapReady -> PreviewRevealState.LOADING
     else -> PreviewRevealState.READY
 }
+
+/**
+ * Determines whether the preview loading/error veil must remain mounted.
+ * Once [revealState] reaches [PreviewRevealState.READY] and [coverAlpha] has faded out,
+ * the veil MUST unmount so preview map gestures and route-tab clicks are never intercepted.
+ */
+internal fun shouldShowPreviewCover(
+    revealState: PreviewRevealState,
+    coverAlpha: Float,
+): Boolean = revealState != PreviewRevealState.READY || coverAlpha > 0.001f
+
+/** Returns formatted toll label (e.g. "¥95") only when toll > 0; empty for toll-free routes. */
+internal fun formatRouteTabToll(tollCostYuan: Int): String =
+    if (tollCostYuan > 0) "¥$tollCostYuan" else ""
+
+/**
+ * Card width (dp) when 3+ alternative routes are returned: fits 2 full cards comfortably per
+ * screen without ellipsizing long ETA/distance text, with a subtle peek of card #3 on the right.
+ */
+internal fun resolveScrollableRouteCardWidthDp(availableWidthDp: Float): Float =
+    ((availableWidthDp - 16f) * 0.475f).coerceAtLeast(144f)
 
 private sealed interface SearchBanner {
     data object None : SearchBanner
@@ -864,9 +888,13 @@ fun NavSearchScreen(
                     ),
                     label = "previewCoverAlpha",
                 )
+                val previewRevealStateRef = rememberUpdatedState(previewRevealState)
                 val showPreviewCover by remember {
                     derivedStateOf {
-                        previewRevealState != PreviewRevealState.READY || coverAlphaState.value > 0.001f
+                        shouldShowPreviewCover(
+                            revealState = previewRevealStateRef.value,
+                            coverAlpha = coverAlphaState.value,
+                        )
                     }
                 }
                 Column(Modifier.fillMaxSize()) {
@@ -913,71 +941,46 @@ fun NavSearchScreen(
                                 )
                             }
                             if (tabs.isNotEmpty()) {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    tabs.forEachIndexed { index, tab ->
-                                        val selectedRoute = index == selectedTab
-                                        val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
-                                        val cardBg by animateColorAsState(
-                                            targetValue = if (selectedRoute) colors.accentDim else colors.surface,
-                                            animationSpec = colorSpec,
-                                            label = "routeTabBg",
-                                        )
-                                        val cardBorder by animateColorAsState(
-                                            targetValue = if (selectedRoute) colors.accent else colors.hairlineStrong,
-                                            animationSpec = colorSpec,
-                                            label = "routeTabBorder",
-                                        )
-                                        Column(
+                                val tabsInteractive = previewRevealState == PreviewRevealState.READY
+                                if (tabs.size <= 2) {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        tabs.forEachIndexed { index, tab ->
+                                            RouteTabCard(
+                                                tab = tab,
+                                                selected = index == selectedTab,
+                                                enabled = tabsInteractive,
+                                                onClick = { source.selectRoute(index) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    BoxWithConstraints(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp),
+                                    ) {
+                                        val cardWidth = resolveScrollableRouteCardWidthDp(maxWidth.value).dp
+                                        Row(
                                             Modifier
-                                                .weight(1f)
-                                                .clip(SlmShapes.md)
-                                                .background(cardBg)
-                                                .border(
-                                                    width = if (selectedRoute) 1.dp else 0.5.dp,
-                                                    color = cardBorder,
-                                                    shape = SlmShapes.md,
-                                                )
-                                                .slmPressable(
-                                                    enabled = previewRevealState == PreviewRevealState.READY,
-                                                    onClickLabel = "选择${tab.label}路线",
-                                                    onClick = { source.selectRoute(index) },
-                                                )
-                                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
-                                            Text(
-                                                text = tab.label,
-                                                color = if (selectedRoute) colors.accent else colors.muted,
-                                                style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = formatNavEtaDuration(tab.timeSec),
-                                                color = colors.text,
-                                                style = SlmTypeTokens.tabular.copy(
-                                                    fontSize = 15.sp,
-                                                    lineHeight = 19.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                text = "${formatNavEtaDistance(tab.lengthM)} · ${tab.lights}灯",
-                                                color = colors.muted,
-                                                style = SlmTypeTokens.tabular.copy(
-                                                    fontSize = 11.sp,
-                                                    lineHeight = 14.sp,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            tabs.forEachIndexed { index, tab ->
+                                                RouteTabCard(
+                                                    tab = tab,
+                                                    selected = index == selectedTab,
+                                                    enabled = tabsInteractive,
+                                                    onClick = { source.selectRoute(index) },
+                                                    modifier = Modifier.width(cardWidth),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1032,6 +1035,97 @@ fun NavSearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RouteTabCard(
+    tab: AmapNavSource.RouteTab,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalSlmColors.current
+    val reducedMotion = rememberReducedMotion()
+    val colorSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.ThemeColorSpec)
+    val cardBg by animateColorAsState(
+        targetValue = if (selected) colors.accentDim else colors.surface,
+        animationSpec = colorSpec,
+        label = "routeTabBg",
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.hairlineStrong,
+        animationSpec = colorSpec,
+        label = "routeTabBorder",
+    )
+    val tollText = formatRouteTabToll(tab.tollCostYuan)
+
+    Column(
+        modifier
+            .clip(SlmShapes.md)
+            .background(cardBg)
+            .border(
+                width = if (selected) 1.dp else 0.5.dp,
+                color = cardBorder,
+                shape = SlmShapes.md,
+            )
+            .slmPressable(
+                enabled = enabled,
+                onClickLabel = "选择${tab.label}路线",
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = tab.label,
+                color = if (selected) colors.accent else colors.muted,
+                style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (tollText.isNotEmpty()) {
+                Text(
+                    text = tollText,
+                    color = colors.muted,
+                    style = SlmTypeTokens.tabular.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+        Text(
+            text = formatNavEtaDuration(tab.timeSec),
+            color = colors.text,
+            style = SlmTypeTokens.tabular.copy(
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${formatNavEtaDistance(tab.lengthM)} · ${tab.lights}灯",
+            color = colors.muted,
+            style = SlmTypeTokens.tabular.copy(
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

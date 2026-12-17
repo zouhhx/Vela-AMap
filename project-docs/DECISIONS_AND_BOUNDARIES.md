@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-16 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-17 更新）。
 > 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -31,7 +31,7 @@
 | **D-06** | 120 FPS 地图交互基线 | 首页小地图与展开大地图统一 `MAP_DEFAULT_ZOOM = 16.8f`（0 LOD 跳变）；纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains`；`CruiseLayer`/`MapChrome` 离布局常驻；事件驱动 `RENDERMODE_CONTINUOUSLY ↔ RENDERMODE_WHEN_DIRTY`（静止零后台 GPU 空转） | ✅ 已真机验收（室内） |
 | **D-07** | 底图风格与夜间导航策略 | `MapChrome` 与设置页共享 `SettingsRepository.mapStyle`（极简自定义 `velora` / 高德标准 `standard` / 高德导航 `navi`）；极简自定义在日间浏览↔日间导航统一用 `MAP_TYPE_NORMAL` + 离线 `velora_light`；**夜间导航（`navActive && darkMap`）直切高德内置低眩光 `MAP_TYPE_NAVI_NIGHT`**（规避自定义 `mode=0` 下纯黑底色刺眼白路与日间光照白楼）；跨模式切回自定义走「冻帧遮罩 + 两阶段」保护 | ✅ 已真机验收（室内） |
 | **D-08** | 无头导航相机模型 | 移除 `setPointToCenter`（消除总览↔跟随 22% 锚点硬跳），改用 3D 前瞻中心偏移（`computeDrivingCameraTarget`，车标稳定位于屏幕下方约 70%）+ `520ms` 指数缩放耦合（`2^(-z)`）VSync 总览滑行；进导航静止（`< 3 km/h`）时初始方位锁定规划路线切线方向 | 🟡 代码与单测完成，真机复测中 |
-| **D-09** | 路线预览加载门控 | 遵循百度版纯净体验：算路与首次目标视野瓦片未就绪前，顶部提示「规划路线中…」、中间显示 `colors.mapBg` 圆角中性遮罩、底部按钮禁用；底层直跳 `moveCamera(bounds)`（零中间层级废瓦片）+ 短暂连续渲染 + 连续 2 次 `onMapScreenShot(..., status == 1)` 确认（3.2s 超时兜底 + 尾批脉冲），就绪后一次性淡入 | ✅ 已真机验收（室内 4/4 冷缓存长途） |
+| **D-09** | 路线预览加载门控 | 遵循百度版纯净体验：算路与首次目标视野瓦片未就绪前，顶部提示「规划路线中…」、中间显示 `colors.mapBg` 圆角中性遮罩、底部按钮禁用；底层直跳 `moveCamera(bounds)`（零中间层级废瓦片）+ 短暂连续渲染 + 连续 2 次 `onMapScreenShot(..., status == 1)` 确认（3.2s 超时兜底 + 尾批脉冲），就绪后一次性淡入并**彻底卸载遮罩**（`rememberUpdatedState` + `shouldShowPreviewCover`，禁止在无 key `remember { derivedStateOf }` 中捕获普通局部变量），释放预览地图手势与选路卡片点击 | ✅ 首显真机确认 / 🟡 M13 交互修复待复测 |
 | **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知即隐藏；自由巡航与高德无头导航均无常态道路限速（`NaviInfo` 字节码确认无该字段）；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；**显式 SDK 例外**：高德导航 `AMapNaviCameraInfo.getAverageSpeed()` 不提供速度覆盖率字段，区间均速可见门槛为 `avg > 0`（不适用百度/Web 本地自算的 70% 覆盖率规则）；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
 | **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次 `Inputtips`；**弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；同步百度端 `Q-30` 门词排序修复 | ✅ 已落地 |
 | **D-12** | Release 诊断与 Debug 工具分层 | 开发者选项（7 连点版本号）在 Release 与 Debug 均开放：Release 仅暴露 `exported="false"` 的统一 Compose `诊断与日志`（`AmapDiagActivity` + `DiagFileProvider`，限容轮转且不落盘/不导出原始经纬度）；Debug 额外提供 `高德真实模拟导航` 与双演示页，且 `app/src/debug/AndroidManifest.xml` 全量 `exported="false"` | ✅ 已落地 |

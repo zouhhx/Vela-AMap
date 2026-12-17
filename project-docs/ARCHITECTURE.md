@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora AMap 真实技术架构
 
-> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-16 更新）。
+> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-17 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -102,8 +102,9 @@ AppGraph（单高德数据主链路）
 - **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字调单次 `Inputtips`；显式提交搜索或联想为空走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）。
 - **预览遮罩与加速出图**：
   - 打开预览或重选子 POI 时，`AmapNavSource.plan()` 清空旧路线并递增 `previewSessionKey`；`CruiseScreen` 同时将底层主 `MapLayer` 置 `paused = true` 避免双 `GLMapEngine` 竞争；
-  - `NavSearchScreen` 由 `resolvePreviewRevealState`（`LOADING / READY / ERROR`）控制：未就绪前整块 `colors.mapBg` 圆角遮罩盖住地图与路线卡片（卡片在遮罩后先行完成最终高度布局，零高度跳动），顶部与底部显示「规划路线中…」；
-  - 算路返回后 `MapScreen` 等 `40ms` 布局稳定，开 `previewSettling = true` 连续渲染并直接 `moveCamera(bounds)` 瞬移到位（零 320ms 中间缩放废瓦片）；`awaitPreviewTilesReady` 探测 `onMapScreenShot(..., status == 1)` 要求**连续 2 次确认**（间隔 `220ms`，总超时兜底 `3.2s`，超时后补 3 次温和 `runOnDrawFrame()` 脉冲）；就绪后遮罩 `FadeOutSpec` 淡出。
+  - `NavSearchScreen` 由 `resolvePreviewRevealState`（`LOADING / READY / ERROR`）与 `shouldShowPreviewCover`（通过 `rememberUpdatedState` 驱动 `derivedStateOf`，避免闭包捕获旧局部变量导致透明遮罩永不卸载）控制：未就绪前整块 `colors.mapBg` 圆角遮罩盖住地图与路线卡片；淡出归零后彻底卸载遮罩，放开地图手势与路线切换；
+  - 算路采用 `PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_AVOID_CONGESTION` 并提取 `AMapNaviPath.tollCost`（`RouteTab.tollCostYuan`）；`RouteTabCard` 仅在 `tollCostYuan > 0` 时于首行右侧展示 `¥XX`，`≤ 2` 条均分、`≥ 3` 条单屏 2 卡横滑（`resolveScrollableRouteCardWidthDp`）；
+  - 算路返回后 `MapScreen` 等 `40ms` 布局稳定，开 `previewSettling = true` 连续渲染并直接 `moveCamera(bounds)` 瞬移到位（零 320ms 中间缩放废瓦片）；`awaitPreviewTilesReady` 探测 `onMapScreenShot(..., status == 1)` 要求**连续 2 次确认**（间隔 `220ms`，总超时兜底 `3.2s`，超时后补 3 次温和 `runOnDrawFrame()` 脉冲）；就绪后遮罩 `FadeOutSpec` 淡出并卸载。
 
 ### 3.5 巡航电子狗、导航数据流与语音
 - **互斥与巡航**：`AppGraph` 监听 `SettingsRepository.settings.mapAk`，非空时挂载 `AmapCruiseProvider`；`AmapNaviCoordinator` 串行管理 `startAimlessMode(3)` ↔ `startNavi`，并在进导航前停巡航、退导航后自动恢复巡航。

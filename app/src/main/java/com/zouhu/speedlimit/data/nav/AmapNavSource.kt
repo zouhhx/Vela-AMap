@@ -68,7 +68,13 @@ import kotlinx.coroutines.launch
  * while our own persistent AMap `TextureMapView` + Compose `NavHud` render the map and UI.
  */
 class AmapNavSource : NavSource {
-    data class RouteTab(val label: String, val lengthM: Int, val timeSec: Int, val lights: Int)
+    data class RouteTab(
+        val label: String,
+        val lengthM: Int,
+        val timeSec: Int,
+        val lights: Int,
+        val tollCostYuan: Int = 0,
+    )
 
     data class NavCarPose(
         val lat: Double = 0.0,
@@ -351,7 +357,7 @@ class AmapNavSource : NavSource {
                 startPoi,
                 endPoi,
                 emptyList(),
-                PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_DEFAULT,
+                DEFAULT_MULTI_ROUTE_STRATEGY,
             )
         }.onFailure { err ->
             NavTrace.log("AMAP_ROUTE", "calculateDriveRoute threw ${err.javaClass.simpleName}: ${err.message}")
@@ -615,6 +621,7 @@ class AmapNavSource : NavSource {
                     lengthM = path.allLength,
                     timeSec = path.allTime,
                     lights = path.trafficLightCount,
+                    tollCostYuan = path.tollCost.coerceAtLeast(0),
                 )
                 val geo = extractRouteGeometry(path)
                 geometries += geo
@@ -1031,6 +1038,9 @@ class AmapNavSource : NavSource {
 
     companion object {
         private const val TAG = "VeloraAmapNav"
+        /** Official AMap multi-route default: avoid congestion + up to 3 alternative corridors. */
+        internal const val DEFAULT_MULTI_ROUTE_STRATEGY =
+            PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_AVOID_CONGESTION
         const val DEFAULT_EMULATOR_SPEED_KMH = 80
         const val EMULATOR_MIN_SPEED_KMH = 30
         const val EMULATOR_MAX_SPEED_KMH = 150

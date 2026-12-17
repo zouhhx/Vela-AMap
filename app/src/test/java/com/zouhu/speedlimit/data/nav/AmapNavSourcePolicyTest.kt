@@ -2,6 +2,7 @@ package com.zouhu.speedlimit.data.nav
 
 import com.amap.api.navi.enums.CarEnterCameraStatus
 import com.amap.api.navi.enums.NaviType
+import com.amap.api.navi.enums.PathPlanningStrategy
 import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.domain.model.IntervalPhase
@@ -346,5 +347,23 @@ class AmapNavSourcePolicyTest {
             ServiceHealth.IDLE,
             AmapCruiseProvider.resolveCruiseHealth(true, AmapNaviCoordinator.AimlessState.STOPPED),
         )
+    }
+
+    @Test
+    fun `multi-route planning defaults to official avoid-congestion strategy and preserves toll cost`() {
+        assertEquals(
+            PathPlanningStrategy.DRIVING_MULTIPLE_ROUTES_AVOID_CONGESTION,
+            AmapNavSource.DEFAULT_MULTI_ROUTE_STRATEGY,
+        )
+        val freeRoute = AmapNavSource.RouteTab(label = "常规", lengthM = 26_500, timeSec = 1_980, lights = 19)
+        assertEquals(0, freeRoute.tollCostYuan)
+        val tollRoute = AmapNavSource.RouteTab(
+            label = "推荐",
+            lengthM = 238_700,
+            timeSec = 9_420,
+            lights = 11,
+            tollCostYuan = 105,
+        )
+        assertEquals(105, tollRoute.tollCostYuan)
     }
 }
