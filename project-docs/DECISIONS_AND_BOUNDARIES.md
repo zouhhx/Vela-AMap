@@ -35,7 +35,7 @@
 | **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知即隐藏；自由巡航与高德无头导航均无常态道路限速（`NaviInfo` 字节码确认无该字段）；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；**显式 SDK 例外**：高德导航 `AMapNaviCameraInfo.getAverageSpeed()` 不提供速度覆盖率字段，区间均速可见门槛为 `avg > 0`（不适用百度/Web 本地自算的 70% 覆盖率规则）；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
 | **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次 `Inputtips`；**弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；同步百度端 `Q-30` 门词排序修复 | ✅ 已落地 |
 | **D-12** | Release 诊断与 Debug 工具分层 | 开发者选项（7 连点版本号）在 Release 与 Debug 均开放：Release 仅暴露 `exported="false"` 的统一 Compose `诊断与日志`（`AmapDiagActivity` + `DiagFileProvider`，限容轮转且不落盘/不导出原始经纬度）；Debug 额外提供 `高德真实模拟导航` 与双演示页，且 `app/src/debug/AndroidManifest.xml` 全量 `exported="false"` | ✅ 已落地 |
-| **D-13** | 不可变版本发布制（一版一 Tag 一 Release） | 废止 `--clobber` 覆盖旧 `v1.0.0-beta` 附件的做法：每次公开发版必须递增 `app/build.gradle` 的 `versionCode`（`+1`）与 `versionName`（Beta 期采用 `1.0.0-beta.2` / `1.0.0-beta.3`……，正式版用 `1.0.0` / `1.0.1` / `1.1.0`），对发版提交打独立 Tag `v<versionName>` 并新建独立 GitHub Release，只写相对上一版的增量 Release Notes + `Full Changelog` 对比链接 + SHA-256；历史 Release 与 APK 永久保留不覆盖 | 🟡 方案已拟定，待用户确认后自 `v1.0.0-beta.2 (42)` 起启用 |
+| **D-13** | 不可变版本发布制（一版一 Tag 一 Release） | 废止 `--clobber` 覆盖旧 `v1.0.0-beta` 附件的做法：保留现有 `v1.0.0-beta` 历史 Release 不动，自下一次公开发版起每次必须递增 `app/build.gradle` 的 `versionCode`（`+1`）与 `versionName`（Beta 期采用 `1.0.0-beta.2` / `1.0.0-beta.3`……，正式版用 `1.0.0` / `1.0.1` / `1.1.0`），对发版提交打独立 Tag `v<versionName>` 并新建独立 GitHub Release（未出 `v1.0.0` 前最新 Beta 设为 `Latest`），只写相对上一版的增量 Release Notes + `Full Changelog` 对比链接 + SHA-256；历史 Release 与 APK 永久保留不覆盖 | ✅ 已拍板（自下一次发版 `v1.0.0-beta.2 (42)` 起执行） |
 
 ---
 
