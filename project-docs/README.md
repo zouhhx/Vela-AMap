@@ -2,7 +2,7 @@
 
 > 本目录是 **Velora AMap（全高德实验版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
 > 当前版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-17**（同步至 M14：复合车道 `frontLane` 单分支高亮 + `hideLaneInfo` 日志 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + MiMo TTS「左转」多音字停顿与发音提示加固，已替换发布 `v1.0.0-beta` 正式 Release APK）。
+> 最后核对时间：**2026-12-17**（同步至 `eba344e`，M14：复合车道 `frontLane` 单分支高亮 + `hideLaneInfo` 日志 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + MiMo TTS「左转」多音字停顿与发音提示加固，已替换发布 `v1.0.0-beta` 正式 Release APK）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -24,7 +24,7 @@
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
 | 版本 | `versionName "1.0.0-beta"` / `versionCode 41`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 M14；GitHub Release `v1.0.0-beta` 已替换为 M14 `Velora-AMap-v1.0.0-beta-public.apk` |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 M14（`eba344e`）；GitHub Release `v1.0.0-beta` 已替换为 M14 `Velora-AMap-v1.0.0-beta-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**392 total / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**382 total / 380 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |

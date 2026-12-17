@@ -2,7 +2,7 @@
 
 > 版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
 > 最后更新：**2026-12-17**
-> 代码基线：`main` M14（继 `2c4116a` 之后，落地复合车道 `frontLane` 单分支高亮 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + 小米 MiMo TTS「左转」多音字停顿/指令加固 + `hideLaneInfo` 诊断日志；GitHub Release `v1.0.0-beta` 同步更新为 M14 正式 Release 包 `Velora-AMap-v1.0.0-beta-public.apk`，Tag 保持 `c47d7be`）
+> 代码基线：`main` `eba344e`（已同步 `origin/main`，含 M14 复合车道 `frontLane` 单分支高亮 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + 小米 MiMo TTS「左转」多音字停顿/指令加固 + `hideLaneInfo` 诊断日志；GitHub Release `v1.0.0-beta` 已替换为 M14 正式 Release 包 `Velora-AMap-v1.0.0-beta-public.apk`，Tag 保持 `c47d7be`）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -18,7 +18,7 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 含 M14（复合车道单分支高亮 / 三向箭头 / TTS 多音字加固）；GitHub Release `v1.0.0-beta` 托管 M14 `Velora-AMap-v1.0.0-beta-public.apk`（Tag `c47d7be`） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 远端同步至 `eba344e`（M14 复合车道单分支高亮 / 三向箭头 / TTS 多音字加固）；GitHub Release `v1.0.0-beta` 托管 M14 `Velora-AMap-v1.0.0-beta-public.apk`（Tag `c47d7be`） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | JVM 单测 | `testDebugUnitTest`：**392 / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**382 / 380 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；GitHub Release `v1.0.0-beta` 已上传由 `.\tools\release-apk.ps1` 构建的 `Velora-AMap-v1.0.0-beta-public.apk`（`debuggable=false` + 16 KB 校验，旧 Debug 附件已删；保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；切换独立 Release keystore 须先在高德控制台补录 SHA-1 |

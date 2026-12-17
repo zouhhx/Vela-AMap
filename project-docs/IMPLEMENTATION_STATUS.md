@@ -24,7 +24,7 @@
 | M11 | `e0804d6` → `c47d7be` → `519e5fd` → `02f3143` | 2026-12-13 ～ 2026-12-15 | 公开仓清理、升级 `1.0.0-beta / 41` 发布 GitHub Release、能力对比表 `README.md` 与文档基线对齐 | 【代码 + 单测确认】 |
 | M12 | `c1ab9c4` → `fd18e4b` → `8cdc1f7` | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 + 替换 GitHub Release `v1.0.0-beta` 为正式 Release 包 & 更新 `Velora-Baidu` 外链 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 | M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【单测 + Release 校验 + 室内真机确认】 |
-| M14 | M14 本次提交（继 `2c4116a`） | 2026-12-17 | 落地高德 `frontLane` 复合车道单分支高亮（推荐分支纯白、其余分支淡灰）+ `hideLaneInfo` 诊断日志；同步百度端 `FORK_BOTH` 三向箭头 1.28:1 宽画布与高锚定描边；MiMo TTS 增加 `米，` 逗号停顿与转向词第三声（`zhuǎn`）发音指令加固 + 替换 GitHub Release `v1.0.0-beta` 为 M14 正式 Release 包 | 【代码 + 双端单测 + Release 校验确认】（真机/实路【未验证】） |
+| M14 | `eba344e` | 2026-12-17 | 落地高德 `frontLane` 复合车道单分支高亮（推荐分支纯白、其余分支淡灰）+ `hideLaneInfo` 诊断日志；同步百度端 `FORK_BOTH` 三向箭头 1.28:1 宽画布与高锚定描边；MiMo TTS 增加 `米，` 逗号停顿与转向词第三声（`zhuǎn`）发音指令加固 + 替换 GitHub Release `v1.0.0-beta` 为 M14 正式 Release 包 | 【代码 + 双端单测 + Release 校验确认】（真机/实路【未验证】） |
 
 ---
 
@@ -124,7 +124,7 @@
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
   - 【真机确认（室内，2026-12-17）】正式 Release 包（`v1.0.0-beta` / `b051ad1`）装机实测通过：预览地图手势、切换备选路线、高速过路费与多路线横滑效果良好。
 
-### 2.10 M14：复合车道 `frontLane` 单分支高亮、三向箭头优化与 MiMo TTS 多音字加固（2026-12-17）
+### 2.10 M14：复合车道 `frontLane` 单分支高亮、三向箭头优化与 MiMo TTS 多音字加固（`eba344e`，2026-12-17）
 - **背景**：实机导航反馈三项优化机会——① 高德 `AMapLaneInfo` 原生下发 `frontLane` 推荐分支（如 `bg=6 左+右, fg=3 右` 或 `bg=4 直+右, fg=0 直`），但旧 `NavLane` 仅保留整格布尔值，复合车道整格全白不够直观；② 同步 `Velora-Baidu` 的 `FORK_BOTH`（左+直+右）宽画布与防翼片碰撞重绘；③ 小米 `mimo-v2.5-tts` 精简播报 `"前方300米左转..."` 存在 `米(3声)+左(3声)+转(3声)` 无停顿粘连，偶发将「转」读作第四声 `zhuàn`。
 - **实际改动**：
   - **复合车道单分支高亮与日志**（`NavUiState.kt`、`AmapMappers.kt`、`LaneGuide.kt`、`AmapNavSource.kt`）：`NavLane` 扩展向后兼容字段 `recommendedDirections: List<LaneDirection> = emptyList()`；`AmapMappers.mapAmapLanes` 取 `laneActionToDirections(fg)` 与 `bg` 的交集填充；`LaneGuide.kt` 新增 `resolveHighlightedLaneBranches` 与 5 类复合路径按分支叠绘（底层半透明淡色画全图、顶层纯白叠画推荐分支与共用主干，全部匹配或无匹配时安全回退整格统一高亮）；`AmapNavSource.hideLaneInfo()` 补记 `NavTrace.log("AMAP_LANE", "hide")`；
