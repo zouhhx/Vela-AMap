@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Velora AMap 里程碑实施记录
 
-> 版本基线：`1.0.0-beta`（`versionCode 41`，2026-12-17 更新）。
+> 版本基线：`1.0.0`（`versionCode 42`，2026-12-17 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -25,6 +25,7 @@
 | M12 | `c1ab9c4` → `fd18e4b` → `8cdc1f7` | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 + 替换 GitHub Release `v1.0.0-beta` 为正式 Release 包 & 更新 `Velora-Baidu` 外链 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 | M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【单测 + Release 校验 + 室内真机确认】 |
 | M14 | `eba344e` | 2026-12-17 | 落地高德 `frontLane` 复合车道单分支高亮（推荐分支纯白、其余分支淡灰）+ `hideLaneInfo` 诊断日志；同步百度端 `FORK_BOTH` 三向箭头 1.28:1 宽画布与高锚定描边；MiMo TTS 增加 `米，` 逗号停顿与转向词第三声（`zhuǎn`）发音指令加固 + 替换 GitHub Release `v1.0.0-beta` 为 M14 正式 Release 包 | 【代码 + 双端单测 + Release 校验确认】（真机/实路【未验证】） |
+| M15 | Tag `v1.0.0` | 2026-12-17 | 正式版定调：版本升级至 `1.0.0 / 42`、确立 `D-14` 正式版与语义化版本规范（Bug 修复 PATCH / 小功能 MINOR / 不兼容 MAJOR）；按 `D-13` 发布独立 Tag `v1.0.0` 与独立 GitHub Release `v1.0.0`（历史 `v1.0.0-beta` 永久保留） | 【代码 + 单测 + Release 校验确认】（真机/实路【未验证】） |
 
 ---
 
@@ -135,3 +136,13 @@
   - 【单测确认】`testDebugUnitTest` **392 / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **382 / 380 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
   - 【未验证】复合车道单分支高亮视觉、三向箭头真机观感与 MiMo TTS「左转」实路听感改善待真机实测（`AMAP-NAV-03`）。
+
+### 2.11 M15：正式版定调 `1.0.0` 与独立 Release 发布（Tag `v1.0.0`，2026-12-17）
+- **背景**：高德版功能与 Release 工程化已稳定，正式定调为 `1.0.0` 正式版（不再使用 Beta / 实验版称谓）；同时按 `D-13` 不可变版本发布制发布独立 Tag 与独立 GitHub Release，保留历史 `v1.0.0-beta` 不动。
+- **实际改动**：
+  - **版本与策略**：`app/build.gradle` 升级至 `versionName "1.0.0"` / `versionCode 42`；新增 `D-14`（正式版定调 + 语义化版本 SemVer）；同步更新 `HANDOFF.md`、`DECISIONS_AND_BOUNDARIES.md`、`README.md`、`BUG_TRACKER.md`、`OPEN_QUESTIONS.md`、`PRODUCT_REQUIREMENTS.md`、`ARCHITECTURE.md`、`IMPLEMENTATION_STATUS.md`、`DESIGN_SYSTEM.md` 与根 `README.md` 的版本基线与称谓；`AQ-04` 明确为可选、非必须（版本迭代沿用既有 keystore 与同一 SHA-1，无需补录）；
+  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.0.0-public.apk`（`debuggable=false`，SHA-256 `882442F80D336AA4B8C1E1F0E51F69F897180E27AEB60B590F2CC39A81D7A581`），打独立 Tag `v1.0.0` 并新建独立 GitHub Release `v1.0.0`（历史 `v1.0.0-beta` 保留不动）。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **392 / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **382 / 380 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
+  - 【未验证】`v1.0.0` Release 包真机安装复核与全部室内/实路待验项（见 `BUG_TRACKER.md` §3）。

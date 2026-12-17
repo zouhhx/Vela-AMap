@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-17 更新）。
+> 基线：`1.0.0`（`versionCode 42`，2026-12-17 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -15,11 +15,11 @@
 
 ---
 
-## 2. 正式版 `v1.0.0` 前高优待办 / 决策（🔴 需拍板或控制台操作）
+## 2. 正式版发布与长期运营决策（🔴 需拍板或控制台操作）
 
 | 编号 | 事项 | 状态 | 候选项与考量 |
 |---|---|---|---|
-| **AQ-04** | 正式 Release 签名密钥切换（高德控制台增补 SHA-1） | 🟡 脚本与 Release 诊断已就绪，待补 SHA-1 | `tools/release-apk.ps1`、`AmapDiagActivity` 迁入 `main` 及全量 `exported="false"` 均已落地；当前无 `keystore.properties` 时脚本回落本机 `debug.keystore`，**启用独立 Release keystore 前须先在高德控制台为 `com.zouhu.speedlimit.amap` 增补新 SHA-1**。（注：版本与 Release 策略已拍板为 `D-13`，保留现有 `v1.0.0-beta` 不动，自下一次发版起按 `v1.0.0-beta.2 (42)` 递增。） |
+| **AQ-04** | 可选：独立 Release keystore 切换（非必须，与版本迭代无关） | ⏸ 可选 | 当前正式版继续沿用既有 keystore 签名（同一 SHA-1，可直接覆盖升级，**版本迭代无需更换签名或补录 SHA-1**）；`tools/release-apk.ps1`、`AmapDiagActivity` 迁入 `main` 及全量 `exported="false"` 均已落地。仅当未来主动切换独立 Release keystore 时，才需先在高德控制台为 `com.zouhu.speedlimit.amap` 补录一次新 SHA-1（且老用户需卸载重装）。 |
 | **AQ-07** | 公开包内置高德 Key（个人搜索 5,000 次/月）与 MiMo Key 的长期配额风控 | 🔴 持续评估 | 已拍板正式 Release 包继续内置高德 + MiMo Key 开箱即用，且已通过防抖 + 禁超时/报错双发 `PoiSearchV2` + 配额耗尽提示引导用户填自有 Key 降低损耗；后续需随用户量观察高德控制台用量，评估是否设专用可轮换公开 Key 或限流方案。 |
 
 ---
@@ -28,5 +28,5 @@
 
 | 编号 | 事项 | 状态 | 候选项与考量 |
 |---|---|---|---|
-| **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码及 `app/build.gradle` 旧 `buildConfigField` 清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；为保休眠源码编译，`app/build.gradle` 暂保留对应 `buildConfigField`。保留暂不影响 APK 体积与性能，可在实验版路线完全定型后再批量清理。 |
-| **AQ-06** | 高德实验版与百度正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定 `Velora-AMap` 是长期作为独立分支与 `Velora-Baidu` 并行，还是逐步成为主力路线。 |
+| **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码及 `app/build.gradle` 旧 `buildConfigField` 清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；为保休眠源码编译，`app/build.gradle` 暂保留对应 `buildConfigField`。保留暂不影响 APK 体积与性能，可在正式版路线稳定后再批量清理。 |
+| **AQ-06** | 高德正式版与百度正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定 `Velora-AMap` 是长期作为独立分支与 `Velora-Baidu` 并行，还是逐步成为主力路线。 |

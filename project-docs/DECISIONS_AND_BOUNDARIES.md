@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.0.0-beta`（`versionCode 41`，2026-12-17 更新）。
+> 基线：`1.0.0`（`versionCode 42`，2026-12-17 更新）。
 > 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -8,18 +8,18 @@
 
 ## 1. 仓库隔离、安全与诚实验证铁律
 
-1. **唯一可修改仓库**：工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`），所有高德实验版代码与文档改动仅限 `Velora-AMap/`；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 或工作区根目录 `README.md`。
+1. **唯一可修改仓库**：工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`），所有高德版代码与文档改动仅限 `Velora-AMap/`；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 或工作区根目录 `README.md`。
 2. **双开共存独立沙盒**：固定 `applicationId = "com.zouhu.speedlimit.amap"` 与应用名 `Velora AMap`（`namespace` 保持 `com.zouhu.speedlimit`），与正式版 `com.zouhu.speedlimit` 同机共存安装、数据互不覆盖；**不要改包名或签名**，否则高德 Android Key 鉴权失效。
 3. **保护工作区与本地配置**：严禁随意 `git reset --hard` 或 `git clean -x`，务必保留 `.gitignore` 内的 `local.properties`。
-4. **源码零密钥、零绝对路径与 Beta 公开包策略**：
+4. **源码零密钥、零绝对路径与公开包策略**：
    - **源码仓铁律（永不妥协）**：`local.properties` 永不入库，Git 源码、文档、提交说明严禁写入真实 Key / AK / 密码或个人本机绝对路径；
-   - **正式 Release 发行策略**：公开包由 `tools/release-apk.ps1` 构建为正式 `release` 变体（`debuggable=false`、16 KB `zipalign -P 16` + 9/9 ELF 校验、零 `ProbeActivity`/模拟器/演示页），仍按产品决策保留内置高德 Key 与 MiMo Key 以支持开箱即用（用户可在设置页覆盖自有 Key）；切换独立 `keystore.properties` 正式签名时**必须先在高德控制台增补新 SHA-1**。
+   - **正式 Release 发行策略**：公开包由 `tools/release-apk.ps1` 构建为正式 `release` 变体（`debuggable=false`、16 KB `zipalign -P 16` + 9/9 ELF 校验、零 `ProbeActivity`/模拟器/演示页），仍按产品决策保留内置高德 Key 与 MiMo Key 以支持开箱即用（用户可在设置页覆盖自有 Key）；当前正式版继续沿用既有签名（同一 SHA-1，版本迭代无需更换或补录），若未来主动切换独立 `keystore.properties` 正式签名，**必须先在高德控制台增补一次新 SHA-1**（且老用户需卸载重装）。
 5. **诚实证据纪律**：任何未经对应层级实测的表现一律如实标注【未验证】；编译通过、单测绿、室内模拟 ≠ 实车/真实道路可用；外部 SDK 能力与回调签名必须以实装 AAR/JAR 字节码和官方文档为准，严禁臆测。
 6. **Debug 源码与单测隔离**：`AmapDiagActivity` + `AmapDiagLogger` 已随 Release 化迁入 `app/src/main/.../diag/`（单测位于 `app/src/test/.../diag/`），且保持 `exported="false"`；纯调试探针/模拟器/演示页留在 `app/src/debug/`（`exported="false"`，Release 构型完全剔除），凡依赖 Debug 专属类的单测必须放 `app/src/testDebug/`，不得破坏 `testReleaseUnitTest`。
 
 ---
 
-## 2. 已拍板核心决策（D-01 ～ D-13）
+## 2. 已拍板核心决策（D-01 ～ D-14）
 
 | 编号 | 决策项 | 现行结论 | 状态 |
 |---|---|---|---|
@@ -35,7 +35,8 @@
 | **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知即隐藏；自由巡航与高德无头导航均无常态道路限速（`NaviInfo` 字节码确认无该字段）；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；**显式 SDK 例外**：高德导航 `AMapNaviCameraInfo.getAverageSpeed()` 不提供速度覆盖率字段，区间均速可见门槛为 `avg > 0`（不适用百度/Web 本地自算的 70% 覆盖率规则）；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
 | **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次 `Inputtips`；**弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；同步百度端 `Q-30` 门词排序修复 | ✅ 已落地 |
 | **D-12** | Release 诊断与 Debug 工具分层 | 开发者选项（7 连点版本号）在 Release 与 Debug 均开放：Release 仅暴露 `exported="false"` 的统一 Compose `诊断与日志`（`AmapDiagActivity` + `DiagFileProvider`，限容轮转且不落盘/不导出原始经纬度）；Debug 额外提供 `高德真实模拟导航` 与双演示页，且 `app/src/debug/AndroidManifest.xml` 全量 `exported="false"` | ✅ 已落地 |
-| **D-13** | 不可变版本发布制（一版一 Tag 一 Release） | 废止 `--clobber` 覆盖旧 `v1.0.0-beta` 附件的做法：保留现有 `v1.0.0-beta` 历史 Release 不动，自下一次公开发版起每次必须递增 `app/build.gradle` 的 `versionCode`（`+1`）与 `versionName`（Beta 期采用 `1.0.0-beta.2` / `1.0.0-beta.3`……，正式版用 `1.0.0` / `1.0.1` / `1.1.0`），对发版提交打独立 Tag `v<versionName>` 并新建独立 GitHub Release（未出 `v1.0.0` 前最新 Beta 设为 `Latest`），只写相对上一版的增量 Release Notes + `Full Changelog` 对比链接 + SHA-256；历史 Release 与 APK 永久保留不覆盖 | ✅ 已拍板（自下一次发版 `v1.0.0-beta.2 (42)` 起执行） |
+| **D-13** | 不可变版本发布制（一版一 Tag 一 Release） | 废止 `--clobber` 覆盖旧 Release 附件的做法：历史 `v1.0.0-beta`（Tag `c47d7be`）永久保留不动；自 `v1.0.0`（`versionCode 42`）起每次公开发版必须递增 `app/build.gradle` 的 `versionCode`（`+1`）与 `versionName`，对发版提交打独立 Tag `v<versionName>` 并新建独立 GitHub Release（最新正式版设为 `Latest`），只写相对上一版的增量 Release Notes + `Full Changelog` 对比链接 + SHA-256；历史 Release 与 APK 永久保留不覆盖 | ✅ 已落地（`v1.0.0 / 42` 起执行） |
+| **D-14** | 正式版定调与语义化版本 | 自 `v1.0.0`（`versionCode 42`）起高德版统一定调为**正式版**（不再使用 Beta / 实验版称谓）；后续迭代遵循语义化版本（SemVer）：Bug 修复递增 PATCH（`1.0.1`）、向后兼容的小功能迭代递增 MINOR（`1.1.0`）、不兼容变更新增 MAJOR（`2.0.0`），每次发版 `versionCode` 仍固定 `+1`；签名继续沿用既有 keystore（同一 SHA-1），无需因版本迭代更换签名或补录 SHA-1 | ✅ 已拍板 |
 
 ---
 

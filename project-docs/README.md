@@ -1,8 +1,8 @@
 # Velora AMap 项目文档
 
-> 本目录是 **Velora AMap（全高德实验版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`1.0.0-beta`（`versionCode 41`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-17**（同步至 `eba344e`，M14：复合车道 `frontLane` 单分支高亮 + `hideLaneInfo` 日志 + 同步百度端 `FORK_BOTH` 三向箭头宽画布优化 + MiMo TTS「左转」多音字停顿与发音提示加固，已替换发布 `v1.0.0-beta` 正式 Release APK）。
+> 本目录是 **Velora AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
+> 当前版本：`1.0.0`（`versionCode 42`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
+> 最后核对时间：**2026-12-17**（正式版 `v1.0.0` 发布：基于 M14 `eba344e` 升级版本号至 `1.0.0 / 42`，按 `D-13` 发布独立 Tag `v1.0.0` 与独立 GitHub Release `v1.0.0`，历史 `v1.0.0-beta` 永久保留）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -10,7 +10,7 @@
 
 ## 1. 项目是什么
 
-**Velora AMap** 是 Velora 的独立高德实验版 Android GPS 限速巡航/测速 App（基于百度正式版 `v3.1.1 / 91d5912` 独立物理切出，独立公开 Git 仓库 `https://github.com/zouhhx/Velora-AMap.git`，与百度正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
+**Velora AMap** 是 Velora 的独立高德正式版 Android GPS 限速巡航/测速 App（基于百度正式版 `v3.1.1 / 91d5912` 独立物理切出，独立公开 Git 仓库 `https://github.com/zouhhx/Velora-AMap.git`，与百度正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
 
 - **全高德链路**：彻底移除百度地图/导航/搜索 SDK、RxJava 1.3.8 与 Glide 4.16.0，统一接入高德一体化合包 `navi-3dmap-location-search` `11.3.100`（9/9 个 `arm64-v8a/*.so` 原生 16 KB 对齐）；
 - **核心产品聚焦**：延续 Velora Apple 式极简克制设计系统（`DESIGN_SYSTEM.md`），坚持**限速对象三分**、**提示与警示彻底划清**（标红与全屏四边红光闪烁唯一依据活跃测速电子眼或区间测速自身限速）、**无超速提示音**、全局外观模式与夜间防眩目联动；
@@ -23,12 +23,12 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
-| 版本 | `versionName "1.0.0-beta"` / `versionCode 41`（最新 Tag / Release：`v1.0.0-beta` / `c47d7be`） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 M14（`eba344e`）；GitHub Release `v1.0.0-beta` 已替换为 M14 `Velora-AMap-v1.0.0-beta-public.apk` |
+| 版本 | `versionName "1.0.0"` / `versionCode 42`（最新 Tag / Release：`v1.0.0`；历史 `v1.0.0-beta` 永久保留） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 Tag `v1.0.0`（基于 M14 `eba344e` + 正式版版本号升级）；GitHub Release `v1.0.0` 托管 `Velora-AMap-v1.0.0-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**392 total / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**382 total / 380 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
-| 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；启用新 `keystore.properties` 正式签名须先在高德控制台增补新 SHA-1 |
+| 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；当前正式版继续沿用既有 keystore（同一 SHA-1，版本迭代无需更换或补录）；若未来主动切换独立 `keystore.properties` 正式签名，须先在高德控制台增补一次新 SHA-1（老用户需卸载重装） |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`，无标准底图闪现）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`）与 M13 正式 Release 包真机预览交互/过路费/横滑（2026-12-17 实测通过）；高德搜索 V2 与多路线规划；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |
 
@@ -62,7 +62,7 @@ mimo.api.key=...      # 小米 MiMo TTS Key（可选）
 
 ## 5. 构建、测试与提交前必跑校验
 
-每次修改代码并提交前，必须在高德实验版仓库根目录执行并汇报以下 3 项：
+每次修改代码并提交前，必须在高德版仓库根目录执行并汇报以下 3 项：
 
 ```powershell
 # 1. Debug + Release 双端 JVM 单测 + Debug APK 编译
@@ -74,7 +74,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 # 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
-- **发布脚本与不可变发版流程（`D-13`，已拍板）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。保留现有 `v1.0.0-beta` 不动，自下一次发版起（`v1.0.0-beta.2 / 42`）每次均须先递增 `versionCode`（`+1`）与 `versionName`，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release，仅写相对上一版的增量说明与 `Full Changelog` 链接，不再覆盖旧 Release。
+- **发布脚本与不可变发版流程（`D-13` + `D-14`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。自 `v1.0.0 (42)` 起正式版按语义化版本迭代：Bug 修复递增 PATCH（如 `1.0.1`）、向后兼容小功能递增 MINOR（如 `1.1.0`）、不兼容变更新增 MAJOR（如 `2.0.0`），每版 `versionCode` 固定 `+1`；每次发版先递增 `app/build.gradle` 版本号，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release（仅写相对上一版的增量说明 + `Full Changelog` 链接 + SHA-256），历史 Release 与 APK 永久保留不覆盖（`v1.0.0-beta` 保留不动）。
 - **快捷脚本**：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
 - **单测源码隔离铁律**：生产共享单测（含已迁入 `main` 的 `AmapDiagLoggerTest`）放 `app/src/test/`；凡引用 Debug 专属类（`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
 
@@ -108,7 +108,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 | `HANDOFF.md` | 交接热快照：一句话现状、事实快照表、室内/实车待验证清单、不可踩坑红线速查、关键入口 |
 | `ARCHITECTURE.md` | 高德版真实技术架构：总览、包结构、120 FPS 与渲染模式、底图样式与冻帧遮罩、无头导航视觉与相机、预览遮罩、巡航/搜索/语音数据流 |
 | `PRODUCT_REQUIREMENTS.md` | 产品定位、核心功能预期行为、高德版能力边界差异、各模块当前验收态 |
-| `DECISIONS_AND_BOUNDARIES.md` | 仓库/安全/设计铁律、已拍板决策（`D-01`～`D-13`）、**高德 SDK `11.3.100` 实证坑点与禁止事项专章** |
+| `DECISIONS_AND_BOUNDARIES.md` | 仓库/安全/设计铁律、已拍板决策（`D-01`～`D-14`）、**高德 SDK `11.3.100` 实证坑点与禁止事项专章** |
 | `BUG_TRACKER.md` | SDK/配额硬边界、未定位/已知缺口、按证据等级分层的待室内/待实车验证清单（`AMAP-*` 编号） |
 | `IMPLEMENTATION_STATUS.md` | 从 `cc67f66` 起的完整里程碑实施记录（背景 / 改动 / 证据等级） |
 | `OPEN_QUESTIONS.md` | 仍未决 / 待实车观察 / 待产品拍板事项 |

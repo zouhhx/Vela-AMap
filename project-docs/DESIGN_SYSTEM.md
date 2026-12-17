@@ -1,7 +1,7 @@
 # DESIGN_SYSTEM.md — Velora AMap 设计系统（自包含现行版）
 
 > 基线：对齐正式版 Velora v3.1.2 设计规范并补齐高德版新增交互细则（2026-12-13 更新）。
-> 本文为高德实验版仓内**自包含规范**，改动 UI / 动效前必读；唯一真源是 `ui/theme/*`、`ui/component/Slm*.kt` 源码。
+> 本文为高德版仓内**自包含规范**，改动 UI / 动效前必读；唯一真源是 `ui/theme/*`、`ui/component/Slm*.kt` 源码。
 
 ---
 

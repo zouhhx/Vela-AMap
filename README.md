@@ -2,7 +2,7 @@
 
 # Velora AMap
 
-全高德 SDK 实验版 
+全高德 SDK 正式版 
 
 <br>
 
@@ -12,7 +12,7 @@
 
 ---
 
-**Velora AMap** 是 [Velora](https://github.com/zouhhx/Velora-Baidu) 的独立全高德实验版
+**Velora AMap** 是 [Velora](https://github.com/zouhhx/Velora-Baidu) 的独立全高德正式版
 
 ## 能力对比
 
@@ -38,7 +38,7 @@
 
 ## 使用与构建
 
-- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora-AMap/releases) 下载发行包即可安装体验，已内置key（与正式版共存）
+- **直接安装**：在 [Releases](https://github.com/zouhhx/Velora-AMap/releases) 下载发行包即可安装使用，已内置 Key（与百度正式版共存）
 
 ## 工程文档
 
