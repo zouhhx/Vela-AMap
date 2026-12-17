@@ -23,7 +23,7 @@
 | M10 | `7fe4efd` | 2026-12-13 | 路线预览双确认中性遮罩 + 退出夜间导航冻帧两阶段遮罩 + `project-docs/` 完整重构 | 【单测 + 室内真机 4/4 确认】 |
 | M11 | `e0804d6` → `c47d7be` → `519e5fd` → `02f3143` | 2026-12-13 ～ 2026-12-15 | 公开仓清理、升级 `1.0.0-beta / 41` 发布 GitHub Release、能力对比表 `README.md` 与文档基线对齐 | 【代码 + 单测确认】 |
 | M12 | `c1ab9c4` → `fd18e4b` → `8cdc1f7` | 2026-12-16 | Release 化发版脚本 + 诊断迁入 `main`（限容轮转/去坐标）+ 组件 `exported="false"` + 切断旧百度凭据注入 + 算路竞态/巡航残留/停车归零/区间端点/搜索防双发/`Q-30`/服务健康/主页 `≤500m` 文案修复 + 替换 GitHub Release `v1.0.0-beta` 为正式 Release 包 & 更新 `Velora-Baidu` 外链 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
-| M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【代码 + 字节码 + 双端单测 + Release 校验确认】（真机复测【未验证】） |
+| M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【单测 + Release 校验 + 室内真机确认】 |
 
 ---
 
@@ -121,4 +121,4 @@
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **385 / 383 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **375 / 373 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
-  - 【未验证】待装包真机复测预览拖动/缩放、点击切换路线、高速过路费与 3 路线横滑（`AMAP-MAP-02`）。
+  - 【真机确认（室内，2026-12-17）】正式 Release 包（`v1.0.0-beta` / `b051ad1`）装机实测通过：预览地图手势、切换备选路线、高速过路费与多路线横滑效果良好。
