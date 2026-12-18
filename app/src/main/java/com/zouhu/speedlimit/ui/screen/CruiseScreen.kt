@@ -240,6 +240,16 @@ fun CruiseScreen(viewModel: CruiseViewModel, locationGranted: Boolean = true) {
     LaunchedEffect(navActive) {
         viewModel.setNavActive(navActive)
     }
+    // After arrival, keep the arrival banner and TTS for a short window, then automatically
+    // return to the main map by ending the navigation session (same path as manual exit).
+    LaunchedEffect(navActive, realNav.arrived) {
+        if (!navActive || !realNav.arrived) return@LaunchedEffect
+        delay(NAV_ARRIVAL_AUTO_EXIT_DELAY_MS)
+        if (navSource.active.value && navSource.state.value.arrived) {
+            NavTrace.log("NAV", "arrival auto exit after ${NAV_ARRIVAL_AUTO_EXIT_DELAY_MS}ms")
+            navSource.stop()
+        }
+    }
     // Keep Baidu Navi day/night mode and night anti-glare synced with global appearance
     // mode, system theme, and SDK auto callbacks (including during active navigation).
     LaunchedEffect(resolvedTheme.appDark, resolvedTheme.navDark, resolvedTheme.naviAutoMode) {
@@ -842,6 +852,9 @@ private data class MapStatus(
 )
 
 private const val MAP_CHROME_PREWARM_DELAY_MS = 750L
+
+/** Delay after arrival before auto-ending navigation, letting the arrival banner/TTS finish. */
+internal const val NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4_000L
 
 /**
  * Defer heavy Baidu Navi SDK initialization (disk mkdirs, libapp_BaiduNaviApplib.so load,
