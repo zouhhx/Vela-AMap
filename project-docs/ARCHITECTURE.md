@@ -99,7 +99,7 @@ AppGraph（单高德数据主链路）
   - 「总览 ↔ 跟随 / 回正」由 `glideCameraTo` + `interpolateCameraGlide` 以 `520ms / 440ms` VSync 协程驱动，中心坐标按 `2^(-z)` 指数缩放耦合插值，消除高缩放直飞中途空白；单指拖图进入脱离态（`navDetached`），浮现「回正」按钮并配 `6s` 无操作自动回正。
 
 ### 3.4 搜索 V2 与路线预览双确认遮罩
-- **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字调单次 `Inputtips`；显式提交搜索或联想为空走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）。
+- **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字：有定位的通用分类词（`SearchRanking.isCategoryQuery` 为真，如「地铁站」「充电」）直接走单次附近 `PoiSearchV2`（`SearchBound(center, 5km, true)` + `setDistanceSort(true)`，替换 Inputtips 不增加请求数），其余词走单次 `Inputtips`；显式提交搜索（分类词同样优先附近范围）或 Inputtips 空结果回退走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）；`SearchRanking` 对分类词按相关性档→地铁/公交模式匹配→距离排序，对具体地点做标点无关匹配并降权停车场/出入口/编号地铁口（`1号口`/`2口`/`A口` 等）/公交站等附属设施及地铁↔公交模式错配。
 - **预览遮罩与加速出图**：
   - 打开预览或重选子 POI 时，`AmapNavSource.plan()` 清空旧路线并递增 `previewSessionKey`；`CruiseScreen` 同时将底层主 `MapLayer` 置 `paused = true` 避免双 `GLMapEngine` 竞争；
   - `NavSearchScreen` 由 `resolvePreviewRevealState`（`LOADING / READY / ERROR`）与 `shouldShowPreviewCover`（通过 `rememberUpdatedState` 驱动 `derivedStateOf`，避免闭包捕获旧局部变量导致透明遮罩永不卸载）控制：未就绪前整块 `colors.mapBg` 圆角遮罩盖住地图与路线卡片；淡出归零后彻底卸载遮罩，放开地图手势与路线切换；

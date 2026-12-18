@@ -12,7 +12,7 @@
 | **AMAP-BND-01** | 自由巡航无车道提示 | ⛔ SDK 硬边界 | `showLaneInfo(AMapLaneInfo)` 依赖已算路逐向导航，`startAimlessMode(3)` 巡航态不会触发；主页巡航无车道属 SDK 边界，非解析漏读。 |
 | **AMAP-BND-02** | 巡航与无头导航均无公开红绿灯倒计时回调 | ⛔ SDK 硬边界 | 公开 `AimlessModeListener` 与 `AMapNaviListener` 均不提供多方向红绿灯倒计时回调（高德红绿灯倒计时封装在内置 `AMapNaviDriveView` 或定制协议中）；UI 按“无数据即隐藏”处理，Demo 亦已去除红绿灯伪造。 |
 | **AMAP-BND-03** | 巡航与无头导航均无常态道路限速；巡航无原生区间均速 | ⛔ SDK 硬边界（【字节码确认】） | `AimlessMode` 仅下发电子眼/交通设施限速，故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`；经 `javap` 核实高德 SDK `11.3.100` `NaviInfo` 无常态道路限速字段，故导航态道路限速卡按“未知即隐藏”不显示（与根 `README.md` 能力表一致）；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
-| **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发 + 弱网超时/报错禁止回退 `PoiSearchV2` 保护配额，配额耗尽时引导用户在设置页填入自有 Key。 |
+| **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发 + 弱网超时/报错禁止回退 `PoiSearchV2` 保护配额；有定位的通用分类词打字联想改为单次附近 `PoiSearchV2`（替换 Inputtips，不增加请求数）；配额耗尽时引导用户在设置页填入自有 Key。 |
 | **AMAP-BND-05** | 跨模式切回自定义样式须两阶段等待 | ⛔ C++ 引擎边界 | 高德 SDK `11.3.100` 跨 `(mode, time)` 切回自定义样式必须先切 `mapType` 稳定 `180ms` 再写自定义字节；现通过同步冻帧遮罩 + 淡出完全隐藏中间态（总过渡约 `250ms` + `140ms` 淡出）。 |
 | **AMAP-BND-06** | 仓库残留未使用的历史百度源码 | ℹ️ 已知工程事实 | `data/map/baidu/*`（仅 `CoordUtil` 仍被共用）与 `provider/baidu/*` 暂未物理删除，但运行时 `AppGraph` 仅走 `AmapCruiseProvider`，`app/build.gradle` 已彻底切断百度凭据读取/注入（仅保留空常量占位供休眠源码编译），且零百度 SDK 依赖。 |
 
@@ -40,6 +40,7 @@
 | **AMAP-NAV-03** | 精简语音中途连播/多音字加固 & 复合车道单分支高亮与三向箭头（`e52e549` + M14） | 🟡 单测 + Release 构建通过 / 真机与模拟导航【未验证】 | 实路或模拟导航验证：精简语音跨多节点连播不被 1 Hz 距离刷新取消、「左转」在 `米，` 停顿与 `user` 读音提示下读音稳定；高德原生语音无双播；`AMapLaneInfo` 推荐车道高亮稳定显示、复合车道按 `frontLane` 仅纯白高亮推荐分支且非推荐分支淡灰清晰、`FORK_BOTH` 三向箭头宽画布无翼片碰撞；路口 3D 转向箭头（`NavigateArrow`）与已走路线置灰（`setEraseTexture`）正常。 |
 | **AMAP-MAP-01** | 深色模式退出导航 & 快捷菜单跨模式切换（`7fe4efd`） | ✅ 浅色夜间退出 4/4 已室内真机确认 / 🟡 深色模式与快捷菜单【未验证】 | 全局深色模式下退出导航（`velora:6 → velora_dark`）以及 `MapChrome` 右下角从「高德导航 / 高德标准(夜间)」切回「极简自定义」均稳定生效且无高德标准底图闪现。 |
 | **AMAP-MAP-02** | 冷启动小地图首显与同城短途预览（`30b6e5e` + `7fe4efd`） | ✅ 长途首显 4/4 与 M13 预览交互/过路费/横滑均已真机确认 / 🟡 冷启动速度与短途预览【未验证】 | 冷启动首屏小地图不再被边缘截图阻塞；5 km 内短途预览快速掀开。 |
+| **AMAP-SEARCH-01** | 搜索排序与分类附近召回（`251b83c`） | 🟡 单测通过 / 真机联网【未验证】 | 真机联网验证：输入「地铁站」时 5 km 内最近地铁站（如羊山公园站）按距离靠前且不被同名公交站干扰；输入「羊山公园地铁站」时主站（如「中医药大学·羊山公园(地铁站)」）排在公交站/编号出入口/公园之前；输入「公交站」「1号口」等明确意图词时不被误降权。 |
 
 ### 3.2 待真实道路 / 实车路测（P1，当前无车，长期【未验证】）
 
@@ -62,3 +63,4 @@
 | **AMAP-FIX-04** | 路线预览页地图分块逐批加载 & 冷缓存长途半屏露馅 | ✅ `7fe4efd` `NavSearchScreen` 中性遮罩 + `MapScreen` `moveCamera` 直跳 + 连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 兜底），2026-12-13 室内真机 4/4 冷缓存跨省（昆山南/徐州站/武汉/郑州）全部 `complete=true` 一次性呈现。 |
 | **AMAP-FIX-05** | 公开包 Debug 暴露面、百度凭据残留与导航/巡航/搜索竞态收口 | ✅ `c1ab9c4`【代码 + 单测 + Release 构建确认】搭建 `tools/release-apk.ps1`、`AmapDiagActivity` 迁入 `main`（限容轮转 + 去原始坐标）且全部非入口 Activity `exported="false"`；切断 `build.gradle` 百度凭据注入；修复算路 `PlanRequestOwner` 竞态与 15s 超时、进导航清巡航快照、停车车速归零、导航区间端点隔离、弱网搜索禁双发 `PoiSearchV2`、`Q-30` 排序、服务健康状态机与主页 `≤500m` 区间文案；已产出 `Velora-AMap-v1.0.0-beta-public.apk` 并替换 GitHub Release（真机/实车仍待复测）。 |
 | **AMAP-FIX-06** | 路线预览页地图手势与路线卡片全部无响应、长途缺过路费、3 路线宽屏适配 | ✅ `b051ad1`【单测 + Release 构建 + 室内真机确认，2026-12-17】根因为 `NavSearchScreen` 中无 key `remember { derivedStateOf { previewRevealState != READY \|\| ... } }` 永久捕获旧局部值 `LOADING`，致透明遮罩 `Box`（含 `.pointerInput(Unit) {}`）淡出后永不卸载并拦截下层触摸；已改用 `rememberUpdatedState` + `shouldShowPreviewCover` 彻底卸载遮罩，补提 `AMapNaviPath.tollCost`（`> 0` 首行右侧示 `¥XX`），切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断；已发布至 GitHub Release `v1.0.0-beta` 并经 Release 包真机实测通过。 |
+| **AMAP-FIX-07** | 高德搜索「地铁站」只返回远距离结果、「羊山公园地铁站」主站被公交站/出入口压后 | ✅ `251b83c`【单测 + 构建确认，真机联网未验证】分类词打字联想改用单次 5 km 附近 `PoiSearchV2` + `setDistanceSort(true)`（替换 Inputtips，不增加请求数）；`SearchRanking` 标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权；新增 4 个单测（Debug 396/394 passed、Release 386/384 passed）。 |

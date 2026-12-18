@@ -26,6 +26,7 @@
 | M13 | `b051ad1` | 2026-12-17 | 修复路线预览页透明遮罩永不卸载致地图手势与选路卡片全部失效；补显高速预估过路费 `¥XX`；切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断 + 替换 GitHub Release `v1.0.0-beta` 为 M13 正式 Release 包 | 【单测 + Release 校验 + 室内真机确认】 |
 | M14 | `eba344e` | 2026-12-17 | 落地高德 `frontLane` 复合车道单分支高亮（推荐分支纯白、其余分支淡灰）+ `hideLaneInfo` 诊断日志；同步百度端 `FORK_BOTH` 三向箭头 1.28:1 宽画布与高锚定描边；MiMo TTS 增加 `米，` 逗号停顿与转向词第三声（`zhuǎn`）发音指令加固 + 替换 GitHub Release `v1.0.0-beta` 为 M14 正式 Release 包 | 【代码 + 双端单测 + Release 校验确认】（真机/实路【未验证】） |
 | M15 | `6a4e487`（Tag `v1.0.0`） | 2026-12-17 | 正式版定调：版本升级至 `1.0.0 / 42`、确立 `D-14` 正式版与语义化版本规范（Bug 修复 PATCH / 小功能 MINOR / 不兼容 MAJOR）；按 `D-13` 发布独立 Tag `v1.0.0` 与独立 GitHub Release `v1.0.0`（历史 `v1.0.0-beta` 永久保留） | 【代码 + 单测 + Release 校验确认】（真机/实路【未验证】） |
+| M16 | `251b83c` | 2026-12-18 | 搜索排序优化：标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权；有定位的分类词（「地铁站」等）打字联想改用单次 5 km 附近 `PoiSearchV2` + `distanceSort`（替换 Inputtips，不增加请求数） | 【单测 + 构建确认】（真机联网【未验证】） |
 
 ---
 
@@ -146,3 +147,14 @@
   - 【单测确认】`testDebugUnitTest` **392 / 390 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **382 / 380 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`tools/release-apk.ps1`（`debuggable=false`、零调试 Activity、含 `AmapDiagActivity`/`DiagFileProvider`）与 `check_16kb_alignment.py`（Debug & Release 均 9/9 OK）全部通过；
   - 【未验证】`v1.0.0` Release 包真机安装复核与全部室内/实路待验项（见 `BUG_TRACKER.md` §3）。
+
+### 2.12 M16：搜索排序优化与分类附近召回（`251b83c`，2026-12-18）
+- **背景**：真机实测反馈高德版搜「地铁站」靠前结果多为 9–24 km 外的车站，搜「羊山公园地铁站」时公交站、停运线路、编号出入口与公园排在主站之前（截图对比百度端）。
+- **实际改动**：
+  - **排序规则**（`SearchRanking.kt`）：新增 `compact()` 标点无关匹配（去空格、括号、中点、连字符等），`specificBucket`/`tightnessGroup`/`categoryTier` 改用 compact 比较；`isAuxiliarySubPlace` 识别编号/字母出入口后缀（`1号口`、`2口`、`A口`、`1号出入口`）与公交站名称/标签，并在查询明确包含对应意图词时豁免；新增 `isTransitModeMismatch`（查询含「地铁」而候选为公交站，或反向）并加入 `specificBucket` 第 5 档与分类排序；`CATEGORY_EXACT_TERMS` 补充「地铁」；
+  - **分类附近召回**（`NavSearchScreen.kt`）：`runSuggest` 在有定位且查询为分类词时直接调用 `runPoiV2(nearby = true)`（5 km `SearchBound`），替换 Inputtips 而不叠加，单次防抖仍只发 1 次请求；`runPoiV2` 在 `nearby=true` 时调用 `setDistanceSort(true)`；
+  - **单测**（`SearchRankingTest.kt`）：新增 4 个单测覆盖地铁站主站优先、出入口/公交站意图豁免、标点差异匹配、地铁分类按距离并降权公交站，并补充「地铁」「地铁站」分类词断言。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
+  - 【未验证】真机联网输入「地铁站」「羊山公园地铁站」的实际高德返回排序（`AMAP-SEARCH-01`）。
