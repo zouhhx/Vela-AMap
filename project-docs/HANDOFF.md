@@ -20,7 +20,7 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 |---|---|
 | 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 同步至 Tag `v1.0.1`（正式版 `1.0.1 / 43`，含 M16 搜索排序修复）；GitHub Release `v1.0.1` 托管 `Velora-AMap-v1.0.1-public.apk`，历史 `v1.0.0` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
-| JVM 单测 | `testDebugUnitTest`：**397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**387 / 385 passed / 2 skipped / 0 failures** |
+| JVM 单测 | `testDebugUnitTest`：**398 / 396 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**388 / 386 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-17（Release `v1.0.0-beta` `b051ad1`）：M13 路线预览页真机复测通过（遮罩卸载后地图手势拖动/缩放、点击切换备选路线、高速过路费 `¥XX` 与 `≥3` 卡横滑表现良好）；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途（昆山南 2012ms / 徐州站 1186ms / 武汉 2647ms / 郑州 1507ms）`complete=true`；夜间退导航 4/4 `twoPhase velora:6 -> velora:1:map_styles/velora_light ok=true frame=true` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |

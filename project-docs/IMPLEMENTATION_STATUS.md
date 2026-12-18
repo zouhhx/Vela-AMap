@@ -30,6 +30,7 @@
 | M17 | `fa38b27`（Tag `v1.0.1`） | 2026-12-18 | 发布 `1.0.1 / 43` 修复版本（含 M16 搜索排序/分类附近召回）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.0.1`（历史 `v1.0.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） | 【单测 + Release 校验确认】（真机联网【未验证】） |
 | M18 | `676799b` | 2026-12-18 | 修正到达目的地播报语料：`NavManeuver.ARRIVE` 指令固定输出「前方X米，到达目的地」，不再拼接「进入+目的地」；新增 `NavVoiceTextTest` 用例 | 【单测 + 构建确认】（真机播报【未验证】） |
 | M19 | `a66329d` | 2026-12-18 | 到达后自动返回主大底图：到达态保持 4 秒（`NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4000L`，留出到达横幅与 TTS 时间）后自动调用 `navSource.stop()` 结束导航；期间手动退出仍可立即返回 | 【构建 + 单测回归确认】（真机【未验证】） |
+| M20 | `697eda8` | 2026-12-18 | 到达自动退出触发从 `CruiseScreen` 的 `LaunchedEffect` 迁入 `AmapNavSource` 主线程 `Handler` 延迟任务（脱离 Compose 生命周期，锁屏/后台到达仍可触发 `stop()`）；`stop()`/`startGuide()` 取消挂起任务；新增 `shouldAutoExitAfterArrival` 单测 | 【单测 + 构建确认】（真机锁屏/后台到达【未验证】） |
 
 ---
 
@@ -190,3 +191,14 @@
   - 【单测回归确认】`testDebugUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **387 / 385 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
   - 【未验证】真机/模拟导航到达后 4 秒自动回主大底图与 TTS 完成度（`AMAP-NAV-06`）。
+
+### 2.16 M20：到达自动退出触发迁出 Compose 生命周期（`697eda8`，2026-12-18）
+- **背景**：复核发现 M19 把到达自动退出放在 `CruiseScreen.kt` 的 `LaunchedEffect(navActive, realNav.arrived)` 中，绑定了 Compose 生命周期，与语音路径特意脱离 Compose（VA-F03）的原则不一致；锁屏/切后台到达场景下依赖 Compose 存活存在不稳定风险。
+- **实际改动**：
+  - `AmapNavSource.kt`：新增 `arrivalAutoExitRunnable`、`scheduleArrivalAutoExit()` / `cancelArrivalAutoExit()`、`ARRIVAL_AUTO_EXIT_DELAY_MS = 4_000L`、`shouldAutoExitAfterArrival(guideActive, active, arrived)`；在 `onArriveDestination()` 与 debug `onEndEmulatorNavi()` 设置到达态后通过 `mainHandler.postDelayed` 调度；4 秒后满足条件记录 `AMAP_NAV arrival auto exit after 4000ms` 并调用 `stop()`；`stop()` 与 `startGuide()` 取消挂起任务。
+  - `CruiseScreen.kt`：移除 `LaunchedEffect` 自动退出逻辑与常量。
+  - `AmapNavSourcePolicyTest.kt`：新增 `arrival auto exit requires active guided arrived session` 单测（覆盖延迟常量与触发守卫）。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **398 / 396 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **388 / 386 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
+  - 【未验证】真机锁屏/切后台到达目的地后 4 秒自动退出与状态一致性（`AMAP-NAV-06`）。
