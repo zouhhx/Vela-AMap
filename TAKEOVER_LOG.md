@@ -345,3 +345,16 @@
 - 发现的问题：无。
 - 验证：`git status -sb` 最终核对 `main...origin/main` 同步；`gh release view v1.1.0` 确认附件 digest 与本地一致；纯文档改动未运行测试（代码侧全量验证结果已记于第 [28]/[29] 条）。
 - 遗留/存疑：无。
+
+## [32] 按用户反馈标记 AMAP-NAV-05 / AMAP-SEARCH-01 验证通过 — 2026-12-18
+
+- 动机/来源：用户反馈 `AMAP-NAV-05`（到达播报语料）与 `AMAP-SEARCH-01`（搜索排序与分类附近召回）验证通过，同时要求以后不要反复提醒未验证项、未主动提及时不要主动询问。
+- 涉及文件：`project-docs/BUG_TRACKER.md`、`project-docs/HANDOFF.md`、`project-docs/IMPLEMENTATION_STATUS.md`、`TAKEOVER_LOG.md`。
+- 改动内容：
+  - `BUG_TRACKER.md`：`AMAP-SEARCH-01`、`AMAP-NAV-05` 状态改为 `✅ 真机确认（2026-12-18 用户反馈）` 并记录验证结果；
+  - `HANDOFF.md`：P0 待验证清单移除已通过的搜索排序项，到达项收窄为 `AMAP-NAV-06`（注明 `AMAP-NAV-05` / `AMAP-SEARCH-01` 已验证通过），P1 编号顺延为 7–9；
+  - `IMPLEMENTATION_STATUS.md`：M16/M17/M18/M21 相关验证状态同步标记用户反馈确认；
+  - `TAKEOVER_LOG.md`：追加本条。本地提交 `0b4807d`（`docs: mark AMAP-SEARCH-01 and AMAP-NAV-05 verified by user`，3 文件 +10/-11）；未 push。
+- 发现的问题：无。
+- 验证：未验证（纯文档改动，未运行测试）。
+- 遗留/存疑：本地 `main` 领先 `origin/main` 1 个提交（`0b4807d`）及本条记录提交，均未 push；已将「不主动提醒/追问未验证项」作为后续沟通约定。
