@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Velora AMap 里程碑实施记录
 
-> 版本基线：`1.0.0`（`versionCode 42`，2026-12-17 更新）。
+> 版本基线：`1.0.1`（`versionCode 43`，2026-12-18 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -27,6 +27,7 @@
 | M14 | `eba344e` | 2026-12-17 | 落地高德 `frontLane` 复合车道单分支高亮（推荐分支纯白、其余分支淡灰）+ `hideLaneInfo` 诊断日志；同步百度端 `FORK_BOTH` 三向箭头 1.28:1 宽画布与高锚定描边；MiMo TTS 增加 `米，` 逗号停顿与转向词第三声（`zhuǎn`）发音指令加固 + 替换 GitHub Release `v1.0.0-beta` 为 M14 正式 Release 包 | 【代码 + 双端单测 + Release 校验确认】（真机/实路【未验证】） |
 | M15 | `6a4e487`（Tag `v1.0.0`） | 2026-12-17 | 正式版定调：版本升级至 `1.0.0 / 42`、确立 `D-14` 正式版与语义化版本规范（Bug 修复 PATCH / 小功能 MINOR / 不兼容 MAJOR）；按 `D-13` 发布独立 Tag `v1.0.0` 与独立 GitHub Release `v1.0.0`（历史 `v1.0.0-beta` 永久保留） | 【代码 + 单测 + Release 校验确认】（真机/实路【未验证】） |
 | M16 | `251b83c` | 2026-12-18 | 搜索排序优化：标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权；有定位的分类词（「地铁站」等）打字联想改用单次 5 km 附近 `PoiSearchV2` + `distanceSort`（替换 Inputtips，不增加请求数） | 【单测 + 构建确认】（真机联网【未验证】） |
+| M17 | Tag `v1.0.1` | 2026-12-18 | 发布 `1.0.1 / 43` 修复版本（含 M16 搜索排序/分类附近召回）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.0.1`（历史 `v1.0.0` / `v1.0.0-beta` 永久保留） | 【单测 + Release 校验确认】（真机联网【未验证】） |
 
 ---
 
@@ -158,3 +159,13 @@
   - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
   - 【未验证】真机联网输入「地铁站」「羊山公园地铁站」的实际高德返回排序（`AMAP-SEARCH-01`）。
+
+### 2.13 M17：`1.0.1` 搜索修复正式版发布（Tag `v1.0.1`，2026-12-18）
+- **背景**：将 M16 搜索排序与分类附近召回修复按 `D-13`/`D-14` 作为 `1.0.1` PATCH 版本发布。
+- **实际改动**：
+  - **版本**：`app/build.gradle` 升级至 `versionName "1.0.1"` / `versionCode 43`；各 `project-docs/` 热文档基线同步为 `1.0.1 / 43`；
+  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.0.1-public.apk`（`debuggable=false`，SHA-256 `64ABF9AC507773001AB78D5B1EBFE7B909B630CC059D061F20EEF41BCBF5F965`），打独立 Tag `v1.0.1` 并新建独立 GitHub Release `v1.0.1`（Latest；历史 `v1.0.0` / `v1.0.0-beta` 保留不动）。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
+  - 【未验证】`v1.0.1` 真机联网搜索排序效果（`AMAP-SEARCH-01`）与真机安装复核。

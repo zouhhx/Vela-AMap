@@ -1,6 +1,6 @@
 # PRODUCT_REQUIREMENTS.md — Velora AMap 产品需求与验收状态
 
-> 版本基线：`1.0.0`（`versionCode 42`，2026-12-17 更新）。
+> 版本基线：`1.0.1`（`versionCode 43`，2026-12-18 更新）。
 > 本文定义 Velora AMap 的产品定位、功能预期行为、与正式版（百度版）的能力差异及当前验收状态；技术实现见 `ARCHITECTURE.md`，SDK 边界与待验证项见 `BUG_TRACKER.md`。
 
 ---
