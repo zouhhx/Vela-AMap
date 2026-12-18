@@ -2,7 +2,7 @@
 
 > 版本：`1.1.0`（`versionCode 44`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
 > 最后更新：**2026-12-17**
-> 代码基线：`main`（Tag `v1.1.0`，在 `v1.0.1`（`fa38b27`）基础上合入 M18 到达播报修正、M19/M20 到达后自动返回主大底图与触发点迁出 Compose 生命周期并升级版本至 `1.1.0 / 44`；GitHub Release `v1.1.0` 托管 `Velora-AMap-v1.1.0-public.apk`，历史 `v1.0.0` / `v1.0.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag `c47d7be` 仍保留）
+> 代码基线：`main`（Tag `v1.1.0` = `f58c1a5`，在 `v1.0.1`（`fa38b27`）基础上合入 M18 到达播报修正、M19/M20 到达后自动返回主大底图与触发点迁出 Compose 生命周期并升级版本至 `1.1.0 / 44`；GitHub Release `v1.1.0` 托管 `Velora-AMap-v1.1.0-public.apk`，历史 `v1.0.0` / `v1.0.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag `c47d7be` 仍保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---

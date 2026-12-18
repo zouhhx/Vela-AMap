@@ -31,7 +31,7 @@
 | M18 | `676799b` | 2026-12-18 | 修正到达目的地播报语料：`NavManeuver.ARRIVE` 指令固定输出「前方X米，到达目的地」，不再拼接「进入+目的地」；新增 `NavVoiceTextTest` 用例 | 【单测 + 构建确认】（真机播报【未验证】） |
 | M19 | `a66329d` | 2026-12-18 | 到达后自动返回主大底图：到达态保持 4 秒（`NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4000L`，留出到达横幅与 TTS 时间）后自动调用 `navSource.stop()` 结束导航；期间手动退出仍可立即返回 | 【构建 + 单测回归确认】（真机【未验证】） |
 | M20 | `697eda8` | 2026-12-18 | 到达自动退出触发从 `CruiseScreen` 的 `LaunchedEffect` 迁入 `AmapNavSource` 主线程 `Handler` 延迟任务（脱离 Compose 生命周期，锁屏/后台到达仍可触发 `stop()`）；`stop()`/`startGuide()` 取消挂起任务；新增 `shouldAutoExitAfterArrival` 单测 | 【单测 + 构建确认】（真机锁屏/后台到达【未验证】） |
-| M21 | Tag `v1.1.0` | 2026-12-18 | 发布 `1.1.0 / 44` 正式版本（含 M18 到达播报修正、M19/M20 到达后 4 秒自动返回主大底图与触发点迁出 Compose 生命周期）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.1.0`（历史 `v1.0.0` / `v1.0.1` 永久保留） | 【单测 + Release 校验确认】（真机【未验证】） |
+| M21 | `f58c1a5`（Tag `v1.1.0`） | 2026-12-18 | 发布 `1.1.0 / 44` 正式版本（含 M18 到达播报修正、M19/M20 到达后 4 秒自动返回主大底图与触发点迁出 Compose 生命周期）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.1.0`（历史 `v1.0.0` / `v1.0.1` 永久保留） | 【单测 + Release 校验确认】（真机【未验证】） |
 
 ---
 
@@ -204,11 +204,11 @@
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
   - 【未验证】真机锁屏/切后台到达目的地后 4 秒自动退出与状态一致性（`AMAP-NAV-06`）。
 
-### 2.17 M21：`1.1.0` 到达体验改进正式版发布（Tag `v1.1.0`，2026-12-18）
+### 2.17 M21：`1.1.0` 到达体验改进正式版发布（`f58c1a5` / Tag `v1.1.0`，2026-12-18）
 - **背景**：将 M18 到达播报修正与 M19/M20 到达后自动返回主大底图（含触发点迁出 Compose 生命周期）按 `D-13`/`D-14` 作为 `1.1.0` MINOR 版本发布。
 - **实际改动**：
   - **版本**：`app/build.gradle` 升级至 `versionName "1.1.0"` / `versionCode 44`；各 `project-docs/` 热文档基线同步为 `1.1.0 / 44`；
-  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.1.0-public.apk`（`debuggable=false`，SHA-256 `E13AC60A7850A72C8BA7938D88493D8E449AD8F39A7061A40B1D9BB265695D30`），打独立 Tag `v1.1.0` 并新建独立 GitHub Release `v1.1.0`（Latest；历史 `v1.0.0` / `v1.0.1` 保留不动）。
+  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.1.0-public.apk`（`debuggable=false`，SHA-256 `E13AC60A7850A72C8BA7938D88493D8E449AD8F39A7061A40B1D9BB265695D30`），发版提交 `f58c1a5` 打独立 Tag `v1.1.0` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.1.0`（Latest）并上传附件；历史 `v1.0.0` / `v1.0.1` Release 与 Tag 保留不动。
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **398 / 396 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **388 / 386 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
