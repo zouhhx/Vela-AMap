@@ -366,4 +366,13 @@ class AmapNavSourcePolicyTest {
         )
         assertEquals(105, tollRoute.tollCostYuan)
     }
+
+    @Test
+    fun `arrival auto exit requires active guided arrived session`() {
+        assertEquals(4_000L, AmapNavSource.ARRIVAL_AUTO_EXIT_DELAY_MS)
+        assertTrue(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = true, arrived = true))
+        assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = false, active = true, arrived = true))
+        assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = false, arrived = true))
+        assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = true, arrived = false))
+    }
 }

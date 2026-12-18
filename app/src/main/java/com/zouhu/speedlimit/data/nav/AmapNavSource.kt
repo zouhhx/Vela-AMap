@@ -161,6 +161,7 @@ class AmapNavSource : NavSource {
     @Volatile
     private var pendingPlanEndUid: String = ""
     private var planTimeoutRunnable: Runnable? = null
+    private var arrivalAutoExitRunnable: Runnable? = null
 
     @Volatile
     private var lastLocationSpeedKmh: Int = -1
@@ -413,6 +414,7 @@ class AmapNavSource : NavSource {
         emulator: Boolean = false,
         emulatorSpeedKmh: Int = DEFAULT_EMULATOR_SPEED_KMH,
     ): Boolean {
+        cancelArrivalAutoExit()
         val act = hostActivity ?: return false
         val instance = ensureNavi(act) ?: return false
         if (!routeReady || routeIds.isEmpty()) {
@@ -507,7 +509,32 @@ class AmapNavSource : NavSource {
 
     fun onUserNavGestureStarted() = Unit
 
+    private fun cancelArrivalAutoExit() {
+        arrivalAutoExitRunnable?.let { mainHandler.removeCallbacks(it) }
+        arrivalAutoExitRunnable = null
+    }
+
+    /**
+     * Schedule the post-arrival return to the main map from the SDK callback layer (main
+     * looper) instead of Compose, so it still fires while the screen is locked or the app is
+     * backgrounded. The delay leaves room for the arrival banner and TTS announcement to
+     * finish before [stop] tears the navigation session down.
+     */
+    private fun scheduleArrivalAutoExit() {
+        cancelArrivalAutoExit()
+        val runnable = Runnable {
+            arrivalAutoExitRunnable = null
+            if (shouldAutoExitAfterArrival(guideActive, _active.value, _state.value.arrived)) {
+                NavTrace.log("AMAP_NAV", "arrival auto exit after ${ARRIVAL_AUTO_EXIT_DELAY_MS}ms")
+                stop()
+            }
+        }
+        arrivalAutoExitRunnable = runnable
+        mainHandler.postDelayed(runnable, ARRIVAL_AUTO_EXIT_DELAY_MS)
+    }
+
     fun stop() {
+        cancelArrivalAutoExit()
         val wasActive = guideActive
         guideActive = false
         emulatorActive = false
@@ -843,6 +870,7 @@ class AmapNavSource : NavSource {
                 )
             }
             _navInterval.value = CruiseEnforcementSnapshot()
+            scheduleArrivalAutoExit()
         }
 
         override fun onArriveDestination() {
@@ -858,6 +886,7 @@ class AmapNavSource : NavSource {
                 )
             }
             _navInterval.value = CruiseEnforcementSnapshot()
+            scheduleArrivalAutoExit()
         }
 
         override fun onCalculateRouteFailure(errorInfo: Int) {
@@ -1047,6 +1076,14 @@ class AmapNavSource : NavSource {
         const val EMULATOR_MAX_SPEED_KMH = 150
         internal const val PLAN_TIMEOUT_MS = 15_000L
         internal const val LOCATION_SPEED_FRESH_MS = 2_500L
+        /** Delay after arrival before auto-ending navigation, letting the arrival banner/TTS finish. */
+        internal const val ARRIVAL_AUTO_EXIT_DELAY_MS = 4_000L
+
+        internal fun shouldAutoExitAfterArrival(
+            guideActive: Boolean,
+            active: Boolean,
+            arrived: Boolean,
+        ): Boolean = guideActive && active && arrived
         private const val EXPECTED_POI_TOLERANCE_M = 80.0
         private const val SNAPPED_ENDPOINT_TOLERANCE_M = 1_500.0
 
