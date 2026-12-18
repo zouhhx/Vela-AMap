@@ -28,6 +28,7 @@
 | M15 | `6a4e487`（Tag `v1.0.0`） | 2026-12-17 | 正式版定调：版本升级至 `1.0.0 / 42`、确立 `D-14` 正式版与语义化版本规范（Bug 修复 PATCH / 小功能 MINOR / 不兼容 MAJOR）；按 `D-13` 发布独立 Tag `v1.0.0` 与独立 GitHub Release `v1.0.0`（历史 `v1.0.0-beta` 永久保留） | 【代码 + 单测 + Release 校验确认】（真机/实路【未验证】） |
 | M16 | `251b83c` | 2026-12-18 | 搜索排序优化：标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权；有定位的分类词（「地铁站」等）打字联想改用单次 5 km 附近 `PoiSearchV2` + `distanceSort`（替换 Inputtips，不增加请求数） | 【单测 + 构建确认】（真机联网【未验证】） |
 | M17 | `fa38b27`（Tag `v1.0.1`） | 2026-12-18 | 发布 `1.0.1 / 43` 修复版本（含 M16 搜索排序/分类附近召回）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.0.1`（历史 `v1.0.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） | 【单测 + Release 校验确认】（真机联网【未验证】） |
+| M18 | `676799b` | 2026-12-18 | 修正到达目的地播报语料：`NavManeuver.ARRIVE` 指令固定输出「前方X米，到达目的地」，不再拼接「进入+目的地」；新增 `NavVoiceTextTest` 用例 | 【单测 + 构建确认】（真机播报【未验证】） |
 
 ---
 
@@ -169,3 +170,13 @@
   - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
   - 【未验证】`v1.0.1` 真机联网搜索排序效果（`AMAP-SEARCH-01`）与真机安装复核。
+
+### 2.14 M18：修正到达目的地播报语料（`676799b`，2026-12-18）
+- **背景**：实机接近终点时播报出现「到达进入目的地」；`NavVoiceText.navVoiceCue` 把 `NavManeuver.ARRIVE` 与普通转向共用「`maneuverText` + 进入 + roadName」模板，而终点路段 `roadName` 为「目的地」。
+- **实际改动**：
+  - `NavVoiceText.kt`：`NavManeuver.ARRIVE` 单独输出固定文案「前方${spokenM}米，到达目的地」，去重键的 road 固定为「目的地」（不再读取终点 roadName）；
+  - `NavVoiceTextTest.kt`：新增 `arrival maneuver says destination without enter` 用例（覆盖有/无 roadName 与去重键）。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **387 / 385 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
+  - 【未验证】真机/实路 TTS 到达播报听感（`AMAP-NAV-05`）。
