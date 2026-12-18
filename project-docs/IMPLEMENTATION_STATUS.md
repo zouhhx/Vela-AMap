@@ -29,6 +29,7 @@
 | M16 | `251b83c` | 2026-12-18 | 搜索排序优化：标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权；有定位的分类词（「地铁站」等）打字联想改用单次 5 km 附近 `PoiSearchV2` + `distanceSort`（替换 Inputtips，不增加请求数） | 【单测 + 构建确认】（真机联网【未验证】） |
 | M17 | `fa38b27`（Tag `v1.0.1`） | 2026-12-18 | 发布 `1.0.1 / 43` 修复版本（含 M16 搜索排序/分类附近召回）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.0.1`（历史 `v1.0.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） | 【单测 + Release 校验确认】（真机联网【未验证】） |
 | M18 | `676799b` | 2026-12-18 | 修正到达目的地播报语料：`NavManeuver.ARRIVE` 指令固定输出「前方X米，到达目的地」，不再拼接「进入+目的地」；新增 `NavVoiceTextTest` 用例 | 【单测 + 构建确认】（真机播报【未验证】） |
+| M19 | `a66329d` | 2026-12-18 | 到达后自动返回主大底图：到达态保持 4 秒（`NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4000L`，留出到达横幅与 TTS 时间）后自动调用 `navSource.stop()` 结束导航；期间手动退出仍可立即返回 | 【构建 + 单测回归确认】（真机【未验证】） |
 
 ---
 
@@ -180,3 +181,12 @@
   - 【单测确认】`testDebugUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **387 / 385 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
   - 【未验证】真机/实路 TTS 到达播报听感（`AMAP-NAV-05`）。
+
+### 2.15 M19：到达后自动返回主大底图（`a66329d`，2026-12-18）
+- **背景**：用户确认到达目的地后应自动回到主大底图，避免停留在无引导价值的导航界面；同时需留出时间让「已到达目的地」横幅与 TTS 播报完成。
+- **实际改动**：
+  - `CruiseScreen.kt`：新增 `NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4_000L`；在 `LaunchedEffect(navActive, realNav.arrived)` 中于到达态延迟 4 秒后，若 `navSource.active` 与 `state.arrived` 仍为真则记录 `NAV arrival auto exit` 并调用 `navSource.stop()`（与手动退出同一路径，恢复巡航/大底图）；期间用户手动退出或重新进入导航会因 key 变化取消该协程，不会重复 stop。
+- **验证状态**：
+  - 【单测回归确认】`testDebugUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **387 / 385 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
+  - 【未验证】真机/模拟导航到达后 4 秒自动回主大底图与 TTS 完成度（`AMAP-NAV-06`）。
