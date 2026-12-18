@@ -162,7 +162,7 @@
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
-  - 【未验证】真机联网输入「地铁站」「羊山公园地铁站」的实际高德返回排序（`AMAP-SEARCH-01`）。
+  - 【真机联网确认（2026-12-18 用户反馈）】输入「地铁站」「羊山公园地铁站」的实际高德返回排序（`AMAP-SEARCH-01`）。
 
 ### 2.13 M17：`1.0.1` 搜索修复正式版发布（`fa38b27` / Tag `v1.0.1`，2026-12-18）
 - **背景**：将 M16 搜索排序与分类附近召回修复按 `D-13`/`D-14` 作为 `1.0.1` PATCH 版本发布。
@@ -172,7 +172,7 @@
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **396 / 394 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **386 / 384 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
-  - 【未验证】`v1.0.1` 真机联网搜索排序效果（`AMAP-SEARCH-01`）与真机安装复核。
+  - 【真机联网确认（2026-12-18 用户反馈）】搜索排序效果（`AMAP-SEARCH-01`）；真机安装复核未见单独反馈。
 
 ### 2.14 M18：修正到达目的地播报语料（`676799b`，2026-12-18）
 - **背景**：实机接近终点时播报出现「到达进入目的地」；`NavVoiceText.navVoiceCue` 把 `NavManeuver.ARRIVE` 与普通转向共用「`maneuverText` + 进入 + roadName」模板，而终点路段 `roadName` 为「目的地」。
@@ -182,7 +182,7 @@
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **387 / 385 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；
-  - 【未验证】真机/实路 TTS 到达播报听感（`AMAP-NAV-05`）。
+  - 【真机确认（2026-12-18 用户反馈）】到达目的地播报语料修正实测通过（`AMAP-NAV-05`）。
 
 ### 2.15 M19：到达后自动返回主大底图（`a66329d`，2026-12-18）
 - **背景**：用户确认到达目的地后应自动回到主大底图，避免停留在无引导价值的导航界面；同时需留出时间让「已到达目的地」横幅与 TTS 播报完成。
@@ -212,4 +212,4 @@
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **398 / 396 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **388 / 386 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
-  - 【未验证】`v1.1.0` 真机安装复核与 `AMAP-NAV-05` / `AMAP-NAV-06` 到达播报及自动退出实机效果。
+  - 【真机确认（2026-12-18 用户反馈）】到达播报语料修正 `AMAP-NAV-05` 已验证通过；`v1.1.0` 真机安装复核与 `AMAP-NAV-06` 到达自动退出未单独反馈。
