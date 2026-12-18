@@ -20,6 +20,20 @@ class NavVoiceTextTest {
     }
 
     @Test
+    fun `arrival maneuver says destination without enter`() {
+        val withRoad = navVoiceCue(
+            NavUiState().copy(turn = NavTurn(90, "目的地", NavManeuver.ARRIVE)),
+        )
+        assertEquals("前方100米，到达目的地", withRoad?.text)
+        assertEquals("turn|ARRIVE|目的地|100", withRoad?.key)
+
+        val withoutRoad = navVoiceCue(
+            NavUiState().copy(turn = NavTurn(40, "", NavManeuver.ARRIVE)),
+        )
+        assertEquals("前方50米，到达目的地", withoutRoad?.text)
+    }
+
+    @Test
     fun `reroute is spoken without distances`() {
         assertEquals("偏航，正在重新规划路线", navVoiceCue(NavUiState().copy(reroute = true))?.text)
     }
