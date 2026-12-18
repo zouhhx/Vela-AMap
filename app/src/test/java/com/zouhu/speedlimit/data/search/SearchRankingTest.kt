@@ -183,8 +183,60 @@ class SearchRankingTest {
         assertTrue(SearchRanking.isCategoryQuery("充电"))
         assertTrue(SearchRanking.isCategoryQuery("附近加油站"))
         assertTrue(SearchRanking.isCategoryQuery("最近的停车场"))
+        assertTrue(SearchRanking.isCategoryQuery("地铁"))
+        assertTrue(SearchRanking.isCategoryQuery("地铁站"))
         assertFalse(SearchRanking.isCategoryQuery("昆山南"))
         assertFalse(SearchRanking.isCategoryQuery("上海外滩"))
         assertFalse(SearchRanking.isCategoryQuery("昆山南站停车场"))
+    }
+
+    @Test
+    fun `specific metro station query ranks main station ahead of bus stops and exits`() {
+        val candidates = listOf(
+            place("羊山公园地铁站(公交站)", 2_700, uid = "bus1", tag = "公交车站"),
+            place("羊山公园地铁站(公交站)", 2_700, uid = "bus2", tag = "公交车站"),
+            place("中医药大学·羊山公园地铁站1号口", 2_600, uid = "exit1", tag = "地铁站"),
+            place("中医药大学·羊山公园地铁站2号口", 2_600, uid = "exit2", tag = "地铁站"),
+            place("羊山公园", 2_000, tag = "公园"),
+            place("中医药大学·羊山公园(地铁站)", 2_600, uid = "station", tag = "地铁站"),
+        )
+        val ranked = SearchRanking.rank("羊山公园地铁站", candidates, emptyList())
+        val names = ranked.map { it.name }
+        assertEquals("中医药大学·羊山公园(地铁站)", names.first())
+        val exitIdx = names.indexOfFirst { it.contains("号口") }
+        val busIdx = names.indexOfFirst { it.contains("公交站") }
+        assertTrue(exitIdx in 1 until busIdx)
+    }
+
+    @Test
+    fun `station exit and bus stop queries keep the requested facility eligible`() {
+        assertTrue(SearchRanking.isAuxiliarySubPlace("中医药大学·羊山公园地铁站1号口", "地铁站", "羊山公园地铁站"))
+        assertTrue(SearchRanking.isAuxiliarySubPlace("羊山公园地铁站(公交站)", "公交车站", "羊山公园地铁站"))
+        assertFalse(SearchRanking.isAuxiliarySubPlace("中医药大学·羊山公园地铁站1号口", "地铁站", "羊山公园地铁站1号口"))
+        assertFalse(SearchRanking.isAuxiliarySubPlace("羊山公园地铁站(公交站)", "公交车站", "羊山公园地铁站公交站"))
+    }
+
+    @Test
+    fun `punctuation differences do not break station name matching`() {
+        val candidates = listOf(
+            place("中医药大学·羊山公园地铁站1号口", 2_500, uid = "exit", tag = "地铁站"),
+            place("中医药大学·羊山公园(地铁站)", 2_600, uid = "station", tag = "地铁站"),
+        )
+        val ranked = SearchRanking.rank("中医药大学羊山公园地铁站", candidates, emptyList())
+        assertEquals("中医药大学·羊山公园(地铁站)", ranked.first().name)
+    }
+
+    @Test
+    fun `metro category orders stations by distance and demotes bus stops`() {
+        val candidates = listOf(
+            place("羊山公园地铁站(公交站)", 2_300, uid = "bus", tag = "公交车站"),
+            place("马群(地铁站)", 9_200, uid = "maqun", tag = "地铁站"),
+            place("中医药大学·羊山公园(地铁站)", 2_600, uid = "station", tag = "地铁站"),
+        )
+        val ranked = SearchRanking.rank("地铁站", candidates, emptyList())
+        assertEquals(
+            listOf("中医药大学·羊山公园(地铁站)", "马群(地铁站)", "羊山公园地铁站(公交站)"),
+            ranked.map { it.name },
+        )
     }
 }

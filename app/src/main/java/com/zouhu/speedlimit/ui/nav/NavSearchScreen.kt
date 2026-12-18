@@ -403,6 +403,7 @@ fun NavSearchScreen(
                 PoiSearchV2.ShowFields.CHILDREN or PoiSearchV2.ShowFields.NAVI,
             )
             if (center != null) location = center
+            if (nearby) setDistanceSort(true)
         }
         val searcher = runCatching { PoiSearchV2(context.applicationContext, poiQuery) }.getOrNull()
         if (searcher == null) {
@@ -452,6 +453,14 @@ fun NavSearchScreen(
     /** Single lightweight Inputtips request while typing to conserve AMap's 5,000/month search quota. */
     fun runSuggest(q: String, center: LatLonPoint?, inCity: String, seq: Int) {
         if (disposed.get() || seq != searchSeq) return
+        // Category queries (e.g. "地铁站", "充电") need distance-bounded nearby recall while
+        // typing: AMap Inputtips ignores location bias for category keywords and returns an
+        // arbitrary city-wide subset. A single nearby PoiSearchV2 call replaces Inputtips
+        // (not added on top), so the per-debounce quota consumption is unchanged.
+        if (center != null && SearchRanking.isCategoryQuery(q)) {
+            runPoiV2(q, inCity, center, nearby = true, seq = seq)
+            return
+        }
         val tipQuery = InputtipsQuery(q, inCity).apply {
             cityLimit = false
             if (center != null) location = center

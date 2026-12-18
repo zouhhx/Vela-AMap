@@ -31,7 +31,7 @@ object SearchRanking {
         "酒店", "宾馆", "民宿", "旅馆",
         "餐厅", "饭店", "美食", "快餐", "火锅", "烧烤", "咖啡", "咖啡厅", "奶茶", "肯德基", "麦当劳", "星巴克",
         "厕所", "公厕", "公共厕所", "卫生间",
-        "地铁站", "公交站", "服务区", "收费站", "高速路口", "快递", "菜鸟驿站",
+        "地铁", "地铁站", "公交站", "服务区", "收费站", "高速路口", "快递", "菜鸟驿站",
     )
 
     private val NEARBY_PREFIXES = listOf("附近的", "附近", "最近的", "最近", "周边", "周围")
@@ -41,11 +41,17 @@ object SearchRanking {
         "停车", "车场", "车库", "车位",
         "入口", "出口", "出入口", "进站", "出站", "检票", "候车", "售票", "落客", "上客", "接站", "送站",
         "东门", "西门", "南门", "北门", "东南门", "东北门", "西南门", "西北门", "正门", "侧门", "大门", "后门", "小门", "校门", "门岗",
-        "地铁口", "公交", "出租车", "网约车", "厕所", "卫生间", "公厕",
+        "地铁口", "号口", "公交", "出租车", "网约车", "厕所", "卫生间", "公厕",
     )
 
     /** Matches numbered gate queries such as "1号门" or "东1门" without matching city/landmark names like "厦门"/"澳门". */
     private val NUMBERED_GATE_INTENT = Regex("(?:\\d+号门|[东南西北]\\d+门)")
+
+    /** Matches numbered/lettered station exits such as "1号口", "2口", "A口", "1号出入口". */
+    private val NUMBERED_EXIT_INTENT = Regex("(?:\\d+|[A-Za-z])(?:号)?(?:口|出入口)")
+
+    /** Matches station exit suffixes such as "1号口", "2口", "A口", "1号出入口". */
+    private val NUMBERED_EXIT_SUFFIX = Regex("(?:\\d+|[A-Za-z])(?:号)?(?:口|出入口)$")
 
     /** Name suffixes / markers typical of peripheral sub-facilities attached to a major POI. */
     private val AUXILIARY_NAME_SUFFIXES = listOf(
@@ -61,9 +67,12 @@ object SearchRanking {
 
     private val AUXILIARY_NAME_CONTAINS = listOf(
         "停车场", "地下车库", "停车楼", "出入口", "进站口", "出站口", "落客区", "上客点", "上客区", "售票处", "候车区", "候车厅",
+        // Bus stops named after a metro/rail station, e.g. "羊山公园地铁站(公交站)", are a
+        // different facility from the station the user asked for.
+        "公交站", "公交车站", "公交首末站", "公交枢纽",
     )
 
-    private val AUXILIARY_TAG_KEYWORDS = listOf("停车场", "出入口", "公厕", "卫生间", "售票处", "候车")
+    private val AUXILIARY_TAG_KEYWORDS = listOf("停车场", "出入口", "公厕", "卫生间", "售票处", "候车", "公交站", "公交车站", "公交")
 
     /** Returns true when [query] is a generic nearby-service search rather than a specific place. */
     fun isCategoryQuery(query: String): Boolean {
@@ -85,21 +94,28 @@ object SearchRanking {
     fun isAuxiliarySubPlace(name: String, tag: String, query: String): Boolean {
         val q = normalize(query)
         if (q.isEmpty()) return false
-        if (AUXILIARY_INTENT_TOKENS.any { q.contains(it) } || NUMBERED_GATE_INTENT.containsMatchIn(q)) {
+        if (AUXILIARY_INTENT_TOKENS.any { q.contains(it) } ||
+            NUMBERED_GATE_INTENT.containsMatchIn(q) ||
+            NUMBERED_EXIT_INTENT.containsMatchIn(q)
+        ) {
             return false
         }
 
         val n = normalize(name)
         if (n.isEmpty()) return false
         val t = normalize(tag)
+        val compactName = compact(name)
 
         // Strip trailing parentheticals like "(东1门)" or "(P2)" to inspect the core suffix too.
         val stripped = n.replace(Regex("[（(][^）)]*[）)]$"), "")
 
-        if (AUXILIARY_NAME_SUFFIXES.any { n.endsWith(it) || stripped.endsWith(it) }) {
+        if (AUXILIARY_NAME_SUFFIXES.any { n.endsWith(it) || stripped.endsWith(it) || compactName.endsWith(it) }) {
             return true
         }
-        if (AUXILIARY_NAME_CONTAINS.any { n.contains(it) }) {
+        if (AUXILIARY_NAME_CONTAINS.any { n.contains(it) || compactName.contains(it) }) {
+            return true
+        }
+        if (NUMBERED_EXIT_SUFFIX.containsMatchIn(compactName)) {
             return true
         }
         if (t.isNotEmpty() && AUXILIARY_TAG_KEYWORDS.any { t.contains(it) }) {
@@ -109,7 +125,7 @@ object SearchRanking {
         val dashIdx = n.indexOfAny(charArrayOf('-', '－', '—'))
         if (dashIdx > 0 && dashIdx < n.lastIndex) {
             val base = n.substring(0, dashIdx)
-            if (base.contains(q) && !q.contains('-')) {
+            if (compact(base).contains(compact(query)) && !q.contains('-')) {
                 return true
             }
         }
@@ -143,8 +159,10 @@ object SearchRanking {
         if (merged.isEmpty()) return emptyList()
 
         val comparator = if (isCategoryQuery(q)) {
-            // Generic category query (e.g. "健身房", "充电"): relevance tier first, then nearest first.
+            // Generic category query (e.g. "健身房", "充电"): relevance tier first, then transit
+            // mode match (metro category excludes bus stops named after the station), then nearest.
             compareBy<Candidate> { categoryTier(it.place.name, q) }
+                .thenBy { if (isTransitModeMismatch(it.place, q)) 1 else 0 }
                 .thenBy { distanceKey(it.place) }
                 .thenBy { it.sourcePriority }
                 .thenBy { it.primaryRank }
@@ -237,42 +255,61 @@ object SearchRanking {
     }
 
     private fun categoryTier(name: String, query: String): Int {
-        val n = normalize(name)
+        val n = compact(name)
+        val q = compact(query)
         if (n.isEmpty()) return 3
         return when {
-            n == query -> 0
-            n.contains(query) -> 1
-            query.length >= 2 && query.contains(n) -> 2
+            n == q -> 0
+            n.contains(q) -> 1
+            q.length >= 2 && q.contains(n) -> 2
             else -> 3
         }
     }
 
     private fun specificBucket(place: SearchPlace, query: String): Int {
-        val n = normalize(place.name)
+        val n = compact(place.name)
+        val q = compact(query)
         if (n.isEmpty()) return 4
         val auxiliary = isAuxiliarySubPlace(place.name, place.tag, query)
         return when {
-            !auxiliary && n == query -> 0
-            !auxiliary && n.contains(query) -> 1
-            !auxiliary && query.length >= 2 && query.contains(n) -> 2
+            !auxiliary && n == q -> 0
+            !auxiliary && n.contains(q) -> 1
+            !auxiliary && q.length >= 2 && q.contains(n) -> 2
             !auxiliary -> 3
+            isTransitModeMismatch(place, query) -> 5
             else -> 4
         }
     }
 
     /**
+     * True when the user asked for one transit mode but the candidate is a stop of another
+     * mode, e.g. query "羊山公园地铁站" and candidate "羊山公园地铁站(公交站)".
+     */
+    private fun isTransitModeMismatch(place: SearchPlace, query: String): Boolean {
+        val q = compact(query)
+        val n = compact(place.name)
+        val t = compact(place.tag)
+        val asksMetro = q.contains("地铁")
+        val asksBus = q.contains("公交")
+        val looksBus = n.contains("公交站") || n.contains("公交车站") || t.contains("公交")
+        val looksMetro = !looksBus && (n.contains("地铁") || t.contains("地铁"))
+        return (asksMetro && !asksBus && looksBus) || (asksBus && !asksMetro && looksMetro)
+    }
+
+    /**
      * Within the same non-auxiliary bucket, favor tight prefix completions such as
      * "昆山南" -> "昆山南站" (extra length <= 2) ahead of longer derivative names like
-     * "昆山南站城市广场", while keeping Baidu's server ranking authoritative inside each group.
+     * "昆山南站城市广场", while keeping the server ranking authoritative inside each group.
      */
     private fun tightnessGroup(name: String, query: String): Int {
-        val n = normalize(name)
-        if (n == query) return 0
-        if (n.startsWith(query)) {
-            val extra = n.length - query.length
+        val n = compact(name)
+        val q = compact(query)
+        if (n == q) return 0
+        if (n.startsWith(q)) {
+            val extra = n.length - q.length
             return if (extra <= 2) 0 else 1
         }
-        if (n.contains(query)) return 2
+        if (n.contains(q)) return 2
         return 3
     }
 
@@ -281,4 +318,10 @@ object SearchRanking {
 
     private fun normalize(s: String): String =
         s.trim().lowercase().replace(" ", "")
+
+    /** Punctuation-insensitive form used for name matching (e.g. "羊山公园(地铁站)" == "羊山公园地铁站"). */
+    private fun compact(s: String): String =
+        normalize(s).replace(COMPACT_STRIP_REGEX, "")
+
+    private val COMPACT_STRIP_REGEX = Regex("[\\s()（）\\[\\]【】·•\\-－—–_/、,，.。:：;；|]+")
 }
