@@ -323,3 +323,25 @@
 - 发现的问题：无。
 - 验证：`release-apk.ps1` 全部校验通过（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；`testReleaseUnitTest` 388 total / 386 passed / 2 skipped / 0 failures。
 - 遗留/存疑：APK 真机安装与到达体验实测【未验证】。
+
+## [30] 提交并推送 v1.1.0、创建独立 Tag 与 GitHub Release — 2026-12-18
+
+- 动机/来源：用户要求收尾时提交全部本地改动、push，并按现有发布流程把安装包上传到对应 Release。
+- 涉及文件：提交 `f58c1a5` 涉及 `app/build.gradle`、`project-docs/` 下 8 个文档、`TAKEOVER_LOG.md`（首次纳入版本跟踪）；gitignored 附件 `Velora-AMap-v1.1.0-public.apk`；临时发布说明文件位于系统临时目录（未入库）。
+- 改动内容：
+  - 本地提交 `f58c1a5`（`chore(release): v1.1.0 (44) arrival TTS fix, auto-exit to map, and lifecycle-safe trigger`，10 文件 +351/-15），打轻量 Tag `v1.1.0`，`git push origin main v1.1.0`（`d994888..f58c1a5 main -> main`，新 Tag `v1.1.0`）。
+  - 通过 `gh release create v1.1.0` 新建独立 GitHub Release `v1.1.0`（Latest）并上传 `Velora-AMap-v1.1.0-public.apk`；Release Notes 为相对 `v1.0.1` 的增量说明 + `Full Changelog` 对比链接 + SHA-256。
+- 发现的问题：`gh release create` 上传 136 MB 附件耗时较长，超过命令 300 秒超时后转为后台继续，最终完成。
+- 验证：`gh release view v1.1.0` 显示 `isDraft=false`、`isPrerelease=false`、附件 `Velora-AMap-v1.1.0-public.apk`（size 142671021）、digest `sha256:e13ac60a7850a72c8ba7938d88493d8e449ad8f39a7061a40b1d9bb265695d30` 与本地 SHA-256 一致；远端 `origin/main` 已推送。
+- 遗留/存疑：`v1.1.0` 真机安装复核与到达播报/自动退出实测【未验证】（`AMAP-NAV-05` / `AMAP-NAV-06`）。
+
+## [31] 提交并推送 v1.1.0 发版后文档补记与开发记录收尾 — 2026-12-18
+
+- 动机/来源：发版完成后在文档中补记 `f58c1a5` 与 Release 信息，并补全 `TAKEOVER_LOG.md`。
+- 涉及文件：`project-docs/HANDOFF.md`、`project-docs/README.md`、`project-docs/IMPLEMENTATION_STATUS.md`、`TAKEOVER_LOG.md`。
+- 改动内容：
+  - `HANDOFF.md` 代码基线补 `Tag v1.1.0 = f58c1a5`；`project-docs/README.md` 仓库基线补 `f58c1a5`；`IMPLEMENTATION_STATUS.md` M21 行/标题补 `f58c1a5`，发布同步补推送与 Tag/Release 说明；本地提交 `49ccd02`（`docs: record v1.1.0 release commit and public Release APK upload`，3 文件 +5/-5）并 `git push origin main`（`f58c1a5..49ccd02`）。
+  - `TAKEOVER_LOG.md` 追加第 `[30]`～`[31]` 条后随 `docs: finalize v1.1.0 takeover log` 提交并推送。
+- 发现的问题：无。
+- 验证：`git status -sb` 最终核对 `main...origin/main` 同步；`gh release view v1.1.0` 确认附件 digest 与本地一致；纯文档改动未运行测试（代码侧全量验证结果已记于第 [28]/[29] 条）。
+- 遗留/存疑：无。
