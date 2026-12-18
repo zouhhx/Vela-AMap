@@ -23,7 +23,7 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
-| 版本 | `versionName "1.0.1"` / `versionCode 43`（最新 Tag / Release：`v1.0.1`；历史 `v1.0.0`、`v1.0.0-beta` 永久保留） |
+| 版本 | `versionName "1.0.1"` / `versionCode 43`（最新 Tag / Release：`v1.0.1`；历史 `v1.0.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
 | 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 Tag `v1.0.1`（`fa38b27`，含 M16 搜索排序修复 `251b83c`）；GitHub Release `v1.0.1` 托管 `Velora-AMap-v1.0.1-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
@@ -74,7 +74,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 # 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
-- **发布脚本与不可变发版流程（`D-13` + `D-14`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。自 `v1.0.0 (42)` 起正式版按语义化版本迭代：Bug 修复递增 PATCH（如 `1.0.1`）、向后兼容小功能递增 MINOR（如 `1.1.0`）、不兼容变更新增 MAJOR（如 `2.0.0`），每版 `versionCode` 固定 `+1`；每次发版先递增 `app/build.gradle` 版本号，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release（仅写相对上一版的增量说明 + `Full Changelog` 链接 + SHA-256），历史 Release 与 APK 永久保留不覆盖（`v1.0.0-beta` 保留不动）。
+- **发布脚本与不可变发版流程（`D-13` + `D-14`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。自 `v1.0.0 (42)` 起正式版按语义化版本迭代：Bug 修复递增 PATCH（如 `1.0.1`）、向后兼容小功能递增 MINOR（如 `1.1.0`）、不兼容变更新增 MAJOR（如 `2.0.0`），每版 `versionCode` 固定 `+1`；每次发版先递增 `app/build.gradle` 版本号，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release（仅写相对上一版的增量说明 + `Full Changelog` 链接 + SHA-256），自 `v1.0.0` 起历史 Release 与 APK 永久保留不覆盖（`v1.0.0-beta` Release 已由用户删除，Tag 保留）。
 - **快捷脚本**：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
 - **单测源码隔离铁律**：生产共享单测（含已迁入 `main` 的 `AmapDiagLoggerTest`）放 `app/src/test/`；凡引用 Debug 专属类（`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
 
