@@ -1,8 +1,8 @@
 # Velora AMap 项目文档
 
 > 本目录是 **Velora AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`1.0.1`（`versionCode 43`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-18**（`v1.0.1` 正式版发布：基于 `v1.0.0` + M16 搜索排序/分类附近召回修复，升级版本号至 `1.0.1 / 43`，按 `D-13` 发布独立 Tag `v1.0.1` 与独立 GitHub Release `v1.0.1`，历史版本永久保留）。
+> 当前版本：`1.1.0`（`versionCode 44`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
+> 最后核对时间：**2026-12-18**（`v1.1.0` 正式版发布：基于 `v1.0.1` + M18 到达播报修正与 M19/M20 到达后自动返回主大底图，升级版本号至 `1.1.0 / 44`，按 `D-13` 发布独立 Tag `v1.1.0` 与独立 GitHub Release `v1.1.0`，历史版本永久保留）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -23,8 +23,8 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
-| 版本 | `versionName "1.0.1"` / `versionCode 43`（最新 Tag / Release：`v1.0.1`；历史 `v1.0.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 Tag `v1.0.1`（`fa38b27`，含 M16 搜索排序修复 `251b83c`）；GitHub Release `v1.0.1` 托管 `Velora-AMap-v1.0.1-public.apk` |
+| 版本 | `versionName "1.1.0"` / `versionCode 44`（最新 Tag / Release：`v1.1.0`；历史 `v1.0.0`、`v1.0.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 Tag `v1.1.0`（含 M18 到达播报修正与 M19/M20 到达自动退出）；GitHub Release `v1.1.0` 托管 `Velora-AMap-v1.1.0-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md` |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**398 total / 396 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**388 total / 386 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |

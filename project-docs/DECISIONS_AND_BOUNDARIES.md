@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.0.1`（`versionCode 43`，2026-12-18 更新）。
+> 基线：`1.1.0`（`versionCode 44`，2026-12-18 更新）。
 > 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
