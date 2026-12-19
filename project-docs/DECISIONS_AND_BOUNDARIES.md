@@ -16,6 +16,7 @@
    - **正式 Release 发行策略**：公开包由 `tools/release-apk.ps1` 构建为正式 `release` 变体（`debuggable=false`、16 KB `zipalign -P 16` + 9/9 ELF 校验、零 `ProbeActivity`/模拟器/演示页），仍按产品决策保留内置高德 Key 与 MiMo Key 以支持开箱即用（用户可在设置页覆盖自有 Key）；当前正式版继续沿用既有签名（同一 SHA-1，版本迭代无需更换或补录），若未来主动切换独立 `keystore.properties` 正式签名，**必须先在高德控制台增补一次新 SHA-1**（且老用户需卸载重装）。
 5. **诚实证据纪律**：任何未经对应层级实测的表现一律如实标注【未验证】；编译通过、单测绿、室内模拟 ≠ 实车/真实道路可用；外部 SDK 能力与回调签名必须以实装 AAR/JAR 字节码和官方文档为准，严禁臆测。
 6. **Debug 源码与单测隔离**：`AmapDiagActivity` + `AmapDiagLogger` 已随 Release 化迁入 `app/src/main/.../diag/`（单测位于 `app/src/test/.../diag/`），且保持 `exported="false"`；纯调试探针/模拟器/演示页留在 `app/src/debug/`（`exported="false"`，Release 构型完全剔除），凡依赖 Debug 专属类的单测必须放 `app/src/testDebug/`，不得破坏 `testReleaseUnitTest`。
+7. **跨端问题台账白名单边界**：工作区根目录 `CROSS_END_REGISTRY.md` 是三端唯一允许读写的跨端白名单文件；高德端只更新 AMap 列与关联提交列中的 AMap 部分，不修改 Baidu / Web 列，且不得读取或修改 `Velora-Baidu/`、`Velora-Web/` 等平级目录源码；跨端可复用的根因级问题追加到表尾并将其他端初始标 `待查`，接手或发版前批量核对 `待查` 项；台账内不写密钥、密码、个人绝对路径。
 
 ---
 

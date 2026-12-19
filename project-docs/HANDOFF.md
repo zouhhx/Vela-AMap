@@ -61,6 +61,7 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
    - **`RENDERMODE_WHEN_DIRTY` 瓦片/样式不重绘**：切回 `WHEN_DIRTY` 或写入样式后必须补 `aMap.runOnDrawFrame()`；
    - **路线预览单次 `status == 1` 假就绪**：须经 `moveCamera` 直跳 + 短暂连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 超时兜底 + 尾批脉冲）。
 5. **Debug 单测隔离**：引用 Debug 类的单测一律放 `app/src/testDebug/`，不得放进 `app/src/test/`。
+6. **跨端问题台账**：工作区根目录 `CROSS_END_REGISTRY.md` 是三端唯一允许读写的跨端白名单文件；只维护 AMap 列（及关联提交中的 AMap 部分），不读取/修改 `Velora-Baidu/`、`Velora-Web/` 等平级目录源码，不改 Baidu / Web 列；跨端可复用的根因级问题追加到表尾并将其他端初始标 `待查`，接手或发版前核对 AMap 的 `待查` 项并更新；不写密钥、密码、个人绝对路径。
 
 ---
 
