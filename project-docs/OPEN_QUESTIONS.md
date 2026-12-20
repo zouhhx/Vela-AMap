@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`1.1.0`（`versionCode 44`，2026-12-18 更新）。
+> 基线：`1.1.1`（`versionCode 45`，2026-12-20 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---

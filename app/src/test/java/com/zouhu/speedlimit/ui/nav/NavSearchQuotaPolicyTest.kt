@@ -86,4 +86,9 @@ class NavSearchQuotaPolicyTest {
         // Very narrow screens keep the minimum comfortable card width
         assertEquals(144f, resolveScrollableRouteCardWidthDp(260f), 0.01f)
     }
+
+    @Test
+    fun `category nearby search bound covers highway and suburban distances within AMap 50km circle limit`() {
+        assertTrue(NEARBY_CATEGORY_RADIUS_M in 30_000..50_000)
+    }
 }

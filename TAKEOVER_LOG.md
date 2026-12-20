@@ -74,7 +74,7 @@
 ## [7] 生成复合车道分支高亮模拟图（仅临时文件） — 2026-12-17
 
 - 动机/来源：用户询问能否做出指定三格车道场景的模拟图片以预览分支级高亮观感。
-- 涉及文件：无仓库内文件改动；临时脚本 `C:\Users\ZOUHU\AppData\Local\Temp\opencode\lane_mock.py`、临时图片 `C:\Users\ZOUHU\AppData\Local\Temp\opencode\lane_branch_mock.png`。
+- 涉及文件：无仓库内文件改动；系统临时目录下生成临时脚本 `<temp>/opencode/lane_mock.py` 与临时图片 `<temp>/opencode/lane_branch_mock.png`（未入库）。
 - 改动内容：使用 Python + PIL 按 `LaneGuide.kt` 的路径几何、`Color.kt` 的配色与 `NavHud` 的 `embedded=true` 尺寸参数程序化渲染模拟图：含深色/浅色两套导航车道条（① 左转专用非推荐整格置灰、② 直行专用推荐蓝色胶囊+纯白整支、③ 直行+右转推荐胶囊内直行分支纯白 / 右转分支白色 36% 置灰）及「现在（M14 分支级）vs 旧版（两级整格纯白）」放大对照。
 - 发现的问题：无。
 - 验证：未验证（非真机截图，仅按源码参数程序渲染；已人工查看生成图片）。

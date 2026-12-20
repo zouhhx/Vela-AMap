@@ -3,6 +3,7 @@ package com.zouhu.speedlimit.data.nav
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import com.amap.api.navi.AMapNavi
 import com.amap.api.navi.AMapNaviListener
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Headless AMap navigation source.
@@ -161,7 +163,13 @@ class AmapNavSource : NavSource {
     @Volatile
     private var pendingPlanEndUid: String = ""
     private var planTimeoutRunnable: Runnable? = null
+    // Guarded by main looper + monotonic token so off-main SDK callbacks and manual stop() never race.
+    private val arrivalAutoExitToken = AtomicInteger(0)
     private var arrivalAutoExitRunnable: Runnable? = null
+    private var arrivalMarkedAtMs: Long = 0L
+    private var arrivalDeferredForNativeTts: Boolean = false
+    @Volatile
+    private var voiceEnabledSupplier: () -> Boolean = { true }
 
     @Volatile
     private var lastLocationSpeedKmh: Int = -1
@@ -248,6 +256,7 @@ class AmapNavSource : NavSource {
 
     fun attachVoice(speaker: NavSpeaker, enabled: () -> Boolean) {
         this.speaker = speaker
+        this.voiceEnabledSupplier = enabled
         voiceJob?.cancel()
         nativeTtsDispatcher?.close()
         nativeTtsDispatcher = NativeTtsDispatcher(
@@ -255,6 +264,9 @@ class AmapNavSource : NavSource {
             onSpeakAndWait = { text -> speaker.speakAndWait(text, enabled()) },
             onStopCurrent = { runCatching { speaker.stop() } },
             onBeep = {},
+            onPlayStateChanged = { playing ->
+                if (!playing) onNativeArrivalSpeechSettled()
+            },
         )
         voiceJob = voiceScope.launch {
             // Dedupe strictly by `cue?.key` BEFORE `collectLatest` (mirroring BaiduNavSource):
@@ -269,7 +281,12 @@ class AmapNavSource : NavSource {
                     }
                     NavTrace.log("TTS", "compact cue=${cue.key} text=${cue.text}")
                     runCatching { speaker.stop() }
-                    runCatching { speaker.speak(cue.text, true) }
+                    if (cue.key == ARRIVE_CUE_KEY) {
+                        runCatching { speaker.speakAndWait(cue.text, true) }
+                        onArrivalSpeechSettled()
+                    } else {
+                        runCatching { speaker.speak(cue.text, true) }
+                    }
                 }
         }
     }
@@ -280,6 +297,7 @@ class AmapNavSource : NavSource {
         nativeTtsDispatcher?.close()
         nativeTtsDispatcher = null
         speaker = null
+        voiceEnabledSupplier = { true }
     }
 
     /**
@@ -509,28 +527,100 @@ class AmapNavSource : NavSource {
 
     fun onUserNavGestureStarted() = Unit
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     private fun cancelArrivalAutoExit() {
-        arrivalAutoExitRunnable?.let { mainHandler.removeCallbacks(it) }
-        arrivalAutoExitRunnable = null
+        arrivalAutoExitToken.incrementAndGet()
+        runOnMain {
+            arrivalAutoExitRunnable?.let { mainHandler.removeCallbacks(it) }
+            arrivalAutoExitRunnable = null
+            arrivalMarkedAtMs = 0L
+            arrivalDeferredForNativeTts = false
+        }
     }
 
     /**
-     * Schedule the post-arrival return to the main map from the SDK callback layer (main
-     * looper) instead of Compose, so it still fires while the screen is locked or the app is
-     * backgrounded. The delay leaves room for the arrival banner and TTS announcement to
-     * finish before [stop] tears the navigation session down.
+     * Schedule the post-arrival return to the main map on the main looper (independent of
+     * Compose lifecycle so locked/backgrounded arrivals still settle cleanly), while avoiding
+     * cutting off in-flight MiMo arrival TTS under slow networks:
+     *  - Compact TTS active: arm the safety cap (`ARRIVAL_AUTO_EXIT_MAX_WAIT_MS`) and let
+     *    [onArrivalSpeechSettled] shorten the exit timer to `postTtsHold` once `speakAndWait`
+     *    finishes (preserving at least `ARRIVAL_AUTO_EXIT_DELAY_MS` total banner time).
+     *  - Native TTS / muted: arm `ARRIVAL_AUTO_EXIT_DELAY_MS`, and if native TTS is still
+     *    playing at expiry, defer until playback finishes (bounded by `ARRIVAL_AUTO_EXIT_MAX_WAIT_MS`).
      */
     private fun scheduleArrivalAutoExit() {
-        cancelArrivalAutoExit()
+        val token = arrivalAutoExitToken.incrementAndGet()
+        val expectCompactTts = speaker != null &&
+            voiceEnabled &&
+            voiceEnabledSupplier() &&
+            voiceSource == VoiceConfig.SOURCE_COMPACT
+        val initialDelayMs = resolveInitialArrivalAutoExitDelayMs(expectCompactArrivalTts = expectCompactTts)
+        runOnMain {
+            if (arrivalAutoExitToken.get() != token) return@runOnMain
+            arrivalMarkedAtMs = SystemClock.elapsedRealtime()
+            arrivalDeferredForNativeTts = false
+            postArrivalExitOnMain(token, initialDelayMs)
+        }
+    }
+
+    private fun onArrivalSpeechSettled() {
+        runOnMain {
+            val token = arrivalAutoExitToken.get()
+            if (arrivalMarkedAtMs == 0L ||
+                !shouldAutoExitAfterArrival(guideActive, _active.value, _state.value.arrived)
+            ) {
+                return@runOnMain
+            }
+            val elapsedMs = (SystemClock.elapsedRealtime() - arrivalMarkedAtMs).coerceAtLeast(0L)
+            val delayMs = resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = elapsedMs)
+            postArrivalExitOnMain(token, delayMs)
+        }
+    }
+
+    private fun onNativeArrivalSpeechSettled() {
+        runOnMain {
+            if (!arrivalDeferredForNativeTts) return@runOnMain
+            arrivalDeferredForNativeTts = false
+            onArrivalSpeechSettled()
+        }
+    }
+
+    private fun postArrivalExitOnMain(token: Int, delayMs: Long) {
+        arrivalAutoExitRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             arrivalAutoExitRunnable = null
-            if (shouldAutoExitAfterArrival(guideActive, _active.value, _state.value.arrived)) {
-                NavTrace.log("AMAP_NAV", "arrival auto exit after ${ARRIVAL_AUTO_EXIT_DELAY_MS}ms")
-                stop()
+            if (arrivalAutoExitToken.get() != token) return@Runnable
+            if (!shouldAutoExitAfterArrival(guideActive, _active.value, _state.value.arrived)) {
+                return@Runnable
             }
+            val elapsedMs = if (arrivalMarkedAtMs > 0L) {
+                (SystemClock.elapsedRealtime() - arrivalMarkedAtMs).coerceAtLeast(0L)
+            } else {
+                ARRIVAL_AUTO_EXIT_DELAY_MS
+            }
+            if (shouldDeferArrivalAutoExitForNativeTts(
+                    voiceSource = voiceSource,
+                    nativeTtsPlaying = nativeTtsDispatcher?.isPlaying == true,
+                    elapsedSinceArrivalMs = elapsedMs,
+                )
+            ) {
+                arrivalDeferredForNativeTts = true
+                val remainingCapMs = (ARRIVAL_AUTO_EXIT_MAX_WAIT_MS - elapsedMs).coerceAtLeast(0L)
+                postArrivalExitOnMain(token, remainingCapMs)
+                return@Runnable
+            }
+            NavTrace.log("AMAP_NAV", "arrival auto exit after ${elapsedMs}ms")
+            stop()
         }
         arrivalAutoExitRunnable = runnable
-        mainHandler.postDelayed(runnable, ARRIVAL_AUTO_EXIT_DELAY_MS)
+        mainHandler.postDelayed(runnable, delayMs.coerceAtLeast(0L))
     }
 
     fun stop() {
@@ -857,36 +947,41 @@ class AmapNavSource : NavSource {
         }
 
         override fun onEndEmulatorNavi() {
-            if (!BuildConfig.DEBUG || !guideActive) return
-            NavTrace.log("AMAP_NAV", "onEndEmulatorNavi")
-            _state.update {
-                it.copy(
-                    navState = NavState.ARRIVED,
-                    arrived = true,
-                    speedKmh = 0,
-                    turn = null,
-                    lanes = emptyList(),
-                    camera = null,
-                )
+            if (!BuildConfig.DEBUG) return
+            runOnMain {
+                if (!guideActive) return@runOnMain
+                NavTrace.log("AMAP_NAV", "onEndEmulatorNavi")
+                scheduleArrivalAutoExit()
+                _state.update {
+                    it.copy(
+                        navState = NavState.ARRIVED,
+                        arrived = true,
+                        speedKmh = 0,
+                        turn = null,
+                        lanes = emptyList(),
+                        camera = null,
+                    )
+                }
+                _navInterval.value = CruiseEnforcementSnapshot()
             }
-            _navInterval.value = CruiseEnforcementSnapshot()
-            scheduleArrivalAutoExit()
         }
 
         override fun onArriveDestination() {
-            if (!guideActive) return
-            NavTrace.log("AMAP_NAV", "onArriveDestination")
-            _state.update {
-                it.copy(
-                    navState = NavState.ARRIVED,
-                    arrived = true,
-                    turn = null,
-                    lanes = emptyList(),
-                    camera = null,
-                )
+            runOnMain {
+                if (!guideActive) return@runOnMain
+                NavTrace.log("AMAP_NAV", "onArriveDestination")
+                scheduleArrivalAutoExit()
+                _state.update {
+                    it.copy(
+                        navState = NavState.ARRIVED,
+                        arrived = true,
+                        turn = null,
+                        lanes = emptyList(),
+                        camera = null,
+                    )
+                }
+                _navInterval.value = CruiseEnforcementSnapshot()
             }
-            _navInterval.value = CruiseEnforcementSnapshot()
-            scheduleArrivalAutoExit()
         }
 
         override fun onCalculateRouteFailure(errorInfo: Int) {
@@ -1076,14 +1171,48 @@ class AmapNavSource : NavSource {
         const val EMULATOR_MAX_SPEED_KMH = 150
         internal const val PLAN_TIMEOUT_MS = 15_000L
         internal const val LOCATION_SPEED_FRESH_MS = 2_500L
-        /** Delay after arrival before auto-ending navigation, letting the arrival banner/TTS finish. */
+        /** Minimum banner display delay after arrival when TTS is muted or finishes quickly. */
         internal const val ARRIVAL_AUTO_EXIT_DELAY_MS = 4_000L
+        /** Short calm buffer after arrival TTS finishes speaking before returning to the main map. */
+        internal const val ARRIVAL_POST_TTS_HOLD_MS = 1_500L
+        /** Hard upper bound so offline / slow MiMo TTS never leaves navigation stuck in ARRIVED. */
+        internal const val ARRIVAL_AUTO_EXIT_MAX_WAIT_MS = 10_000L
+        private const val ARRIVE_CUE_KEY = "arrive"
 
         internal fun shouldAutoExitAfterArrival(
             guideActive: Boolean,
             active: Boolean,
             arrived: Boolean,
         ): Boolean = guideActive && active && arrived
+
+        internal fun resolveInitialArrivalAutoExitDelayMs(
+            expectCompactArrivalTts: Boolean,
+        ): Long = if (expectCompactArrivalTts) {
+            ARRIVAL_AUTO_EXIT_MAX_WAIT_MS
+        } else {
+            ARRIVAL_AUTO_EXIT_DELAY_MS
+        }
+
+        internal fun resolvePostArrivalTtsDelayMs(
+            elapsedSinceArrivalMs: Long,
+            minBannerStayMs: Long = ARRIVAL_AUTO_EXIT_DELAY_MS,
+            postTtsHoldMs: Long = ARRIVAL_POST_TTS_HOLD_MS,
+            maxWaitMs: Long = ARRIVAL_AUTO_EXIT_MAX_WAIT_MS,
+        ): Long {
+            val elapsed = elapsedSinceArrivalMs.coerceAtLeast(0L)
+            val desired = maxOf(postTtsHoldMs, minBannerStayMs - elapsed)
+            val remainingBudget = (maxWaitMs - elapsed).coerceAtLeast(0L)
+            return minOf(desired, remainingBudget)
+        }
+
+        internal fun shouldDeferArrivalAutoExitForNativeTts(
+            voiceSource: String,
+            nativeTtsPlaying: Boolean,
+            elapsedSinceArrivalMs: Long,
+            maxWaitMs: Long = ARRIVAL_AUTO_EXIT_MAX_WAIT_MS,
+        ): Boolean = voiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE &&
+            nativeTtsPlaying &&
+            elapsedSinceArrivalMs < maxWaitMs
         private const val EXPECTED_POI_TOLERANCE_M = 80.0
         private const val SNAPPED_ENDPOINT_TOLERANCE_M = 1_500.0
 

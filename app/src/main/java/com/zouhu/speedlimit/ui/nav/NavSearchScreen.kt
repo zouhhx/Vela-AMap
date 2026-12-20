@@ -222,7 +222,13 @@ private val SearchPlaceSaver: Saver<SearchPlace?, String> = Saver(
 
 /** One page is 20 POIs; ShowFields(CHILDREN | NAVI) returns entrance coords & child POIs. */
 private const val POI_PAGE_SIZE = 20
-private const val NEARBY_RADIUS_M = 5_000
+/**
+ * 50 km distance-sorted search bound for category queries (AMap SearchBound max standard circle).
+ * Combined with `setDistanceSort(true)`, urban queries still surface the nearest stations first
+ * while highway/suburban drivers searching "服务区"/"收费站"/"换电站"/"地铁站" beyond 5 km are
+ * never locked out with 0 results — still a single PoiSearchV2 request (zero extra quota).
+ */
+internal const val NEARBY_CATEGORY_RADIUS_M = 50_000
 private const val MAX_CHILDREN_CHIPS = 4
 /** Longer debounce + min length protects AMap personal search quota (5,000/month). */
 private const val SUGGEST_DEBOUNCE_MS = 450L
@@ -411,7 +417,7 @@ fun NavSearchScreen(
             return
         }
         if (nearby && center != null) {
-            searcher.bound = PoiSearchV2.SearchBound(center, NEARBY_RADIUS_M, true)
+            searcher.bound = PoiSearchV2.SearchBound(center, NEARBY_CATEGORY_RADIUS_M, true)
         }
         var timedOut = false
         var completed = false
@@ -430,7 +436,7 @@ fun NavSearchScreen(
                 } else {
                     emptyList()
                 }
-                NavTrace.log("SEARCH", "amap poiV2 q=$q code=$rCode n=${places.size} late=$timedOut")
+                NavTrace.log("SEARCH", "amap poiV2 q=$q nearby=$nearby code=$rCode n=${places.size} late=$timedOut")
                 val quotaErr = isAmapQuotaOrKeyError(rCode)
                 if (!timedOut || places.isNotEmpty() || quotaErr) {
                     publish(seq, SearchRanking.rank(q, places, emptyList()), quotaError = quotaErr)

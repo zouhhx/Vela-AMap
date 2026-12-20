@@ -5,6 +5,7 @@ import com.amap.api.navi.enums.NaviType
 import com.amap.api.navi.enums.PathPlanningStrategy
 import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.service.ServiceHealth
+import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.domain.model.NavPoint
@@ -370,9 +371,65 @@ class AmapNavSourcePolicyTest {
     @Test
     fun `arrival auto exit requires active guided arrived session`() {
         assertEquals(4_000L, AmapNavSource.ARRIVAL_AUTO_EXIT_DELAY_MS)
+        assertEquals(1_500L, AmapNavSource.ARRIVAL_POST_TTS_HOLD_MS)
+        assertEquals(10_000L, AmapNavSource.ARRIVAL_AUTO_EXIT_MAX_WAIT_MS)
         assertTrue(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = true, arrived = true))
         assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = false, active = true, arrived = true))
         assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = false, arrived = true))
         assertFalse(AmapNavSource.shouldAutoExitAfterArrival(guideActive = true, active = true, arrived = false))
+    }
+
+    @Test
+    fun `arrival auto exit waits for compact TTS without cutting speech short or hanging indefinitely`() {
+        assertEquals(
+            AmapNavSource.ARRIVAL_AUTO_EXIT_MAX_WAIT_MS,
+            AmapNavSource.resolveInitialArrivalAutoExitDelayMs(expectCompactArrivalTts = true),
+        )
+        assertEquals(
+            AmapNavSource.ARRIVAL_AUTO_EXIT_DELAY_MS,
+            AmapNavSource.resolveInitialArrivalAutoExitDelayMs(expectCompactArrivalTts = false),
+        )
+        // Fast TTS (1.8s) still preserves the 4s minimum arrival banner stay (2.2s left).
+        assertEquals(2_200L, AmapNavSource.resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = 1_800L))
+        // Offline immediate failure (100ms) exits right at the 4s mark.
+        assertEquals(3_900L, AmapNavSource.resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = 100L))
+        // Slower mobile-network TTS (4.2s) gets the calm 1.5s post-speech hold.
+        assertEquals(1_500L, AmapNavSource.resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = 4_200L))
+        // Very slow TTS (9.2s) is clamped to the 10s hard cap (800ms left).
+        assertEquals(800L, AmapNavSource.resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = 9_200L))
+        // Past hard cap exits immediately.
+        assertEquals(0L, AmapNavSource.resolvePostArrivalTtsDelayMs(elapsedSinceArrivalMs = 10_500L))
+    }
+
+    @Test
+    fun `native arrival TTS defers auto exit only while playing below max cap`() {
+        assertTrue(
+            AmapNavSource.shouldDeferArrivalAutoExitForNativeTts(
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeTtsPlaying = true,
+                elapsedSinceArrivalMs = 4_000L,
+            ),
+        )
+        assertFalse(
+            AmapNavSource.shouldDeferArrivalAutoExitForNativeTts(
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeTtsPlaying = false,
+                elapsedSinceArrivalMs = 4_000L,
+            ),
+        )
+        assertFalse(
+            AmapNavSource.shouldDeferArrivalAutoExitForNativeTts(
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeTtsPlaying = true,
+                elapsedSinceArrivalMs = 10_000L,
+            ),
+        )
+        assertFalse(
+            AmapNavSource.shouldDeferArrivalAutoExitForNativeTts(
+                voiceSource = VoiceConfig.SOURCE_COMPACT,
+                nativeTtsPlaying = true,
+                elapsedSinceArrivalMs = 4_000L,
+            ),
+        )
     }
 }

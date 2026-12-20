@@ -76,15 +76,18 @@ object SearchRanking {
 
     /** Returns true when [query] is a generic nearby-service search rather than a specific place. */
     fun isCategoryQuery(query: String): Boolean {
-        var q = normalize(query)
-        if (q.isEmpty()) return false
+        val core = stripNearbyPrefix(normalize(query))
+        return core.isNotEmpty() && core in CATEGORY_EXACT_TERMS
+    }
+
+    private fun stripNearbyPrefix(normalizedQuery: String): String {
+        if (normalizedQuery.isEmpty()) return ""
         for (prefix in NEARBY_PREFIXES) {
-            if (q.startsWith(prefix) && q.length > prefix.length) {
-                q = q.removePrefix(prefix)
-                break
+            if (normalizedQuery.startsWith(prefix) && normalizedQuery.length > prefix.length) {
+                return normalizedQuery.removePrefix(prefix)
             }
         }
-        return q in CATEGORY_EXACT_TERMS
+        return normalizedQuery
     }
 
     /**
@@ -106,16 +109,19 @@ object SearchRanking {
         val t = normalize(tag)
         val compactName = compact(name)
 
-        // Strip trailing parentheticals like "(东1门)" or "(P2)" to inspect the core suffix too.
+        // Strip trailing parentheticals like "(东1门)" or "(暂未开放)" to inspect the core suffix too.
         val stripped = n.replace(Regex("[（(][^）)]*[）)]$"), "")
+        val compactStripped = compact(stripped)
 
-        if (AUXILIARY_NAME_SUFFIXES.any { n.endsWith(it) || stripped.endsWith(it) || compactName.endsWith(it) }) {
+        if (AUXILIARY_NAME_SUFFIXES.any { n.endsWith(it) || stripped.endsWith(it) || compactName.endsWith(it) || compactStripped.endsWith(it) }) {
             return true
         }
         if (AUXILIARY_NAME_CONTAINS.any { n.contains(it) || compactName.contains(it) }) {
             return true
         }
-        if (NUMBERED_EXIT_SUFFIX.containsMatchIn(compactName)) {
+        if (NUMBERED_EXIT_SUFFIX.containsMatchIn(compactName) ||
+            NUMBERED_EXIT_SUFFIX.containsMatchIn(compactStripped)
+        ) {
             return true
         }
         if (t.isNotEmpty() && AUXILIARY_TAG_KEYWORDS.any { t.contains(it) }) {
@@ -158,11 +164,15 @@ object SearchRanking {
         val merged = mergeCandidates(primary, secondary)
         if (merged.isEmpty()) return emptyList()
 
-        val comparator = if (isCategoryQuery(q)) {
-            // Generic category query (e.g. "健身房", "充电"): relevance tier first, then transit
-            // mode match (metro category excludes bus stops named after the station), then nearest.
-            compareBy<Candidate> { categoryTier(it.place.name, q) }
-                .thenBy { if (isTransitModeMismatch(it.place, q)) 1 else 0 }
+        val coreCategory = stripNearbyPrefix(q)
+        val comparator = if (coreCategory.isNotEmpty() && coreCategory in CATEGORY_EXACT_TERMS) {
+            // Generic category query (e.g. "健身房", "充电", "地铁站"): relevance tier first,
+            // then transit mode match and hub sub-facility demotion (e.g. metro exits / station
+            // parking below main stations, without demoting EV chargers inside parking garages),
+            // then nearest.
+            compareBy<Candidate> { categoryTier(it.place.name, coreCategory) }
+                .thenBy { if (isTransitModeMismatch(it.place, coreCategory)) 1 else 0 }
+                .thenBy { if (isCategorySubFacility(it.place, coreCategory)) 1 else 0 }
                 .thenBy { distanceKey(it.place) }
                 .thenBy { it.sourcePriority }
                 .thenBy { it.primaryRank }
@@ -270,15 +280,36 @@ object SearchRanking {
         val n = compact(place.name)
         val q = compact(query)
         if (n.isEmpty()) return 4
+        // Check transit-mode mismatch BEFORE `auxiliary` so queries containing intent words
+        // like "公交" or "1号口" (which exempt `isAuxiliarySubPlace`) still demote the wrong
+        // transit mode into bucket 5 instead of skipping straight past it.
+        if (isTransitModeMismatch(place, query)) return 5
         val auxiliary = isAuxiliarySubPlace(place.name, place.tag, query)
         return when {
             !auxiliary && n == q -> 0
             !auxiliary && n.contains(q) -> 1
             !auxiliary && q.length >= 2 && q.contains(n) -> 2
             !auxiliary -> 3
-            isTransitModeMismatch(place, query) -> 5
             else -> 4
         }
+    }
+
+    /**
+     * Category-mode sub-facility demotion:
+     *  - For metro hub categories ("地铁" / "地铁站"), demote numbered exits, entrances, and
+     *    station parking lots below main metro stations;
+     *  - For other service categories (e.g. "充电" / "洗车"), avoid demoting legitimate venues
+     *    located inside parking garages (e.g. "万达广场地下停车场充电站"), and only demote
+     *    bare numbered/lettered exits.
+     */
+    private fun isCategorySubFacility(place: SearchPlace, coreCategory: String): Boolean {
+        if (coreCategory == "地铁" || coreCategory == "地铁站") {
+            return isAuxiliarySubPlace(place.name, place.tag, coreCategory)
+        }
+        val n = normalize(place.name)
+        val stripped = n.replace(Regex("[（(][^）)]*[）)]$"), "")
+        return NUMBERED_EXIT_SUFFIX.containsMatchIn(compact(n)) ||
+            NUMBERED_EXIT_SUFFIX.containsMatchIn(compact(stripped))
     }
 
     /**

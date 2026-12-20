@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Velora AMap 真实技术架构
 
-> 基线：`1.1.0`（`versionCode 44`，2026-12-18 更新）。
+> 基线：`1.1.1`（`versionCode 45`，2026-12-20 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -99,7 +99,7 @@ AppGraph（单高德数据主链路）
   - 「总览 ↔ 跟随 / 回正」由 `glideCameraTo` + `interpolateCameraGlide` 以 `520ms / 440ms` VSync 协程驱动，中心坐标按 `2^(-z)` 指数缩放耦合插值，消除高缩放直飞中途空白；单指拖图进入脱离态（`navDetached`），浮现「回正」按钮并配 `6s` 无操作自动回正。
 
 ### 3.4 搜索 V2 与路线预览双确认遮罩
-- **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字：有定位的通用分类词（`SearchRanking.isCategoryQuery` 为真，如「地铁站」「充电」）直接走单次附近 `PoiSearchV2`（`SearchBound(center, 5km, true)` + `setDistanceSort(true)`，替换 Inputtips 不增加请求数），其余词走单次 `Inputtips`；显式提交搜索（分类词同样优先附近范围）或 Inputtips 空结果回退走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）；`SearchRanking` 对分类词按相关性档→地铁/公交模式匹配→距离排序，对具体地点做标点无关匹配并降权停车场/出入口/编号地铁口（`1号口`/`2口`/`A口` 等）/公交站等附属设施及地铁↔公交模式错配。
+- **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字：有定位的通用分类词（`SearchRanking.isCategoryQuery` 为真，如「地铁站」「充电」「服务区」）直接走单次附近 `PoiSearchV2`（`SearchBound(center, 50km, true)` + `setDistanceSort(true)`，替换 Inputtips 不增加请求数且兼顾高速/郊区召回），其余词走单次 `Inputtips`；显式提交搜索（分类词同样优先附近范围）或 Inputtips 空结果回退走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）；`SearchRanking` 对分类词剥离「附近/最近」前缀后按相关性档→地铁/公交模式匹配→子设施（地铁出入口/停车场，不误伤地库充电站）→距离排序，对具体地点前置地铁↔公交模式错配降权并做标点无关匹配与附属设施降权（含尾括号出入口）。
 - **预览遮罩与加速出图**：
   - 打开预览或重选子 POI 时，`AmapNavSource.plan()` 清空旧路线并递增 `previewSessionKey`；`CruiseScreen` 同时将底层主 `MapLayer` 置 `paused = true` 避免双 `GLMapEngine` 竞争；
   - `NavSearchScreen` 由 `resolvePreviewRevealState`（`LOADING / READY / ERROR`）与 `shouldShowPreviewCover`（通过 `rememberUpdatedState` 驱动 `derivedStateOf`，避免闭包捕获旧局部变量导致透明遮罩永不卸载）控制：未就绪前整块 `colors.mapBg` 圆角遮罩盖住地图与路线卡片；淡出归零后彻底卸载遮罩，放开地图手势与路线切换；
@@ -109,6 +109,7 @@ AppGraph（单高德数据主链路）
 ### 3.5 巡航电子狗、导航数据流与语音
 - **互斥与巡航**：`AppGraph` 监听 `SettingsRepository.settings.mapAk`，非空时挂载 `AmapCruiseProvider`；`AmapNaviCoordinator` 串行管理 `startAimlessMode(3)` ↔ `startNavi`，并在进导航前停巡航、退导航后自动恢复巡航。
 - **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 消费 `onNaviInfoUpdate`、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo` 与 `updateIntervalCameraInfo`，汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
-- **语音链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本经 `MimoTtsPrompt`（幂等补齐 `米，` 停顿以打断 `米+左+转` 三连三声粘连，并在 `role="user"` 指令中对转向词追加 `zhuǎn` 第三声提示）路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
-  - **精简播报**：`NavVoiceText` 输出带 `米，` 停顿的短句，`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；
-  - **高德原生**：仅消费双参 `onGetNavigationText(int, String)`（忽略废弃单参），经 `NativeTtsDispatcher` 排队与打断。
+- **语音与到达自动退出链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本经 `MimoTtsPrompt`（幂等补齐 `米，` 停顿以打断 `米+左+转` 三连三声粘连，并在 `role="user"` 指令中对转向词追加 `zhuǎn` 第三声提示）路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
+  - **精简播报**：`NavVoiceText` 输出带 `米，` 停顿的短句（`NavManeuver.ARRIVE` 固定「前方X米，到达目的地」），`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；到达 `arrive` 走 `speakAndWait` 播完后回调收口；
+  - **高德原生**：仅消费双参 `onGetNavigationText(int, String)`（忽略废弃单参），经 `NativeTtsDispatcher` 排队与打断；
+  - **到达自动退出**：`onArriveDestination()` / `onEndEmulatorNavi()` 在主线程收口并用代数令牌（`arrivalAutoExitToken`）调度 `mainHandler` 延迟退出（脱离 Compose 生命周期，锁屏/后台到达同样触发）：等待到达 TTS 播完再留 `1.5s` 缓冲（最短保留 `4s` 横幅、上限 `10s` 硬兜底防弱网/离线卡死），期间手动点「退出」可立即 `stop()` 并取消挂起任务。

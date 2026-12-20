@@ -239,4 +239,51 @@ class SearchRankingTest {
             ranked.map { it.name },
         )
     }
+
+    @Test
+    fun `bus stop and metro exit queries still demote the mismatched transit mode`() {
+        val busCandidates = listOf(
+            place("中医药大学·羊山公园(地铁站)", 1_200, uid = "metro", tag = "地铁站"),
+            place("羊山公园(公交站)", 1_800, uid = "bus", tag = "公交车站"),
+        )
+        assertEquals(
+            "羊山公园(公交站)",
+            SearchRanking.rank("羊山公园公交站", busCandidates, emptyList()).first().name,
+        )
+
+        val exitCandidates = listOf(
+            place("羊山公园地铁站(公交站)", 1_500, uid = "bus", tag = "公交车站"),
+            place("中医药大学·羊山公园地铁站1号口", 1_600, uid = "exit1", tag = "地铁站"),
+        )
+        assertEquals(
+            "中医药大学·羊山公园地铁站1号口",
+            SearchRanking.rank("羊山公园地铁站1号口", exitCandidates, emptyList()).first().name,
+        )
+    }
+
+    @Test
+    fun `metro category demotes numbered exits including parenthesized suffixes without hurting garage chargers`() {
+        assertTrue(SearchRanking.isAuxiliarySubPlace("中医药大学·羊山公园地铁站1号口(暂未开放)", "地铁站", "羊山公园地铁站"))
+        assertTrue(SearchRanking.isAuxiliarySubPlace("新街口地铁站A口(南)", "地铁站", "新街口地铁站"))
+
+        val metroCandidates = listOf(
+            place("羊山公园地铁站1号口", 2_400, uid = "exit1", tag = "地铁站"),
+            place("羊山公园地铁站2号口(暂未开放)", 2_450, uid = "exit2", tag = "地铁站"),
+            place("中医药大学·羊山公园(地铁站)", 2_600, uid = "station", tag = "地铁站"),
+            place("羊山公园地铁站(公交站)", 2_300, uid = "bus", tag = "公交车站"),
+        )
+        val rankedMetro = SearchRanking.rank("附近地铁站", metroCandidates, emptyList())
+        assertEquals("中医药大学·羊山公园(地铁站)", rankedMetro.first().name)
+        assertEquals("羊山公园地铁站(公交站)", rankedMetro.last().name)
+
+        // Charging stations located inside parking garages must NOT be demoted during "充电" search.
+        val chargerCandidates = listOf(
+            place("户外快充充电站", 2_500, uid = "outdoor", tag = "充电站"),
+            place("万达广场地下停车场充电站", 400, uid = "garage", tag = "汽车服务;充电站"),
+        )
+        assertEquals(
+            "万达广场地下停车场充电站",
+            SearchRanking.rank("充电", chargerCandidates, emptyList()).first().name,
+        )
+    }
 }
