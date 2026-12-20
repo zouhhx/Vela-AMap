@@ -119,6 +119,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 | 文档 | 归档内容 |
 |---|---|
 | `archive/AMAP_SDK_RESEARCH.md` | 2026-12-11 首轮高德 SDK 调研与「方案 A 全高德 vs 方案 B 混用」选型论证（已拍板定案，仅作历史背景参考） |
+| `archive/TAKEOVER_LOG.md` | 2026-12-17 ～ 2026-12-19 临时接手期间（`7580edd` 后至 `v1.1.0`）的逐条开发记录（主开发已复核收回并归档，仅作历史备查） |
 
 ### 新会话建议阅读顺序
 
