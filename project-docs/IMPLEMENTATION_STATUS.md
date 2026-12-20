@@ -32,7 +32,7 @@
 | M19 | `a66329d` | 2026-12-18 | 到达后自动返回主大底图：到达态保持 4 秒（`NAV_ARRIVAL_AUTO_EXIT_DELAY_MS = 4000L`，留出到达横幅与 TTS 时间）后自动调用 `navSource.stop()` 结束导航；期间手动退出仍可立即返回 | 【构建 + 单测回归确认】（真机【未验证】） |
 | M20 | `697eda8` | 2026-12-18 | 到达自动退出触发从 `CruiseScreen` 的 `LaunchedEffect` 迁入 `AmapNavSource` 主线程 `Handler` 延迟任务（脱离 Compose 生命周期，锁屏/后台到达仍可触发 `stop()`）；`stop()`/`startGuide()` 取消挂起任务；新增 `shouldAutoExitAfterArrival` 单测 | 【单测 + 构建确认】（真机锁屏/后台到达【未验证】） |
 | M21 | `f58c1a5`（Tag `v1.1.0`） | 2026-12-18 | 发布 `1.1.0 / 44` 正式版本（含 M18 到达播报修正、M19/M20 到达后 4 秒自动返回主大底图与触发点迁出 Compose 生命周期）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.1.0`（历史 `v1.0.0` / `v1.0.1` 永久保留） | 【单测 + Release 校验 + 真机确认（`AMAP-NAV-05`；`AMAP-NAV-06` 待测）】 |
-| M22 | `v1.1.1`（`versionCode 45`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
+| M22 | `a236f45`（Tag `v1.1.1`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
 
 ---
 
@@ -215,12 +215,12 @@
   - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug 9/9 OK（exit 0）；`release-apk.ps1`（`debuggable=false`、16 KB zipalign & ELF 9/9 OK、Manifest 边界通过）；
   - 【真机确认（2026-12-18 用户反馈）】到达播报语料修正 `AMAP-NAV-05` 已验证通过；`v1.1.0` 真机安装复核与 `AMAP-NAV-06` 到达自动退出未单独反馈。
 
-### 2.18 M22：`1.1.1` 独立代码复核修复（搜索半径/排序 + 到达 TTS 协同退出）与文档收口（`v1.1.1`，2026-12-20）
+### 2.18 M22：`1.1.1` 独立代码复核修复（搜索半径/排序 + 到达 TTS 协同退出）与文档收口（`a236f45` / Tag `v1.1.1`，2026-12-20）
 - **背景**：对交接期 `7580edd..0ac08a4` 做主开发独立复核，查出 6 处真实代码隐患（分类词 5 km 硬半径导致高速服务区/郊区搜空、`specificBucket` 错配降权死代码、地铁分类未降权出入口、带尾括号出入口漏匹配、到达 4 秒硬计时易在弱网掐断 MiMo TTS、`arrivalAutoExitRunnable` 缺少主线程收口）以及 `TAKEOVER_LOG.md` 本机路径与多处文档验收口径不一致。
 - **实际改动**：
   - **搜索召回与排序**（`NavSearchScreen.kt`、`SearchRanking.kt`）：`NEARBY_CATEGORY_RADIUS_M` 放宽至 `50_000` m（配合 `setDistanceSort(true)`，仍是单次请求、0 额外配额）；`specificBucket` 将 `isTransitModeMismatch` 移至 `auxiliary` 判定之前修复死代码；分类搜索剥离「附近/最近」前缀做相关性匹配，地铁分类降权编号出入口/停车场且不误伤地库充电站；`NUMBERED_EXIT_SUFFIX` 同步检查去尾括号后的 `compactStripped`；
   - **到达自动退出与 TTS 协同**（`AmapNavSource.kt`）：`onArriveDestination()` / `onEndEmulatorNavi()` 统一收口至主线程并引入 `arrivalAutoExitToken` 防并发竞态；精简播报到达 `arrive` 走 `speakAndWait` 播完后再留 `1.5s` 缓冲（最短 `4s` 横幅停留，上限 `10s` 硬兜底防离线/弱网卡死）；高德原生播报态在到期时若仍在播放则顺延至播完或上限；
-  - **单测、版本与文档收口**：`SearchRankingTest`、`NavSearchQuotaPolicyTest`、`AmapNavSourcePolicyTest` 新增 5 组用例；`app/build.gradle` 升至 `1.1.1 / 45`；脱敏 `TAKEOVER_LOG.md` 第 77 行本机绝对路径，统一 `BUG_TRACKER.md` / `HANDOFF.md` / `IMPLEMENTATION_STATUS.md` / `PRODUCT_REQUIREMENTS.md` / `ARCHITECTURE.md`（含 `CE-002` 复合车道单分支高亮真机确认通过）。
+  - **单测、版本与发布同步**：`SearchRankingTest`、`NavSearchQuotaPolicyTest`、`AmapNavSourcePolicyTest` 新增 5 组用例；`app/build.gradle` 升至 `1.1.1 / 45`；脱敏 `TAKEOVER_LOG.md` 第 77 行本机绝对路径，统一各 `project-docs/` 验收口径（含 `CE-002` 复合车道单分支高亮真机确认通过）；通过 `.\tools\release-apk.ps1` 构建并校验 `Velora-AMap-v1.1.1-public.apk`（`debuggable=false`，SHA-256 `AB5AB0ABD41781753F30242D73CEF4EC7F8F86878F2D7C5587271AFF6157F497`），对 `a236f45` 打独立 Tag `v1.1.1` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.1.1`（Latest，远端 digest 一致），保留历史 `v1.0.0` / `v1.0.1` / `v1.1.0` 不动。
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **403 / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **393 / 391 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；

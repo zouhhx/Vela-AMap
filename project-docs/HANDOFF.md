@@ -2,7 +2,7 @@
 
 > 版本：`1.1.1`（`versionCode 45`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
 > 最后更新：**2026-12-20**
-> 代码基线：`main`（`v1.1.1` 在 `v1.1.0` `f58c1a5` 基础上合入 M22 代码复核修复：分类词附近 `PoiSearchV2` 放宽至 50 km 防高速/郊区搜空、`SearchRanking` 错配降权/地铁分类出入口降权/尾括号出入口修复、到达自动退出主线程安全化与等待 MiMo 到达播报播完再退出并设 10s 上限兜底，同步脱敏 `TAKEOVER_LOG.md` 与文档口径；历史 `v1.0.0` / `v1.0.1` / `v1.1.0` 永久保留）
+> 代码基线：`main`（Tag `v1.1.1` = `a236f45`，在 `v1.1.0` `f58c1a5` 基础上合入 M22 代码复核修复：分类词附近 `PoiSearchV2` 放宽至 50 km 防高速/郊区搜空、`SearchRanking` 错配降权/地铁分类出入口降权/尾括号出入口修复、到达自动退出主线程安全化与等待 MiMo 到达播报播完再退出并设 10s 上限兜底，同步脱敏 `TAKEOVER_LOG.md` 与文档口径；GitHub Release `v1.1.1` 托管 `Velora-AMap-v1.1.1-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
