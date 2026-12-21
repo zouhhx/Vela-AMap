@@ -6,13 +6,13 @@
 
 <br>
 
-[下载 APK](https://github.com/zouhhx/Vela-AMap/releases) · [开发文档](project-docs/) · [正式版 Velora（百度）](https://github.com/zouhhx/Velora-Baidu)
+[下载 APK](https://github.com/zouhhx/Vela-AMap/releases) · [开发文档](project-docs/) · [Vela Baidu（百度SDK版）](https://github.com/zouhhx/Velora-Baidu)
 
 </div>
 
 ---
 
-**Vela AMap** 是 [Vela](https://github.com/zouhhx/Vela-Baidu) 的独立全高德正式版
+**Vela AMap** 是 [Vela Baidu](https://github.com/zouhhx/Vela-Baidu) 的衍生版
 
 ## 能力对比
 
