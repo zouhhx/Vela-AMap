@@ -12,11 +12,11 @@
 
 ---
 
-**Vela AMap** 是 [Velora](https://github.com/zouhhx/Velora-Baidu) 的独立全高德正式版
+**Vela AMap** 是 [Vela](https://github.com/zouhhx/Vela-Baidu) 的独立全高德正式版
 
 ## 能力对比
 
-| 数据项 | 百度（Velora） | 高德（Vela AMap） |
+| 数据项 | 百度（Vela Baidu） | 高德（Vela AMap） |
 |---|---|---|
 | 巡航 · 当前道路限速 | ✅（需单独申请） | ❌ |
 | 巡航 · 测速电子眼（位置 / 距离 / 限速） | ✅ | ✅ |
