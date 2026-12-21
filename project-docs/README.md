@@ -24,7 +24,7 @@
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Vela AMap` |
 | 版本 | `versionName "1.2.0"` / `versionCode 46`（最新 Tag / Release：`v1.2.0`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.2.0`（含 M23 产品更名 `Vela AMap` 与「D · 仪表弧 2.0」新图标）；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk` |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.2.0`（`819e136`，含 M23 产品更名 `Vela AMap` 与「D · 仪表弧 2.0」新图标）；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**403 total / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**393 total / 391 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |

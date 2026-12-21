@@ -2,7 +2,7 @@
 
 > 版本：`1.2.0`（`versionCode 46`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
 > 最后更新：**2026-12-21**
-> 代码基线：`main`（Tag `v1.2.0`，在 `v1.1.1` `a236f45` 基础上完成 M23 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地——固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`，同步单色图标、状态栏图标、应用名/通知标题/设置页链接与发版脚本命名，保留包名/签名/内部标识符与历史 Release 不变；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` 永久保留）
+> 代码基线：`main`（Tag `v1.2.0` = `819e136`，在 `v1.1.1` `a236f45` 基础上完成 M23 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地——固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`，同步单色图标、状态栏图标、应用名/通知标题/设置页链接与发版脚本命名，保留包名/签名/内部标识符与历史 Release 不变；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---

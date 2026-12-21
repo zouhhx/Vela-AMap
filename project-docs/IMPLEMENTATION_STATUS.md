@@ -33,7 +33,7 @@
 | M20 | `697eda8` | 2026-12-18 | 到达自动退出触发从 `CruiseScreen` 的 `LaunchedEffect` 迁入 `AmapNavSource` 主线程 `Handler` 延迟任务（脱离 Compose 生命周期，锁屏/后台到达仍可触发 `stop()`）；`stop()`/`startGuide()` 取消挂起任务；新增 `shouldAutoExitAfterArrival` 单测 | 【单测 + 构建确认】（真机锁屏/后台到达【未验证】） |
 | M21 | `f58c1a5`（Tag `v1.1.0`） | 2026-12-18 | 发布 `1.1.0 / 44` 正式版本（含 M18 到达播报修正、M19/M20 到达后 4 秒自动返回主大底图与触发点迁出 Compose 生命周期）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.1.0`（历史 `v1.0.0` / `v1.0.1` 永久保留） | 【单测 + Release 校验 + 真机确认（`AMAP-NAV-05`；`AMAP-NAV-06` 待测）】 |
 | M22 | `a236f45`（Tag `v1.1.1`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
-| M23 | 待回填（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
+| M23 | `819e136`（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
 
 ---
 
@@ -227,12 +227,12 @@
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】高速/郊区 50 km 分类召回与到达 TTS 播完协同自动退出真机复测（`AMAP-NAV-06`）。
 
-### 2.19 M23：`1.2.0` 产品更名 Vela AMap 与「D · 仪表弧 2.0」新图标发布（Tag `v1.2.0`，2026-12-21）
+### 2.19 M23：`1.2.0` 产品更名 Vela AMap 与「D · 仪表弧 2.0」新图标发布（`819e136` / Tag `v1.2.0`，2026-12-21）
 - **背景**：将全高德正式版产品更名为 **Vela AMap**（GitHub 仓库同步更名为 `zouhhx/Vela-AMap`），并启用全新「D · 仪表弧 2.0」青蓝配色图标以与百度端电光蓝形成明确视觉区分；同时严格保持包名 `com.zouhu.speedlimit.amap`、签名 SHA-1 与内部配置/样式标识符兼容，保障覆盖升级无缝衔接。
 - **实际改动**：
   - **新图标与配色**（`ic_launcher_foreground.xml`、`ic_launcher_background.xml`、`ic_launcher_monochrome.xml`、`ic_stat_velora.xml`、`values/colors.xml`、`values-night/colors.xml`）：108×108 仪表弧前景采用 `aapt:attr` 原生线性渐变（`#0A95B8 → #22C1D6`，淡轨 `#E5F2F5` + 激活弧 + 圆心点），浅/深色下固定纯白底 `#FFFFFF`；同步更新 Android 13+ 单色主题图标与 24×24 纯白状态栏小图标（保留文件名 `ic_stat_velora.xml`）；
   - **展示层、脚本与热文档**（`strings.xml`、`CruiseService.kt`、`SettingsScreen.kt`、`tools/release-apk.ps1`、`build.ps1`、`README.md`、`project-docs/*`）：`app_name` 改为 `Vela AMap`、巡航通知标题改为 `Vela AMap · 巡航中`、设置页关于名称/剪贴板标签与 GitHub 外链同步为 `Vela AMap` / `github.com/zouhhx/Vela-AMap`，构建/发版脚本产物名同步为 `Vela-AMap-v<versionName>-public.apk` 与 `Vela-AMap-preview-debug.apk`；`app/build.gradle` 升至 `1.2.0 / 46`；
-  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.2.0-public.apk`（`debuggable=false`，SHA-256 待回填），本地 `origin` 切至 `https://github.com/zouhhx/Vela-AMap.git`，打独立 Tag `v1.2.0` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.2.0`（Latest），历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` 永久保留。
+  - **发布同步**：通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.2.0-public.apk`（`debuggable=false`，SHA-256 `5C7437E3C50EA8BD3836CBFF667CA2D61DADBF55EDA2EABD044F97174448F7C2`），本地 `origin` 切至 `https://github.com/zouhhx/Vela-AMap.git`，对 `819e136` 打独立 Tag `v1.2.0` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.2.0`（Latest，远端 digest 一致），历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` 永久保留。
 - **验证状态**：
   - 【单测确认】`testDebugUnitTest` **403 / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **393 / 391 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
