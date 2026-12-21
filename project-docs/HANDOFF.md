@@ -1,15 +1,15 @@
-# HANDOFF.md — Velora AMap 开发交接基线
+# HANDOFF.md — Vela AMap 开发交接基线
 
-> 版本：`1.1.1`（`versionCode 45`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）
-> 最后更新：**2026-12-20**
-> 代码基线：`main`（Tag `v1.1.1` = `a236f45`，在 `v1.1.0` `f58c1a5` 基础上合入 M22 代码复核修复：分类词附近 `PoiSearchV2` 放宽至 50 km 防高速/郊区搜空、`SearchRanking` 错配降权/地铁分类出入口降权/尾括号出入口修复、到达自动退出主线程安全化与等待 MiMo 到达播报播完再退出并设 10s 上限兜底，同步脱敏 `TAKEOVER_LOG.md` 与文档口径；GitHub Release `v1.1.1` 托管 `Velora-AMap-v1.1.1-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` 永久保留）
+> 版本：`1.2.0`（`versionCode 46`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
+> 最后更新：**2026-12-21**
+> 代码基线：`main`（Tag `v1.2.0`，在 `v1.1.1` `a236f45` 基础上完成 M23 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地——固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`，同步单色图标、状态栏图标、应用名/通知标题/设置页链接与发版脚本命名，保留包名/签名/内部标识符与历史 Release 不变；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
 
 ## 1. 一句话现状
 
-Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `7fe4efd`（M10）、`e0804d6` → `519e5fd`（M11 公开仓整理与 `v1.0.0-beta` 首发）及 `c1ab9c4`（M12 Release 化收口与红队核实修复）中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、迁入 `main` 的限容脱敏 `AmapDiagActivity`、路线预览双确认中性遮罩、退出夜间导航冻帧两阶段零闪现切换，以及 `debuggable=false` 正式 Release 打包与配额/竞态修复**。
+Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** 的底层迁移，并在 `68dbdc1` → `7fe4efd`（M10）、`e0804d6` → `519e5fd`（M11 公开仓整理与 `v1.0.0-beta` 首发）及 `c1ab9c4`（M12 Release 化收口与红队核实修复）中落地了 **120 FPS 小地图展开/拖动、3 档底图快捷切换、自绘无头导航视觉（宽幅路况色带/已走置灰/3D 转向箭头/车标指南针/3D 建筑）、前瞻中心偏移 + 指数缩放耦合总览滑行、精简语音与车道双回调修复、迁入 `main` 的限容脱敏 `AmapDiagActivity`、路线预览双确认中性遮罩、退出夜间导航冻帧两阶段零闪现切换，以及 `debuggable=false` 正式 Release 打包与配额/竞态修复**。
 其中室内真机可验的核心交互（含冷缓存跨省预览与夜间退导航 4/4 零闪现）已通过实机验收；自 `v1.0.0 (42)` 起高德版正式定调为 **1.0.0 正式版**（`D-14`，后续按 SemVer 迭代）；**所有涉及真实道路行驶/实车定位与高德 `AimlessMode` 巡航电子眼的表现仍为【未验证】**。
 
 ---
@@ -18,7 +18,7 @@ Velora AMap 已完成从百度到**全高德 `11.3.100`** 的底层迁移，并�
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Velora-AMap.git`）；`main` 同步至 Tag `v1.1.1`（正式版 `1.1.1 / 45`，含 M22 搜索半径/排序与到达 TTS 自动退出修复）；GitHub Release `v1.1.1` 托管 `Velora-AMap-v1.1.1-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.2.0`（正式版 `1.2.0 / 46`，含 M23 产品更名 `Vela AMap` 与「D · 仪表弧 2.0」新图标）；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | JVM 单测 | `testDebugUnitTest`：**403 / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**393 / 391 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |

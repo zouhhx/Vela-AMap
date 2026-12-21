@@ -99,7 +99,7 @@ class CruiseService : Service() {
             this, 0, launchIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Velora · 巡航中")
+            .setContentTitle("Vela AMap · 巡航中")
             .setContentText(if (speedKmh != null) "当前车速 $speedKmh km/h" else "限速巡航运行中")
             .setSmallIcon(R.drawable.ic_stat_velora)
             .setContentIntent(pi)

@@ -92,8 +92,8 @@ import com.zouhu.speedlimit.ui.theme.slmPressable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val GITHUB_URL = "https://github.com/zouhhx/Velora-AMap"
-private const val GITHUB_LABEL = "github.com/zouhhx/Velora-AMap"
+private const val GITHUB_URL = "https://github.com/zouhhx/Vela-AMap"
+private const val GITHUB_LABEL = "github.com/zouhhx/Vela-AMap"
 
 /** Taps on the version label needed to reveal the debug-only developer options. */
 private const val DEV_TAP_THRESHOLD = 7
@@ -272,7 +272,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Velora AMap",
+                            text = "Vela AMap",
                             color = colors.text,
                             style = SlmTypography.bodyMedium,
                         )
@@ -799,7 +799,7 @@ private fun SecurityCodeRow(context: Context, toast: SlmToastState) {
                         if (clipboard == null) {
                             toast.show("复制失败：剪贴板不可用")
                         } else {
-                            clipboard.setPrimaryClip(ClipData.newPlainText("Velora signing", copyText))
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Vela AMap signing", copyText))
                             toast.show("安全码已复制")
                         }
                     },

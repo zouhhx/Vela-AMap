@@ -1,15 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 前景：草图 D。一段 270° 开口弧（缺口朝右）+ 圆心点。全部笔画在半径 33 的圆内，任何遮罩都不裁切。 -->
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 前景：D · 仪表弧 2.0（Vela AMap 青蓝 #0A95B8 -> #22C1D6）。圆心 (54.0, 57.0)、r=21.5。 -->
     <path
-        android:pathData="M73.799,73.799 A28.000,28.000 0 1 1 73.799,34.201"
-        android:strokeColor="@color/ic_launcher_fg"
-        android:strokeWidth="8"
+        android:pathData="M38.022,71.386 A21.500,21.500 0 1 1 69.978,71.386"
+        android:strokeColor="#E5F2F5"
+        android:strokeWidth="5.6"
         android:strokeLineCap="round"
         android:fillColor="@android:color/transparent" />
     <path
-        android:pathData="M54.000,54.000 m-9.000,0 a9.000,9.000 0,1 1,18.000 0 a9.000,9.000 0,1 1,-18.000 0"
-        android:fillColor="@color/ic_launcher_fg" />
+        android:pathData="M38.022,71.386 A21.500,21.500 0 1 1 72.620,46.250"
+        android:strokeWidth="5.6"
+        android:strokeLineCap="round"
+        android:fillColor="@android:color/transparent">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="32"
+                android:endX="78"
+                android:endY="74"
+                android:startColor="#0A95B8"
+                android:endColor="#22C1D6" />
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M54.000,57.000 m-4.200,0 a4.200,4.200 0,1 1,8.400 0 a4.200,4.200 0,1 1,-8.400 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="32"
+                android:endX="78"
+                android:endY="74"
+                android:startColor="#0A95B8"
+                android:endColor="#22C1D6" />
+        </aapt:attr>
+    </path>
 </vector>

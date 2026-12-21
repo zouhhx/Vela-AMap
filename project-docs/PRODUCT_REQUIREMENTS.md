@@ -1,13 +1,13 @@
-# PRODUCT_REQUIREMENTS.md — Velora AMap 产品需求与验收状态
+# PRODUCT_REQUIREMENTS.md — Vela AMap 产品需求与验收状态
 
-> 版本基线：`1.1.1`（`versionCode 45`，2026-12-20 更新）。
-> 本文定义 Velora AMap 的产品定位、功能预期行为、与正式版（百度版）的能力差异及当前验收状态；技术实现见 `ARCHITECTURE.md`，SDK 边界与待验证项见 `BUG_TRACKER.md`。
+> 版本基线：`1.2.0`（`versionCode 46`，2026-12-21 更新）。
+> 本文定义 Vela AMap 的产品定位、功能预期行为、与正式版（百度版）的能力差异及当前验收状态；技术实现见 `ARCHITECTURE.md`，SDK 边界与待验证项见 `BUG_TRACKER.md`。
 
 ---
 
 ## 1. 产品定位与核心原则
 
-Velora AMap 是 Velora 的**全高德正式版**独立 Android GPS 限速巡航/测速 App（包名 `com.zouhu.speedlimit.amap`，与百度正式版共存安装），核心目标为**防被拍（明确前方测速电子眼位置、距离、类型与限速数值，以及导航态区间测速与车道引导）**。
+Vela AMap（原 `Velora AMap`）是 Velora 的**全高德正式版**独立 Android GPS 限速巡航/测速 App（包名 `com.zouhu.speedlimit.amap`，与百度正式版共存安装），核心目标为**防被拍（明确前方测速电子眼位置、距离、类型与限速数值，以及导航态区间测速与车道引导）**。
 
 继承自 Velora 的不可违背产品原则：
 - **极简克制**：遵循 `DESIGN_SYSTEM.md`（Apple 式克制、同心圆角、可打断弹簧、`slmFloatingCard` 高不透明悬浮材质），不堆砌解释性小字、注释和冗余弹窗；

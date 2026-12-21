@@ -1,8 +1,8 @@
-# Velora AMap 项目文档
+# Vela AMap 项目文档
 
-> 本目录是 **Velora AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`1.1.1`（`versionCode 45`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Velora AMap`）。
-> 最后核对时间：**2026-12-20**（`v1.1.1` 正式修复版：基于 `v1.1.0` 合入 M22 独立复核 6 处修复——50 km 分类附近召回、`SearchRanking` 错配/出入口/尾括号修复、到达自动退出主线程安全化与 TTS 播完协同，按 `D-13`/`D-14` 发布独立 Tag `v1.1.1` 与独立 GitHub Release `v1.1.1`，历史版本永久保留）。
+> 本目录是 **Vela AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
+> 当前版本：`1.2.0`（`versionCode 46`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）。
+> 最后核对时间：**2026-12-21**（`v1.2.0` 正式功能版：完成产品更名 `Velora AMap → Vela AMap` 与新版「D · 仪表弧 2.0」图标落地——固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`，同步单色主题图标、状态栏图标、应用名/通知标题/设置页链接与发版产物命名 `Vela-AMap-v1.2.0-public.apk`，按 `D-13`/`D-14` 发布独立 Tag `v1.2.0` 与独立 GitHub Release `v1.2.0`，历史版本永久保留）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -10,7 +10,7 @@
 
 ## 1. 项目是什么
 
-**Velora AMap** 是 Velora 的独立高德正式版 Android GPS 限速巡航/测速 App（基于百度正式版 `v3.1.1 / 91d5912` 独立物理切出，独立公开 Git 仓库 `https://github.com/zouhhx/Velora-AMap.git`，与百度正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
+**Vela AMap**（原 `Velora AMap`）是 Velora 的独立高德正式版 Android GPS 限速巡航/测速 App（基于百度正式版 `v3.1.1 / 91d5912` 独立物理切出，独立公开 Git 仓库 `https://github.com/zouhhx/Vela-AMap.git`，与百度正式版 `com.zouhu.speedlimit` 共存安装、数据沙盒完全独立）：
 
 - **全高德链路**：彻底移除百度地图/导航/搜索 SDK、RxJava 1.3.8 与 Glide 4.16.0，统一接入高德一体化合包 `navi-3dmap-location-search` `11.3.100`（9/9 个 `arm64-v8a/*.so` 原生 16 KB 对齐）；
 - **核心产品聚焦**：延续 Velora Apple 式极简克制设计系统（`DESIGN_SYSTEM.md`），坚持**限速对象三分**、**提示与警示彻底划清**（标红与全屏四边红光闪烁唯一依据活跃测速电子眼或区间测速自身限速）、**无超速提示音**、全局外观模式与夜间防眩目联动；
@@ -22,9 +22,9 @@
 
 | 项 | 值 |
 |---|---|
-| 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Velora AMap` |
-| 版本 | `versionName "1.1.1"` / `versionCode 45`（最新 Tag / Release：`v1.1.1`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Velora-AMap.git`；`origin/main` 同步至 Tag `v1.1.1`（`a236f45`，含 M22 搜索半径/排序与到达 TTS 自动退出修复）；GitHub Release `v1.1.1` 托管 `Velora-AMap-v1.1.1-public.apk` |
+| 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Vela AMap` |
+| 版本 | `versionName "1.2.0"` / `versionCode 46`（最新 Tag / Release：`v1.2.0`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.2.0`（含 M23 产品更名 `Vela AMap` 与「D · 仪表弧 2.0」新图标）；GitHub Release `v1.2.0` 托管 `Vela-AMap-v1.2.0-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**403 total / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**393 total / 391 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
@@ -74,7 +74,7 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 # 3. 确认未误改同工作区其他端（检查 Velora-Baidu/ 干净、未改动 Velora-Web/ 与工作区根目录 README.md）
 ```
 
-- **发布脚本与不可变发版流程（`D-13` + `D-14`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Velora-AMap-v<versionName>-public.apk`）。自 `v1.0.0 (42)` 起正式版按语义化版本迭代：Bug 修复递增 PATCH（如 `1.0.1`）、向后兼容小功能递增 MINOR（如 `1.1.0`）、不兼容变更新增 MAJOR（如 `2.0.0`），每版 `versionCode` 固定 `+1`；每次发版先递增 `app/build.gradle` 版本号，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release（仅写相对上一版的增量说明 + `Full Changelog` 链接 + SHA-256），自 `v1.0.0` 起历史 Release 与 APK 永久保留不覆盖（`v1.0.0-beta` Release 已由用户删除，Tag 保留）。
+- **发布脚本与不可变发版流程（`D-13` + `D-14`）**：`.\tools\release-apk.ps1`（一键 `testReleaseUnitTest` + `assembleRelease` + `zipalign -P 16` + `apksigner` + `debuggable=false` / Manifest 边界 / 16 KB ELF 校验，自动按 `app/build.gradle` 中的 `versionName` 产出 `Vela-AMap-v<versionName>-public.apk`）。自 `v1.0.0 (42)` 起正式版按语义化版本迭代：Bug 修复递增 PATCH（如 `1.0.1`）、向后兼容小功能递增 MINOR（如 `1.1.0`）、不兼容变更新增 MAJOR（如 `2.0.0`），每版 `versionCode` 固定 `+1`；每次发版先递增 `app/build.gradle` 版本号，提交代码并打对应 Tag `v<versionName>` 后新建独立 GitHub Release（仅写相对上一版的增量说明 + `Full Changelog` 链接 + SHA-256），自 `v1.0.0` 起历史 Release 与 APK 永久保留不覆盖（`v1.0.0-beta` Release 已由用户删除，Tag 保留）。
 - **快捷脚本**：`.\test.ps1`、`.\build.ps1` 仍可用；安装调试包 `adb install -r app\build\outputs\apk\debug\app-debug.apk`。
 - **单测源码隔离铁律**：生产共享单测（含已迁入 `main` 的 `AmapDiagLoggerTest`）放 `app/src/test/`；凡引用 Debug 专属类（`AmapEmulatorConfig`、`CruiseDemoScenario`、`NavAlertDemoScenario`、`AccelDebugSimulator`）的单测必须放 **`app/src/testDebug/`**，确保 `testReleaseUnitTest` 始终能独立编译通过。
 

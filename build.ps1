@@ -50,7 +50,7 @@ if (-not (Test-Path $apk)) {
 
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$target = Join-Path $dist 'Velora-preview-debug.apk'
+$target = Join-Path $dist 'Vela-AMap-preview-debug.apk'
 Copy-Item $apk $target -Force
 
 Write-Host ''

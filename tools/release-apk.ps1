@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Build, 16 KB zipalign, sign, and verify the public Release APK for Velora AMap.
+    Build, 16 KB zipalign, sign, and verify the public Release APK for Vela AMap.
 
 .DESCRIPTION
     Reads versionName/versionCode from app/build.gradle, runs testReleaseUnitTest (unless
@@ -10,7 +10,7 @@
     and verifies signature, debuggable=false, release manifest component boundaries, and
     16 KB ELF alignment across all arm64-v8a native libraries.
 
-    Produces `<repo-root>\Velora-AMap-v<versionName>-public.apk` (gitignored).
+    Produces `<repo-root>\Vela-AMap-v<versionName>-public.apk` (gitignored).
 #>
 param(
     [switch]$SkipTests,
@@ -32,7 +32,7 @@ if ($gradleText -notmatch 'versionCode\s+(\d+)') {
 }
 $versionCode = $Matches[1]
 
-Write-Host "Building Velora AMap v$versionName (versionCode $versionCode) Release APK..."
+Write-Host "Building Vela AMap v$versionName (versionCode $versionCode) Release APK..."
 
 Push-Location $root
 try {
@@ -92,7 +92,7 @@ if (-not (Test-Path $ksPath)) {
 }
 
 $alignedApk = Join-Path $root 'app\build\outputs\apk\release\app-release-aligned.apk'
-$finalApk = if ($OutPath) { $OutPath } else { Join-Path $root "Velora-AMap-v$versionName-public.apk" }
+$finalApk = if ($OutPath) { $OutPath } else { Join-Path $root "Vela-AMap-v$versionName-public.apk" }
 Remove-Item $alignedApk -ErrorAction SilentlyContinue
 Remove-Item $finalApk -ErrorAction SilentlyContinue
 

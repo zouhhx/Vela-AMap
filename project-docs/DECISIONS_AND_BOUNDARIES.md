@@ -1,7 +1,7 @@
-# DECISIONS_AND_BOUNDARIES.md — Velora AMap 决策、红线与 SDK 坑点库
+# DECISIONS_AND_BOUNDARIES.md — Vela AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.1.1`（`versionCode 45`，2026-12-20 更新）。
-> 本文是 Velora AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
+> 基线：`1.2.0`（`versionCode 46`，2026-12-21 更新）。
+> 本文是 Vela AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
 ---
@@ -9,7 +9,7 @@
 ## 1. 仓库隔离、安全与诚实验证铁律
 
 1. **唯一可修改仓库**：工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`），所有高德版代码与文档改动仅限 `Velora-AMap/`；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 或工作区根目录 `README.md`。
-2. **双开共存独立沙盒**：固定 `applicationId = "com.zouhu.speedlimit.amap"` 与应用名 `Velora AMap`（`namespace` 保持 `com.zouhu.speedlimit`），与正式版 `com.zouhu.speedlimit` 同机共存安装、数据互不覆盖；**不要改包名或签名**，否则高德 Android Key 鉴权失效。
+2. **双开共存独立沙盒**：固定 `applicationId = "com.zouhu.speedlimit.amap"` 与应用名 `Vela AMap`（`namespace` 保持 `com.zouhu.speedlimit`），与正式版 `com.zouhu.speedlimit` 同机共存安装、数据互不覆盖；**不要改包名或签名**，否则高德 Android Key 鉴权失效。
 3. **保护工作区与本地配置**：严禁随意 `git reset --hard` 或 `git clean -x`，务必保留 `.gitignore` 内的 `local.properties`。
 4. **源码零密钥、零绝对路径与公开包策略**：
    - **源码仓铁律（永不妥协）**：`local.properties` 永不入库，Git 源码、文档、提交说明严禁写入真实 Key / AK / 密码或个人本机绝对路径；
@@ -24,7 +24,7 @@
 
 | 编号 | 决策项 | 现行结论 | 状态 |
 |---|---|---|---|
-| **D-01** | 代码隔离方式 | 彻底物理切出为独立公开 Git 仓库 `Velora-AMap/`（远端 `https://github.com/zouhhx/Velora-AMap.git`），与 `Velora-Baidu/`、`Velora-Web/` 平级隔离；手机端 `com.zouhu.speedlimit.amap` 共存安装 | ✅ 已落地 |
+| **D-01** | 代码隔离方式 | 彻底物理切出为独立公开 Git 仓库 `Vela-AMap`（本地目录 `Velora-AMap/`，远端 `https://github.com/zouhhx/Vela-AMap.git`），与 `Velora-Baidu/`、`Velora-Web/` 平级隔离；手机端 `com.zouhu.speedlimit.amap` 共存安装 | ✅ 已落地 |
 | **D-02** | SDK 与数据路线 | **全高德**：移除全部百度 SDK、RxJava 1.3.8、Glide 4.16.0，统一使用高德合包 `navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`（原生 16 KB 对齐） | ✅ 已落地 |
 | **D-03** | 高德 Key 配置 | 个人实名账号绑定 `com.zouhu.speedlimit.amap` + 本机签名 SHA-1，凭据仅存 gitignored `local.properties`（并支持设置页加密覆盖） | ✅ 已配置 |
 | **D-04** | 无头导航架构（无 `AMapNaviView`） | 坚持不挂高德内置 `AMapNaviView`；保留自有单 `TextureMapView` + 自绘导航图层（`AmapNavRouteVisuals`）+ 现有 `NavHud` + MiMo `TtsPlayer`；**严禁重建/条件移除 `TextureMapView`** | ✅ 已落地 |
