@@ -7,6 +7,7 @@ import android.util.Log
 import com.amap.api.location.AMapLocationClient
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.navi.AMapNavi
+import com.amap.api.navi.NaviSetting
 import com.amap.api.navi.enums.AimLessMode
 import com.amap.api.services.core.ServiceSettings
 import com.zouhu.speedlimit.BuildConfig
@@ -56,6 +57,8 @@ object AmapSdk {
             AMapLocationClient.updatePrivacyAgree(app, true)
             AMapLocationClient.setApiKey(key)
 
+            NaviSetting.updatePrivacyShow(app, true, true)
+            NaviSetting.updatePrivacyAgree(app, true)
             AMapNavi.setApiKey(app, key)
             ready = true
             NavTrace.log("AMAP", "sdk initialized version=${runCatching { MapsInitializer.getVersion() }.getOrNull()}")
@@ -140,6 +143,7 @@ object AmapNaviCoordinator {
                     // and routes navigation speech exclusively through MiMo TtsPlayer.
                     runCatching { navi.setUseInnerVoice(false, true) }
                     runCatching { navi.setCameraInfoUpdateEnabled(true) }
+                    runCatching { navi.naviSetting?.setMonitorCameraEnabled(true) }
                     naviInstance = navi
                 }
             }.onFailure { err ->

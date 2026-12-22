@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`1.2.0`（`versionCode 46`，2026-12-21 更新）。
+> 基线：`1.3.0`（`versionCode 47`，2026-12-22 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **AQ-01** | `AmapCruiseProvider` 自由巡航电子眼过期窗口（`STALE_CAMERA_MS = 18s`）与过点淘汰策略 | 🟡 待实车 | 高德 `AimlessMode` 在经过电子眼后是否及时下发空数组或距离归零尚未实车验证；当前以 18 秒无新回调自动过期兜底。关闭条件：实车日志观察通过电子眼后的实际回调行为，决定是否引入类似百度版的本地 `PassedCameraTracker` 或调整超时窗口。 |
 | **AQ-02** | 自由巡航无区间测速均速的长期取舍 | 🟡 待实车 | 自由巡航 `AimlessMode` 缺乏原生完整区间测速推进（导航态原生完整支持）。关闭条件：有车实测高德巡航与导航的区间电子眼回调表现后，评估巡航态是否满足“防被拍”需求，或是否需要利用 `AMapNaviTrafficFacilityInfo` 做轻量辅助。 |
-| **AQ-03** | 高德导航态 `updateCameraInfo` / `updateIntervalCameraInfo` 实车表现与隧道丢星均速行为 | 🟡 待实车 | 已通过 `javap` 确认 `NaviInfo` 无常态道路限速字段、`AMapNaviCameraInfo` 无速度覆盖率字段；室内无法验证真实高速/快速路/隧道场景下的电子眼与原生区间均速准确度。关闭条件：实车导航跑完含固定测速、流动测速与区间测速的路段并核查脱敏后的 `nav-trace.log`。 |
+| **AQ-03** | 高德导航态 `onUpdateNaviSpeedLimitSection` / `updateCameraInfo` / `updateIntervalCameraInfo` 实车表现与隧道丢星均速行为 | 🟡 待实车 | 已通过 `javap` 确认 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 提供路段限速（已接入并仅作静态提示）及 `AMapNaviCameraInfo` 无速度覆盖率字段；室内无法验证真实城市道路/高速/隧道场景下的路段限速、电子眼原始回调字段与原生区间均速准确度。关闭条件：实车导航跑完含限速路段、固定测速、流动测速与区间测速的路段并核查脱敏后的 `nav-trace.log`（`[AMAP_ROUTE]` / `[AMAP_SPD_LIMIT]` / `[AMAP_CAM]` / `[AMAP_ICAM]`）。 |
 
 ---
 

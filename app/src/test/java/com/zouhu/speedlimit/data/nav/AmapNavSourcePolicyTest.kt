@@ -6,13 +6,20 @@ import com.amap.api.navi.enums.PathPlanningStrategy
 import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.service.ServiceHealth
 import com.zouhu.speedlimit.data.tts.VoiceConfig
+import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
+import com.zouhu.speedlimit.domain.engine.NavAlertResolver
+import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.NavCamera
 import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavState
 import com.zouhu.speedlimit.domain.model.NavTurn
 import com.zouhu.speedlimit.domain.model.NavUiState
+import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.provider.amap.AmapCruiseProvider
+import com.zouhu.speedlimit.provider.amap.AmapMappers
+import com.zouhu.speedlimit.provider.amap.AmapNavCamera
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -430,6 +437,108 @@ class AmapNavSourcePolicyTest {
                 nativeTtsPlaying = true,
                 elapsedSinceArrivalMs = 4_000L,
             ),
+        )
+    }
+
+    @Test
+    fun `road speed limit section normalizes zero to null and never triggers overspeed alert`() {
+        assertNull(AmapNavSource.normalizeRoadSpeedLimit(0))
+        assertNull(AmapNavSource.normalizeRoadSpeedLimit(-10))
+        assertEquals(60, AmapNavSource.normalizeRoadSpeedLimit(60))
+
+        // Strict prompt-vs-alert separation: even when driving well over the road limit without
+        // an active speed/interval camera, NavAlertResolver exposes displayRoadLimit only and
+        // never triggers red speed or severe edge glow.
+        val alert = NavAlertResolver.resolve(
+            nav = NavUiState(
+                navState = NavState.TURN,
+                speedKmh = 95,
+                speedLimit = AmapNavSource.normalizeRoadSpeedLimit(60),
+                camera = null,
+            ),
+            cruise = CruiseEnforcementSnapshot(),
+            thresholdPct = 10,
+        )
+        assertEquals(60, alert.displayRoadLimit)
+        assertNull(alert.banner)
+        assertEquals(OverSpeedState.NORMAL, alert.speedOverState)
+        assertFalse(alert.severeAlertActive)
+    }
+
+    @Test
+    fun `route camera summary counts speed, interval, and non-speed cameras without coordinates`() {
+        assertEquals("cams=0", AmapNavSource.summarizeRouteCameras(emptyList()))
+
+        val cams = listOf(
+            AmapNavCamera(AmapMappers.AMAP_CAM_SPEED, 300, 60, 31.30, 120.60),
+            AmapNavCamera(AmapMappers.AMAP_CAM_FLOWSPEED, 500, 0, 31.31, 120.61),
+            AmapNavCamera(AmapMappers.AMAP_CAM_SURVEILLANCE, 200, 80, 31.32, 120.62),
+            AmapNavCamera(AmapMappers.AMAP_CAM_INTERVAL_START, 700, 80, 31.33, 120.63),
+            AmapNavCamera(AmapMappers.AMAP_CAM_TRAFFICLIGHT, 150, 0, 31.34, 120.64),
+        )
+        val summary = AmapNavSource.summarizeRouteCameras(cams)
+        assertEquals("cams=5(spd=3,iv=1,oth=1)", summary)
+        assertFalse(summary.contains("31.3"))
+        assertFalse(summary.contains("120.6"))
+    }
+
+    @Test
+    fun `nav camera trace redacts coordinates, surfaces raw fields, and throttles 1Hz countdown`() {
+        val raw = listOf(
+            AmapNavCamera(AmapMappers.AMAP_CAM_SPEED, 420, 60, 31.2981, 120.5853),
+            AmapNavCamera(AmapMappers.AMAP_CAM_TRAFFICLIGHT, -1, 0, 31.2999, 120.5861),
+        )
+        val selected = AmapMappers.selectNearestNavCamera(raw)
+        val trace = AmapNavSource.formatNavCameraTrace(raw, selected)
+        assertEquals("raw=[0:420:60,2:-1:0] -> sel=SPEED/420m/60", trace)
+        assertFalse(trace.contains("31.29"))
+        assertFalse(trace.contains("120.58"))
+
+        val emptyTrace = AmapNavSource.formatNavCameraTrace(emptyList(), null)
+        assertEquals("raw=[] -> sel=none", emptyTrace)
+
+        val sig = AmapNavSource.buildCameraLogSignature(raw, selected)
+        // First emission always logs; tiny 1Hz delta (<50m) is suppressed; >=50m logs again.
+        assertTrue(AmapNavSource.shouldLogCameraUpdate(null, null, sig, 420))
+        assertFalse(AmapNavSource.shouldLogCameraUpdate(sig, 420, sig, 390))
+        assertTrue(AmapNavSource.shouldLogCameraUpdate(sig, 420, sig, 370))
+        // Any signature change (e.g. camera cleared) logs immediately even with small distance delta.
+        val clearedSig = AmapNavSource.buildCameraLogSignature(emptyList(), null)
+        assertTrue(AmapNavSource.shouldLogCameraUpdate(sig, 370, clearedSig, null))
+    }
+
+    @Test
+    fun `interval camera trace formats approach, inside, and leave states cleanly`() {
+        val approach = AmapNavSource.buildNavIntervalSnapshot(
+            status = CarEnterCameraStatus.UNENTER,
+            startSpeedLimit = 80,
+            endSpeedLimit = null,
+            startDistanceM = 450,
+            endRemainDistanceM = null,
+            endCameraDistanceM = null,
+            endTotalDistanceM = null,
+            endAverageSpeed = null,
+            startAverageSpeed = null,
+        )
+        assertEquals(
+            "status=1 phase=APPROACH lim=80 dist=450m avg=0 vis=false",
+            AmapNavSource.formatIntervalCameraTrace(CarEnterCameraStatus.UNENTER, approach),
+        )
+
+        val inside = AmapNavSource.buildNavIntervalSnapshot(
+            status = CarEnterCameraStatus.ENTER,
+            startSpeedLimit = 80,
+            endSpeedLimit = 80,
+            startDistanceM = 0,
+            endRemainDistanceM = 1_200,
+            endCameraDistanceM = 1_200,
+            endTotalDistanceM = 3_000,
+            endAverageSpeed = 76,
+            startAverageSpeed = null,
+        )
+        assertEquals(
+            "status=2 phase=INSIDE lim=80 dist=1200m avg=76 vis=true",
+            AmapNavSource.formatIntervalCameraTrace(CarEnterCameraStatus.ENTER, inside),
         )
     }
 }

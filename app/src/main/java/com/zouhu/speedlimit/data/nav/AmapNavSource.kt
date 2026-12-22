@@ -1,12 +1,13 @@
 package com.zouhu.speedlimit.data.nav
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.amap.api.navi.AMapNavi
-import com.amap.api.navi.AMapNaviListener
+import com.amap.api.navi.AMapNaviDriveListener
 import com.amap.api.navi.enums.BroadcastMode
 import com.amap.api.navi.enums.CarEnterCameraStatus
 import com.amap.api.navi.enums.NaviType
@@ -16,6 +17,8 @@ import com.amap.api.navi.model.AMapLaneInfo
 import com.amap.api.navi.model.AMapModelCross
 import com.amap.api.navi.model.AMapNaviCameraInfo
 import com.amap.api.navi.model.AMapNaviCross
+import com.amap.api.navi.model.AMapNaviDriveComfort
+import com.amap.api.navi.model.AMapNaviDriveEvent
 import com.amap.api.navi.model.AMapNaviLocation
 import com.amap.api.navi.model.AMapNaviPath
 import com.amap.api.navi.model.AMapNaviRouteNotifyData
@@ -37,8 +40,10 @@ import com.zouhu.speedlimit.data.tts.NavVoiceCue
 import com.zouhu.speedlimit.data.tts.VoiceConfig
 import com.zouhu.speedlimit.data.tts.navVoiceCue
 import com.zouhu.speedlimit.domain.engine.CruiseEnforcementSnapshot
+import com.zouhu.speedlimit.domain.model.CameraType
 import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.IntervalSnapshot
+import com.zouhu.speedlimit.domain.model.NavCamera
 import com.zouhu.speedlimit.domain.model.NavEta
 import com.zouhu.speedlimit.domain.model.NavPoint
 import com.zouhu.speedlimit.domain.model.NavState
@@ -176,6 +181,12 @@ class AmapNavSource : NavSource {
     @Volatile
     private var lastLocationSpeedAtMs: Long = 0L
 
+    private var lastLoggedSpeedLimit: Int? = SPEED_LIMIT_UNLOGGED
+    private var lastCamLogSig: String? = null
+    private var lastCamLogDistM: Int? = null
+    private var lastIcamLogSig: String? = null
+    private var lastIcamLogDistM: Int? = null
+
     @Volatile
     private var guideActive = false
     @Volatile
@@ -213,6 +224,7 @@ class AmapNavSource : NavSource {
             instance.addAMapNaviListener(naviListener)
             instance.setUseInnerVoice(false, true)
             instance.setCameraInfoUpdateEnabled(true)
+            instance.naviSetting?.setMonitorCameraEnabled(true)
             listenerAttached = true
         }.onFailure { err ->
             NavTrace.log("AMAP_NAV", "addAMapNaviListener failed: ${err.javaClass.simpleName}")
@@ -450,6 +462,7 @@ class AmapNavSource : NavSource {
             instance.selectRouteId(selectedId)
             instance.setUseInnerVoice(false, true)
             instance.setCameraInfoUpdateEnabled(true)
+            instance.naviSetting?.setMonitorCameraEnabled(true)
             applyBroadcastMode(instance)
             if (startPlan.emulatorSpeedKmh != null) {
                 instance.setEmulatorNaviSpeed(startPlan.emulatorSpeedKmh)
@@ -461,10 +474,15 @@ class AmapNavSource : NavSource {
         }.getOrDefault(false)
 
         if (ok) {
+            runCatching {
+                instance.setCameraInfoUpdateEnabled(true)
+                instance.naviSetting?.setMonitorCameraEnabled(true)
+            }
             guideActive = true
             emulatorActive = startPlan.naviType == NaviType.EMULATOR
             lastLocationSpeedKmh = -1
             lastLocationSpeedAtMs = 0L
+            resetDiagLogDedupe()
             lastCurStep = 0
             lastCurLink = 0
             lastCurPoint = 0
@@ -490,7 +508,16 @@ class AmapNavSource : NavSource {
             }
             _active.value = true
             _navInterval.value = CruiseEnforcementSnapshot()
-            _state.update { it.copy(navState = NavState.TURN, arrived = false, reroute = false, fullView = false) }
+            _state.update {
+                it.copy(
+                    navState = NavState.TURN,
+                    speedLimit = null,
+                    camera = null,
+                    arrived = false,
+                    reroute = false,
+                    fullView = false,
+                )
+            }
             NavTrace.log(
                 "AMAP_NAV",
                 "startNavi(type=${startPlan.naviType}, emuSpd=${startPlan.emulatorSpeedKmh}) ok routeId=$selectedId",
@@ -636,6 +663,7 @@ class AmapNavSource : NavSource {
         pendingPlanEndUid = ""
         lastLocationSpeedKmh = -1
         lastLocationSpeedAtMs = 0L
+        resetDiagLogDedupe()
         _active.value = false
         _carPose.value = NavCarPose()
         _navInterval.value = CruiseEnforcementSnapshot()
@@ -760,7 +788,23 @@ class AmapNavSource : NavSource {
             val cb = if (hadPlan) pendingPlanCallback else null
             if (hadPlan) pendingPlanCallback = null
             cb?.invoke(routeReady)
-            NavTrace.log("AMAP_ROUTE", "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0}")
+            val firstRouteCams = orderedIds.firstOrNull()?.let { pathsMap[it] }
+                ?.let { runCatching { it.allCameras }.getOrNull() }
+                .orEmpty()
+                .map { c ->
+                    AmapNavCamera(
+                        cameraType = c.cameraType,
+                        distanceM = c.cameraDistance,
+                        speedLimitKmh = c.cameraSpeed,
+                        latitude = 0.0,
+                        longitude = 0.0,
+                    )
+                }
+            NavTrace.log(
+                "AMAP_ROUTE",
+                "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0} " +
+                    summarizeRouteCameras(firstRouteCams),
+            )
         }
     }
 
@@ -833,7 +877,18 @@ class AmapNavSource : NavSource {
         )
     }
 
-    private val naviListener = object : AMapNaviListener {
+    private fun resetDiagLogDedupe() {
+        lastLoggedSpeedLimit = SPEED_LIMIT_UNLOGGED
+        lastCamLogSig = null
+        lastCamLogDistM = null
+        lastIcamLogSig = null
+        lastIcamLogDistM = null
+    }
+
+    // Implements AMapNaviDriveListener (sub-interface of AMapNaviListener) so AMap SDK 11.3.100
+    // delivers road speed-limit section updates (`onUpdateNaviSpeedLimitSection`) alongside
+    // standard guidance, lane, and camera callbacks.
+    private val naviListener = object : AMapNaviDriveListener {
         override fun onInitNaviFailure() {
             mainHandler.post { _status.value = "导航初始化失败" }
         }
@@ -957,6 +1012,7 @@ class AmapNavSource : NavSource {
                         navState = NavState.ARRIVED,
                         arrived = true,
                         speedKmh = 0,
+                        speedLimit = null,
                         turn = null,
                         lanes = emptyList(),
                         camera = null,
@@ -975,6 +1031,7 @@ class AmapNavSource : NavSource {
                     it.copy(
                         navState = NavState.ARRIVED,
                         arrived = true,
+                        speedLimit = null,
                         turn = null,
                         lanes = emptyList(),
                         camera = null,
@@ -1086,6 +1143,13 @@ class AmapNavSource : NavSource {
                 )
             }.orEmpty()
             val nearest = AmapMappers.selectNearestNavCamera(cams)
+            val sig = buildCameraLogSignature(cams, nearest)
+            val dist = nearest?.distanceM ?: cams.firstOrNull()?.distanceM
+            if (shouldLogCameraUpdate(lastCamLogSig, lastCamLogDistM, sig, dist)) {
+                lastCamLogSig = sig
+                lastCamLogDistM = dist
+                NavTrace.log("AMAP_CAM", formatNavCameraTrace(cams, nearest))
+            }
             _state.update { it.copy(camera = nearest) }
         }
 
@@ -1095,7 +1159,7 @@ class AmapNavSource : NavSource {
             status: Int,
         ) {
             if (!guideActive) return
-            _navInterval.value = buildNavIntervalSnapshot(
+            val snapshot = buildNavIntervalSnapshot(
                 status = status,
                 startSpeedLimit = start?.cameraSpeed,
                 endSpeedLimit = end?.cameraSpeed,
@@ -1106,7 +1170,32 @@ class AmapNavSource : NavSource {
                 endAverageSpeed = end?.averageSpeed,
                 startAverageSpeed = start?.averageSpeed,
             )
+            val distM = intervalTraceDistanceM(snapshot)
+            val sig = "$status|${snapshot.interval.phase}|${snapshot.intervalSpeedLimit}|${snapshot.intervalAvgVisible}"
+            if (shouldLogCameraUpdate(lastIcamLogSig, lastIcamLogDistM, sig, distM)) {
+                lastIcamLogSig = sig
+                lastIcamLogDistM = distM
+                NavTrace.log("AMAP_ICAM", formatIntervalCameraTrace(status, snapshot))
+            }
+            _navInterval.value = snapshot
         }
+
+        override fun onUpdateNaviSpeedLimitSection(speed: Int) {
+            if (!guideActive) return
+            val normalized = normalizeRoadSpeedLimit(speed)
+            if (lastLoggedSpeedLimit != normalized) {
+                lastLoggedSpeedLimit = normalized
+                NavTrace.log("AMAP_SPD_LIMIT", "raw=$speed limit=${normalized ?: "null"}")
+            }
+            _state.update { cur ->
+                if (cur.arrived || cur.speedLimit == normalized) cur else cur.copy(speedLimit = normalized)
+            }
+        }
+
+        override fun onUpdateDriveComfort(comfort: AMapNaviDriveComfort?) = Unit
+        override fun onUpdateDriveEvent(event: AMapNaviDriveEvent?) = Unit
+        override fun onManeuverInfoUpdate(iconType: Int, iconBitmap: Bitmap?) = Unit
+        override fun onNextManeuverInfoUpdate(iconType: Int, iconBitmap: Bitmap?) = Unit
 
         override fun onServiceAreaUpdate(infoArray: Array<out AMapServiceAreaInfo>?) = Unit
         override fun showCross(aMapNaviCross: AMapNaviCross?) = Unit
@@ -1178,6 +1267,88 @@ class AmapNavSource : NavSource {
         /** Hard upper bound so offline / slow MiMo TTS never leaves navigation stuck in ARRIVED. */
         internal const val ARRIVAL_AUTO_EXIT_MAX_WAIT_MS = 10_000L
         private const val ARRIVE_CUE_KEY = "arrive"
+        private const val SPEED_LIMIT_UNLOGGED = Int.MIN_VALUE
+        internal const val CAMERA_LOG_DISTANCE_STEP_M = 50
+        private const val MAX_RAW_CAMERA_LOG_ITEMS = 6
+
+        /**
+         * Normalizes AMap `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(speed)`:
+         * positive km/h is exposed strictly as informational current-road limit; 0 or negative
+         * hides the road-limit card ("unknown -> hidden").
+         */
+        internal fun normalizeRoadSpeedLimit(rawSpeedKmh: Int): Int? =
+            rawSpeedKmh.takeIf { it > 0 }
+
+        /**
+         * Redacted summary of `AMapNaviPath.allCameras` (counts only, zero coordinates) for
+         * `[AMAP_ROUTE]` diagnostics.
+         */
+        internal fun summarizeRouteCameras(cameras: List<AmapNavCamera>): String {
+            if (cameras.isEmpty()) return "cams=0"
+            var speedCount = 0
+            var intervalCount = 0
+            var otherCount = 0
+            for (cam in cameras) {
+                val mapped = AmapMappers.mapNavCameraType(cam.cameraType)
+                when {
+                    mapped == CameraType.INTERVAL -> intervalCount++
+                    mapped.isSpeedEnforcement || cam.speedLimitKmh > 0 -> speedCount++
+                    else -> otherCount++
+                }
+            }
+            return "cams=${cameras.size}(spd=$speedCount,iv=$intervalCount,oth=$otherCount)"
+        }
+
+        internal fun buildCameraLogSignature(
+            raw: List<AmapNavCamera>,
+            selected: NavCamera?,
+        ): String {
+            val rawSig = raw.take(MAX_RAW_CAMERA_LOG_ITEMS)
+                .joinToString(",") { "${it.cameraType}:${it.speedLimitKmh}" }
+            val selSig = selected?.let { "${it.type}/${it.limit ?: "-"}" } ?: "none"
+            return "${raw.size}|$rawSig|$selSig"
+        }
+
+        /**
+         * Redacted `[AMAP_CAM]` trace line containing raw SDK `type:dist:spd` tuples (no
+         * coordinates) and the mapped selection result.
+         */
+        internal fun formatNavCameraTrace(
+            raw: List<AmapNavCamera>,
+            selected: NavCamera?,
+        ): String {
+            val shown = raw.take(MAX_RAW_CAMERA_LOG_ITEMS)
+                .joinToString(",") { "${it.cameraType}:${it.distanceM}:${it.speedLimitKmh}" }
+            val overflow = if (raw.size > MAX_RAW_CAMERA_LOG_ITEMS) ",+${raw.size - MAX_RAW_CAMERA_LOG_ITEMS}" else ""
+            val sel = selected?.let { "${it.type}/${it.distanceM}m/${it.limit ?: "-"}" } ?: "none"
+            return "raw=[$shown$overflow] -> sel=$sel"
+        }
+
+        internal fun intervalTraceDistanceM(snapshot: CruiseEnforcementSnapshot): Int = when (snapshot.interval.phase) {
+            IntervalPhase.APPROACH -> snapshot.interval.distanceToStartM.toInt()
+            IntervalPhase.INSIDE -> snapshot.interval.remainingM.toInt()
+            IntervalPhase.NONE -> 0
+        }
+
+        internal fun formatIntervalCameraTrace(
+            status: Int,
+            snapshot: CruiseEnforcementSnapshot,
+        ): String = "status=$status phase=${snapshot.interval.phase} " +
+            "lim=${snapshot.intervalSpeedLimit ?: "-"} " +
+            "dist=${intervalTraceDistanceM(snapshot)}m " +
+            "avg=${snapshot.interval.avgKmh.toInt()} vis=${snapshot.intervalAvgVisible}"
+
+        internal fun shouldLogCameraUpdate(
+            prevSig: String?,
+            prevDistM: Int?,
+            nextSig: String,
+            nextDistM: Int?,
+            distanceStepM: Int = CAMERA_LOG_DISTANCE_STEP_M,
+        ): Boolean {
+            if (prevSig == null || prevSig != nextSig) return true
+            if (prevDistM == null || nextDistM == null) return prevDistM != nextDistM
+            return kotlin.math.abs(nextDistM - prevDistM) >= distanceStepM
+        }
 
         internal fun shouldAutoExitAfterArrival(
             guideActive: Boolean,

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.2.0`（`versionCode 46`，2026-12-21 更新）。
+> 版本基线：`1.3.0`（`versionCode 47`，2026-12-22 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -34,6 +34,7 @@
 | M21 | `f58c1a5`（Tag `v1.1.0`） | 2026-12-18 | 发布 `1.1.0 / 44` 正式版本（含 M18 到达播报修正、M19/M20 到达后 4 秒自动返回主大底图与触发点迁出 Compose 生命周期）；构建校验 Release APK 并按 `D-13` 发布独立 Tag 与独立 GitHub Release `v1.1.0`（历史 `v1.0.0` / `v1.0.1` 永久保留） | 【单测 + Release 校验 + 真机确认（`AMAP-NAV-05`；`AMAP-NAV-06` 待测）】 |
 | M22 | `a236f45`（Tag `v1.1.1`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M23 | `819e136`（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
+| M24 | 待回填（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
 
 ---
 
@@ -237,3 +238,15 @@
   - 【单测确认】`testDebugUnitTest` **403 / 401 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **393 / 391 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】`v1.2.0` 真机覆盖安装后桌面图标、单色主题图标与通知栏小图标视觉复核。
+
+### 2.20 M24：`1.3.0` 导航道路限速接入与电子眼脱敏诊断增强发布（Tag `v1.3.0`，2026-12-22）
+- **背景**：实路 3–5 km 导航反馈全程未见限速提示而顶部车道正常；对照诊断报告与高德 SDK `11.3.100` 字节码查明两大事实：① `AmapNavSource` 仅实现了父接口 `AMapNaviListener`，未实现子接口 `AMapNaviDriveListener`，被 SDK `core.s` 的 `instanceof AMapNaviDriveListener` 直接跳过，导致 `onUpdateNaviSpeedLimitSection(int)` 道路限速永远收不到；② `updateCameraInfo` / `updateIntervalCameraInfo` 与算路 `allCameras` 无诊断日志落盘，形成实路电子眼排查黑盒。
+- **实际改动**：
+  - **接入路段限速回调**（`AmapNavSource.kt`）：`naviListener` 升级实现 `AMapNaviDriveListener`，消费 `onUpdateNaviSpeedLimitSection(speed)`：`> 0` 仅写 `NavUiState.speedLimit` 驱动左下角静态限速牌，`<= 0` 置 `null`（未知即隐藏），在 `startGuide()` / `onArriveDestination()` / `onEndEmulatorNavi()` / `stop()` 清零；严守四条产品铁律（绝不填充电子眼/区间限速、绝不触发标红/红闪/提示音）；
+  - **补齐脱敏诊断日志**（`AmapNavSource.kt`）：无坐标落盘 `[AMAP_ROUTE]` 首路线 `allCameras` 计数、`[AMAP_SPD_LIMIT]` 路段限速变化、`[AMAP_CAM]` 原始 `type:dist:spd` 与筛选结果（50m 节流）、`[AMAP_ICAM]` 区间状态与距离（50m 节流）；保留 `AmapMappers.selectNearestNavCamera` 现有过滤条件不动，待实车日志样本后再评估；
+  - **隐私与开关加固**（`AmapSdk.kt`、`AmapNavSource.kt`）：与地图/搜索/定位同步补齐 `NaviSetting.updatePrivacyShow/Agree`；在 `obtain` / `attachListener` 及 `startNavi` 前后均确保 `setCameraInfoUpdateEnabled(true)` 与 `naviSetting?.setMonitorCameraEnabled(true)`；
+  - **单测、文档与发布同步**：`AmapNavSourcePolicyTest` 新增 4 组用例；修正 `AMAP-BND-03` / `D-10` / `README.md` / `PRODUCT_REQUIREMENTS.md` / `ARCHITECTURE.md` / `OPEN_QUESTIONS.md` 旧口径；`app/build.gradle` 升至 `1.3.0 / 47`；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.0-public.apk`（`debuggable=false`，SHA-256 待回填），打独立 Tag `v1.3.0` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.3.0`（Latest），历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` 永久保留。
+- **验证状态**：
+  - 【字节码 + 单测确认】`testDebugUnitTest` **407 / 405 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **397 / 395 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
+  - 【未验证】真实道路下 `onUpdateNaviSpeedLimitSection` 回调表现与 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 实车日志样本（`AMAP-NAV-04`）。

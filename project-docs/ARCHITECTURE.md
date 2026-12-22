@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Vela AMap 真实技术架构
 
-> 基线：`1.2.0`（`versionCode 46`，2026-12-21 更新）。
+> 基线：`1.3.0`（`versionCode 47`，2026-12-22 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -34,7 +34,7 @@ MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
 AppGraph（单高德数据主链路）
   ├─ LocationRepository ── MultiSourceLocationSource（fused / gps / network + LocationOwnerGate 引用计数）
   ├─ SettingsRepository（DataStore slm_settings + SecretStore EncryptedSharedPreferences）
-  ├─ AmapSdk + AmapNaviCoordinator（三端隐私合规 + Key 注入 + startAimlessMode <-> startNavi 主线程序列化互斥）
+  ├─ AmapSdk + AmapNaviCoordinator（四端隐私合规 + Key 注入 + startAimlessMode <-> startNavi 主线程序列化互斥）
   └─ AmapCruiseProvider（AimlessModeListener -> AmapMappers -> RoadData）
 ```
 
@@ -108,7 +108,7 @@ AppGraph（单高德数据主链路）
 
 ### 3.5 巡航电子狗、导航数据流与语音
 - **互斥与巡航**：`AppGraph` 监听 `SettingsRepository.settings.mapAk`，非空时挂载 `AmapCruiseProvider`；`AmapNaviCoordinator` 串行管理 `startAimlessMode(3)` ↔ `startNavi`，并在进导航前停巡航、退导航后自动恢复巡航。
-- **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 消费 `onNaviInfoUpdate`、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo` 与 `updateIntervalCameraInfo`，汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
+- **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 实现 `AMapNaviDriveListener`，消费 `onNaviInfoUpdate`、`onUpdateNaviSpeedLimitSection(int)`（仅写 `NavUiState.speedLimit`，`<=0` 置 `null`，落盘 `[AMAP_SPD_LIMIT]`）、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo`（落盘脱敏 `[AMAP_CAM]`）与 `updateIntervalCameraInfo`（落盘脱敏 `[AMAP_ICAM]`），算路成功同步记录首条路线电子眼计数（`[AMAP_ROUTE]`），并在 `startNavi` 前后加固 `setCameraInfoUpdateEnabled(true)` / `naviSetting.setMonitorCameraEnabled(true)`，最终汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
 - **语音与到达自动退出链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本经 `MimoTtsPrompt`（幂等补齐 `米，` 停顿以打断 `米+左+转` 三连三声粘连，并在 `role="user"` 指令中对转向词追加 `zhuǎn` 第三声提示）路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
   - **精简播报**：`NavVoiceText` 输出带 `米，` 停顿的短句（`NavManeuver.ARRIVE` 固定「前方X米，到达目的地」），`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；到达 `arrive` 走 `speakAndWait` 播完后回调收口；
   - **高德原生**：仅消费双参 `onGetNavigationText(int, String)`（忽略废弃单参），经 `NativeTtsDispatcher` 排队与打断；
