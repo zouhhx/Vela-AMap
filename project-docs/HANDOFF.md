@@ -2,7 +2,7 @@
 
 > 版本：`1.3.0`（`versionCode 47`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
 > 最后更新：**2026-12-22**
-> 代码基线：`main`（Tag `v1.3.0`，在 `v1.2.0` `819e136` 基础上完成 M24 导航道路限速接入与电子眼诊断增强——`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 仅驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 日志并修正 `AMAP-BND-03` 文档口径；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` 永久保留）
+> 代码基线：`main`（Tag `v1.3.0` = `2115faf`，在 `v1.2.0` `819e136` 基础上完成 M24 导航道路限速接入与电子眼诊断增强——`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 仅驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 日志并修正 `AMAP-BND-03` 文档口径；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
