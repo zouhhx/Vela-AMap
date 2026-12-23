@@ -35,7 +35,7 @@
 | M22 | `a236f45`（Tag `v1.1.1`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M23 | `819e136`（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M24 | `2115faf`（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
-| M25 | Tag `v1.3.1`（`dcbf394` / `df5ff1b`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
+| M25 | `5b3e64c`（Tag `v1.3.1`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本（含 `dcbf394` / `df5ff1b`）：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 
 ---
 
@@ -259,8 +259,8 @@
   - **修复 `CE-011`**（`CruiseScreen.kt`、`SpeedGauge.kt`、`IntervalAvgCircle.kt`、`TrafficLightCapsule.kt`、`MapScreen.kt`）：将 `visible`/`active` 透传至 `SpeedGauge`/`IntervalAvgCircle`/`TrafficLightCapsule` 停转隐藏态无限动画与 250ms ticker（不清空行防收回首帧闪烁）；根部 `CruiseScreen` 改为低频投影 `CruiseShellNavState(route, fullView)`，全量 `navSource.state` 下沉至 `NavHud` 所在 `AnimatedVisibility(visible = navActive)` 内按需订阅；
   - **修复 `CE-013`**（`CruiseScreen.kt`、`LaneGuide.kt`、`CruiseLayoutMetricsTest.kt`）：重构 `resolveCruiseLowerMetrics` 去除 `< 225.dp` 一刀切（仅 `< 170.dp`、`totalSlots >= 3`、`pairAvgAndLight` 或 `showAvg && totalSlots >= 2 && < 210.dp` 进 `COMPACT`），360×780dp 常见直屏单/双非均速组件正常进 `SPACIOUS`；巡航车道卡片三档提升至 `68×58 / 58×50 / 48×42 dp`（极限并发+均速守底 `44×40` / `40×36 dp` 防裁切），非嵌入车道箭头占比提升至 `0.64f`（保留导航嵌入 `0.62f` 与竖屏主速度计固定居中锚定）；
   - **注释、诊断头与文档校准**（`NavAlertResolver.kt`、`CruiseViewModel.kt`、`AmapDiagLogger.kt`、`README.md`、`project-docs/*`）：清理旧百度注释、诊断报告头更名 `Vela AMap Diagnostic Report`、修正 `AMAP-BND-02/03`、`NaviSetting.setMonitorCameraEnabled` 与过时背景描述；
-  - **单测**：`AmapNavSourcePolicyTest`、`MapExpandPolicyTest`、`CruiseLayoutMetricsTest`、`AmapDiagLoggerTest` 新增/更新 5 组用例。
+  - **单测、版本与发布同步**：`AmapNavSourcePolicyTest`、`MapExpandPolicyTest`、`CruiseLayoutMetricsTest`、`AmapDiagLoggerTest` 新增/更新 5 组用例；`app/build.gradle` 升至 `1.3.1 / 48`；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.1-public.apk`（`debuggable=false`，SHA-256 `0145532568125147605CF8108DC589D6965AF8DE3BA5729F3642575F66B0910E`），对 `5b3e64c` 打独立 Tag `v1.3.1` 并推送 `origin/main` + Tag，新建独立 GitHub Release `v1.3.1`（Latest，远端 digest 一致），历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` / `v1.3.0` 永久保留。
 - **验证状态**：
   - 【字节码 + 单测确认】`testDebugUnitTest` **412 / 410 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **402 / 400 passed / 2 skipped / 0 failures**；
-  - 【构建与校验确认】`assembleDebug` 通过；`check_16kb_alignment.py` Debug **9/9 OK**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】真机/实车下 `BroadcastMode.DETAIL` 对限速/电子眼回调表现、`[AMAP_STRUCT]`/`[AMAP_CRUISE_PROBE]`/`[AMAP_CRUISE]` 实路样本及 `CE-011`/`CE-013` 真机验证。

@@ -2,7 +2,7 @@
 
 > 版本：`1.3.1`（`versionCode 48`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
 > 最后更新：**2026-12-23**
-> 代码基线：`main`（Tag `v1.3.1`，在 `v1.3.0` `2115faf` 基础上完成 M25 `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档与巡航车道放大优化，以及注释/诊断头/文档事实校准；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` / `v1.3.0` 永久保留）
+> 代码基线：`main`（Tag `v1.3.1` = `5b3e64c`，在 `v1.3.0` `2115faf` 基础上完成 M25 `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档与巡航车道放大优化，以及注释/诊断头/文档事实校准；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` / `v1.3.0` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
