@@ -1,8 +1,8 @@
 # HANDOFF.md — Vela AMap 开发交接基线
 
-> 版本：`1.3.0`（`versionCode 47`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
-> 最后更新：**2026-12-22**
-> 代码基线：`main`（Tag `v1.3.0` = `2115faf`，在 `v1.2.0` `819e136` 基础上完成 M24 导航道路限速接入与电子眼诊断增强——`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 仅驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 日志并修正 `AMAP-BND-03` 文档口径；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` 永久保留）
+> 版本：`1.3.1`（`versionCode 48`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
+> 最后更新：**2026-12-23**
+> 代码基线：`main`（Tag `v1.3.1`，在 `v1.3.0` `2115faf` 基础上完成 M25 `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档与巡航车道放大优化，以及注释/诊断头/文档事实校准；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk`，历史 `v1.0.0` / `v1.0.1` / `v1.1.0` / `v1.1.1` / `v1.2.0` / `v1.3.0` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -18,7 +18,7 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.0`（正式版 `1.3.0 / 47`，含 M24 导航道路限速接入与电子眼脱敏诊断）；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.1`（正式版 `1.3.1 / 48`，含 M25 `BroadcastMode` 防抑制加固、三处脱敏诊断探针、`CE-011` 与 `CE-013` 修复）；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | JVM 单测 | `testDebugUnitTest`：**412 / 410 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**402 / 400 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |

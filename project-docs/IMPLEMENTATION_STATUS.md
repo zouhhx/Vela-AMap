@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.0`（`versionCode 47`，2026-12-22 更新）。
+> 版本基线：`1.3.1`（`versionCode 48`，2026-12-23 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -35,7 +35,7 @@
 | M22 | `a236f45`（Tag `v1.1.1`） | 2026-12-20 | 独立代码复核修复并发布 `1.1.1 / 45`：分类词附近 `PoiSearchV2` 半径放宽至 50 km 防高速/郊区搜空；`SearchRanking` 前置模式错配降权、地铁分类出入口降权（不误伤地库充电站）、尾括号出入口识别；到达自动退出收口主线程加代数令牌并等待 MiMo 到达 TTS 播完再留 1.5s 缓冲（最短 4s / 上限 10s）；脱敏 `TAKEOVER_LOG.md` 本机路径并统一文档口径 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M23 | `819e136`（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M24 | `2115faf`（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
-| M25 | `dcbf394` + 本地未发版 | 2026-12-23 | `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + 16 KB 校验确认】（真机/实车【未验证】） |
+| M25 | Tag `v1.3.1`（`dcbf394` / `df5ff1b`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 
 ---
 
@@ -252,7 +252,7 @@
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】真实道路下 `onUpdateNaviSpeedLimitSection` 回调表现与 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 实车日志样本（`AMAP-NAV-04`）。
 
-### 2.21 M25：`BroadcastMode` 防抑制加固、三处脱敏诊断探针、`CE-011` 修复与文档校准（2026-12-23）
+### 2.21 M25：`1.3.1` 修复版发布（`BroadcastMode` 防抑制加固、脱敏诊断探针、`CE-011` / `CE-013` 修复与文档校准，2026-12-23）
 - **背景**：全量复核高德 SDK `11.3.100` 字节码与 `v1.3.0` 实路诊断日志发现：① 默认精简播报下 `AmapNavSource` 将底层设为 `BroadcastMode.MUTE` 且退回巡航未重置，存在抑制限速路段/电子眼事件的嫌疑（实则 `setUseInnerVoice(false, true)` 已摘除内置播报器）；② 公开免费的 `getStructuredInfoInRoute/Navi()` 与巡航态 `AMapNaviDriveListener` 回调缺少脱敏探针；③ 核查跨端台账确认 `CE-011` 命中（`CruiseLayer` 离布局常驻后台无限动画/250ms ticker 空转 + 根部订阅 1 Hz 全量 `NavUiState`），`CE-012` 不适用（单 `TextureMapView` 共用唯一 `markerHolder` 原地换图标）。
 - **实际改动**：
   - **`BroadcastMode` 与三处脱敏探针**（`AmapSdk.kt`、`AmapNavSource.kt`、`AmapCruiseProvider.kt`）：新增 `resolveSdkBroadcastMode`（精简/静音均保持 `BroadcastMode.DETAIL`，仅原生简洁/警示走 `CONCISE`）并在 `startAimlessLocked()` 显式恢复 `DETAIL` + `setCameraInfoUpdateEnabled(true)`；新增零坐标脱敏 `[AMAP_STRUCT]`（`summarizeStructuredInfoJson`）、巡航态只读 `[AMAP_CRUISE_PROBE]`、及 `AmapCruiseProvider` 原始 `[AMAP_CRUISE]` `type:dist:spd` 节流日志；

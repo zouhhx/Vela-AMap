@@ -1,8 +1,8 @@
 # Vela AMap 项目文档
 
 > 本目录是 **Vela AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`1.3.0`（`versionCode 47`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）。
-> 最后核对时间：**2026-12-22**（`v1.3.0` 正式功能版：基于 `v1.2.0` 落地 M24 导航态道路限速接入与电子眼诊断增强——`AmapNavSource` 升级实现 `AMapNaviDriveListener` 接入 `onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 日志并修正 `AMAP-BND-03` 文档口径，按 `D-13`/`D-14` 发布独立 Tag `v1.3.0` 与独立 GitHub Release `v1.3.0`，历史版本永久保留）。
+> 当前版本：`1.3.1`（`versionCode 48`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）。
+> 最后核对时间：**2026-12-23**（`v1.3.1` 正式修复版：基于 `v1.3.0` 落地 M25 `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针、`CE-011` 离布局常驻动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与巡航车道放大，以及注释/报告头/文档事实校准，按 `D-13`/`D-14` 发布独立 Tag `v1.3.1` 与独立 GitHub Release `v1.3.1`，历史版本永久保留）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -23,8 +23,8 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Vela AMap` |
-| 版本 | `versionName "1.3.0"` / `versionCode 47`（最新 Tag / Release：`v1.3.0`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.3.0`（`2115faf`，含 M24 导航道路限速接入与电子眼脱敏诊断）；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk` |
+| 版本 | `versionName "1.3.1"` / `versionCode 48`（最新 Tag / Release：`v1.3.1`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.3.1`（含 M25 `BroadcastMode` 防抑制加固、三处脱敏诊断探针、`CE-011` 与 `CE-013` 修复）；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
 | 自动化基线 | `testDebugUnitTest`：**412 total / 410 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**402 total / 400 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
