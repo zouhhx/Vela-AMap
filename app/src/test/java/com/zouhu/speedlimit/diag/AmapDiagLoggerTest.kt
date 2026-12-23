@@ -165,7 +165,7 @@ class AmapDiagLoggerTest {
             diagDir = dir,
             liveSnapshot = "19:00:00.000 [LOC] tier=GOOD",
         )
-        assertTrue(report.contains("Velora AMap Diagnostic Report"))
+        assertTrue(report.contains("Vela AMap Diagnostic Report"))
         assertTrue(report.contains("===== crash.log ====="))
         assertTrue(report.contains("RuntimeException: boom"))
         assertTrue(report.contains("[AMAP_LANE] count=3 rec=1"))

@@ -44,13 +44,13 @@ data class NavAlertBanner(
 
 /** Resolved navigation enforcement & overspeed visual state, shared with home rules. */
 data class NavAlertState(
-    /** Current road speed limit only (Horizon road limit or Navi SDK onSpeedUpdate). */
+    /** Current road speed limit only (AMapNaviDriveListener.onUpdateNaviSpeedLimitSection). */
     val displayRoadLimit: Int? = null,
     /** Top unified card embedded alert row; null when no active camera/interval alert. */
     val banner: NavAlertBanner? = null,
     /** Real-time speed card overspeed state (aligned with [OverspeedDetector]). */
     val speedOverState: OverSpeedState = OverSpeedState.NORMAL,
-    /** True only when INSIDE an interval section with >= 70% speed coverage. */
+    /** True only when INSIDE an interval section with positive AMap native average speed (`D-10`). */
     val intervalAvgVisible: Boolean = false,
     val intervalAvgKmh: Int = 0,
     val intervalAvgState: OverSpeedState = OverSpeedState.NORMAL,
@@ -74,8 +74,8 @@ object NavAlertResolver {
         cruise: CruiseEnforcementSnapshot,
         thresholdPct: Int,
     ): NavAlertState {
-        // Road limit comes only from real current-road sources (Horizon road limit or Navi
-        // SDK onSpeedUpdate), never promoted from a point camera or interval camera limit.
+        // Road limit comes only from real current-road sources (AMapNaviDriveListener
+        // onUpdateNaviSpeedLimitSection), never promoted from a point or interval camera limit.
         val displayRoadLimit = cruise.roadSpeedLimit?.takeIf { it > 0 }
             ?: nav.speedLimit?.takeIf { it > 0 }
         if (nav.arrived) {

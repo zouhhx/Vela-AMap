@@ -37,6 +37,7 @@ fun IntervalAvgCircle(
     limit: Int?,
     modifier: Modifier = Modifier,
     diameter: Dp = 128.dp,
+    animateInfinite: Boolean = true,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
@@ -53,7 +54,7 @@ fun IntervalAvgCircle(
         label = "intervalAvgOver",
     )
     val pulseState = rememberSeverePulseAlpha(
-        active = state == OverSpeedState.SEVERE,
+        active = state == OverSpeedState.SEVERE && animateInfinite,
         label = "avgSevere",
     )
     val numColor by animateColorAsState(

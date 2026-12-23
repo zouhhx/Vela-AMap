@@ -58,7 +58,7 @@ data class CruiseUiState(
     /** Enforcement limit of the active interval section (distinct from current road limit). */
     val intervalLimit: Int? = null,
     val intervalAvg: OverSpeedState = OverSpeedState.NORMAL,
-    /** False when too much of the section had no speed sample (VA-I03/Q-24). */
+    /** False when the active interval section has no valid average speed sample yet. */
     val intervalAvgVisible: Boolean = false,
     val thresholdPct: Int = 10,
     val ttsEnabled: Boolean = true,
@@ -83,7 +83,7 @@ data class CruiseUiState(
     val longitude: Double = 0.0,
     /** Map/navi/search AK for static-image fallback only; redacted in [toString]. */
     val mapAk: String = "",
-    /** Optional Baidu services health for a gentle Settings status. */
+    /** AMap cruise service health for Settings status display. */
     val serviceStatus: ServiceStatus = ServiceStatus(),
     /** Live cruise enforcement snapshot shared with NavHud. */
     val navEnforcement: CruiseEnforcementSnapshot = CruiseEnforcementSnapshot(),

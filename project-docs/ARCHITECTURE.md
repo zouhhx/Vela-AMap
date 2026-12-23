@@ -9,7 +9,7 @@
 
 ```text
 MainActivity (AppCompatActivity + Compose, 全局 appearanceMode)
-  └─ CruiseScreen (ThemePolicy.resolve 联动底图/NavHud/状态栏，根部仅订阅 7 字段 CruiseShellSettings)
+  └─ CruiseScreen (ThemePolicy.resolve 联动底图/NavHud/状态栏，根部仅订阅 7 字段 CruiseShellSettings 与 2 字段 CruiseShellNavState)
       ├─ CruiseViewModel ── combine(AmapCruiseProvider.observeRoadData, LocationRepository, SettingsRepository, ServiceStatusStore)
       ├─ MapTransitionLayer / MapLayerHost (单 TextureMapView 不重建，1:1 GPU 平移 + 零 Offscreen MapFeatherCurtains)
       │    └─ MapScreen / LiveAmapView
@@ -71,7 +71,7 @@ AppGraph（单高德数据主链路）
 ### 3.1 120 FPS 地图展开/收起与事件驱动渲染
 - **统一比例尺**：首页右上角小地图与全屏展开大地图统一固定在 `MAP_DEFAULT_ZOOM = 16.8f`，展开/收起全程 0 LOD 跳变、不触发高德 30 fps 相机缩放动画（仅当用户在展开态平移/缩放/旋转离开后，收起时才平滑回位）。
 - **零 Offscreen 过渡**：`CruiseScreen` 的 `MapTransitionLayer` 以纯 GPU `translationX/Y` 移动 1:1 地图，配合 `MapFeatherCurtains`（背景色线性渐变遮罩，无全屏 `CompositingStrategy.Offscreen` FBO 拷贝）；Android 12+ 边缘模糊仅在主页静止态 `homeSettled` 淡入，且 `isMapEdgeReady` 恒返回 `true`，冷启动绝不阻塞在异步 `getMapScreenShot`。
-- **离布局常驻**：`CruiseLayer` 与 `MapChromeHost`（冷启动 `750ms` 空闲预热）在隐藏态均采用 `layout(0, 0) {}` + `clearAndSetSemantics {}` + `emptyFlow()`，避免首次展开或收起出现 Frame-0 冷组合卡顿。
+- **离布局常驻**：`CruiseLayer` 与 `MapChromeHost`（冷启动 `750ms` 空闲预热）在隐藏态均采用 `layout(0, 0) {}` + `clearAndSetSemantics {}` + `emptyFlow()`，并将 `visible`/`active` 透传至 `SpeedGauge`/`IntervalAvgCircle`/`TrafficLightCapsule` 停转后台无限动画与 250ms 倒计时循环（不清空行防收回首帧闪烁）；根部 `CruiseScreen` 仅订阅低频 `CruiseShellNavState(route, fullView)`，全量 1 Hz `NavUiState` 下沉至 `NavHud` 按需订阅，避免首次展开或收起出现 Frame-0 冷组合卡顿及隐藏态空转。
 - **事件驱动渲染模式**（`MapScreen.shouldUseContinuousMapRender` / `syncRenderMode`）：
   - 仅在 `touchActive || cameraMoving`（交互/导航态）、`cameraAnimating`、`previewSettling`（预览瓦片加载）或 `styleSwitching`（两阶段样式切换）时切至 `RENDERMODE_CONTINUOUSLY` + `setRenderFps(120)`，解除高德默认 40 fps 手势 / 30 fps 滑行上限；
   - 静止后立刻切回 `RENDERMODE_WHEN_DIRTY` + `setRenderFps(-1)`，并补调 `aMap.runOnDrawFrame()` 唤醒刚下载完的远端瓦片。
@@ -108,7 +108,7 @@ AppGraph（单高德数据主链路）
 
 ### 3.5 巡航电子狗、导航数据流与语音
 - **互斥与巡航**：`AppGraph` 监听 `SettingsRepository.settings.mapAk`，非空时挂载 `AmapCruiseProvider`；`AmapNaviCoordinator` 串行管理 `startAimlessMode(3)` ↔ `startNavi`，并在进导航前停巡航、退导航后自动恢复巡航。
-- **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期；导航态 `AmapNavSource` 实现 `AMapNaviDriveListener`，消费 `onNaviInfoUpdate`、`onUpdateNaviSpeedLimitSection(int)`（仅写 `NavUiState.speedLimit`，`<=0` 置 `null`，落盘 `[AMAP_SPD_LIMIT]`）、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo`（落盘脱敏 `[AMAP_CAM]`）与 `updateIntervalCameraInfo`（落盘脱敏 `[AMAP_ICAM]`），算路成功同步记录首条路线电子眼计数（`[AMAP_ROUTE]`），并在 `startNavi` 前后加固 `setCameraInfoUpdateEnabled(true)` / `naviSetting.setMonitorCameraEnabled(true)`，最终汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
+- **限速、车道与警示**：`AmapCruiseProvider` 通过 `AmapMappers.buildAimlessRoadData` 只写 `cameraSpeedLimit`（`RoadData.speedLimit` 恒 `null`），18 秒无新回调自动过期，并落盘脱敏原始 `[AMAP_CRUISE]` `type:dist:spd` 节流日志；导航态 `AmapNavSource` 实现 `AMapNaviDriveListener`，消费 `onNaviInfoUpdate`、`onUpdateNaviSpeedLimitSection(int)`（仅写 `NavUiState.speedLimit`，`<=0` 置 `null`，落盘 `[AMAP_SPD_LIMIT]`）、`showLaneInfo(AMapLaneInfo)`（忽略废弃三参；`AmapMappers.mapAmapLanes` 将 `frontLane` 交集映射至 `NavLane.recommendedDirections`，由 `LaneGuide` 做复合车道两层叠绘——推荐分支纯白、非推荐分支淡灰，且 `FORK_BOTH` 三向箭头采用 `1.28:1` 宽画布与高锚定描边；`hideLaneInfo` 落盘 `AMAP_LANE hide`）、`updateCameraInfo`（落盘脱敏 `[AMAP_CAM]`）与 `updateIntervalCameraInfo`（落盘脱敏 `[AMAP_ICAM]`），算路成功与首次引导同步采集脱敏 `[AMAP_STRUCT]`（`getStructuredInfoInRoute/Navi`）与首路线电子眼计数（`[AMAP_ROUTE]`），巡航态下非引导回调仅做只读 `[AMAP_CRUISE_PROBE]` 证伪落盘不改 UI；启动导航与巡航时通过 `setCameraInfoUpdateEnabled(true)`（原生 `setTTSCameraIsOpen(true)`）及非静音 `BroadcastMode.DETAIL`（配合 `setUseInnerVoice(false, true)` 关闭内置发声）避免底层静默抑制事件，最终汇总至 `NavAlertResolver` 统一输出超速状态与 `SevereEdgeGlow`。
 - **语音与到达自动退出链路**：`AmapNavSource` 全程禁用高德内置发声（`setUseInnerVoice(false, true)`），所有文本经 `MimoTtsPrompt`（幂等补齐 `米，` 停顿以打断 `米+左+转` 三连三声粘连，并在 `role="user"` 指令中对转向词追加 `zhuǎn` 第三声提示）路由到 MiMo `TtsPlayer`（独立于 Activity 生命周期，支持锁屏/后台播报）：
   - **精简播报**：`NavVoiceText` 输出带 `米，` 停顿的短句（`NavManeuver.ARRIVE` 固定「前方X米，到达目的地」），`compactVoiceCueFlow` 先按 `cue?.key` 去重再 `collectLatest`，避免 1 Hz 距离刷新取消在途 HTTPS 合成；到达 `arrive` 走 `speakAndWait` 播完后回调收口；
   - **高德原生**：仅消费双参 `onGetNavigationText(int, String)`（忽略废弃单参），经 `NativeTtsDispatcher` 排队与打断；

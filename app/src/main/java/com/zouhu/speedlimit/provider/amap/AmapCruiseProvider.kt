@@ -55,6 +55,8 @@ class AmapCruiseProvider(
     private var closed = false
     @Volatile
     private var lastCameraUpdateMs = 0L
+    private var lastTraceSig: String? = null
+    private var lastTraceDistM: Int? = null
 
     private val listener = object : AimlessModeListener {
         override fun onUpdateTrafficFacility(infos: Array<out AMapNaviTrafficFacilityInfo>?) {
@@ -99,6 +101,8 @@ class AmapCruiseProvider(
 
     private fun clearCruiseSnapshot() {
         lastCameraUpdateMs = 0L
+        lastTraceSig = null
+        lastTraceDistM = null
         if (_road.value.isValid || _road.value.cameraAhead || _road.value.cameras.isNotEmpty()) {
             _road.value = RoadData()
         }
@@ -108,14 +112,14 @@ class AmapCruiseProvider(
         if (closed || !cruiseActive || AmapNaviCoordinator.isNavRunning) return
         val now = clock()
         if (raw.isNullOrEmpty()) {
+            logCruiseTrace(source = source, rawFacilities = emptyList(), mapped = null, cleared = source == "camera" && _road.value.cameraAhead)
             // Only clear if an explicit empty camera list arrives from the camera callback.
             if (source == "camera" && _road.value.cameraAhead) {
                 _road.value = RoadData(timestampMs = now, isValid = false)
             }
             return
         }
-        val facilities = raw.mapNotNull { info ->
-            if (info.distance < 0) return@mapNotNull null
+        val rawFacilities = raw.map { info ->
             AmapTrafficFacility(
                 broadcastType = info.broadcastType,
                 distanceM = info.distance,
@@ -124,9 +128,11 @@ class AmapCruiseProvider(
                 longitude = info.coorX,
             )
         }
+        val facilities = rawFacilities.filter { it.distanceM >= 0 }
         val next = AmapMappers.buildAimlessRoadData(facilities, now)
         // Avoid wiping an active camera snapshot with a non-camera facility callback (e.g. tunnel).
         if (source == "facility" && !next.cameraAhead && _road.value.cameraAhead && now - lastCameraUpdateMs < STALE_CAMERA_MS) {
+            logCruiseTrace(source = source, rawFacilities = rawFacilities, mapped = next, cleared = false)
             return
         }
         if (next.cameraAhead) {
@@ -134,10 +140,24 @@ class AmapCruiseProvider(
         }
         _road.value = next
         statusSink.update { it.copy(cruise = ServiceHealth.ACTIVE) }
+        logCruiseTrace(source = source, rawFacilities = rawFacilities, mapped = next, cleared = false)
+    }
+
+    private fun logCruiseTrace(
+        source: String,
+        rawFacilities: List<AmapTrafficFacility>,
+        mapped: RoadData?,
+        cleared: Boolean,
+    ) {
+        val sig = buildCruiseTraceSignature(source, rawFacilities, mapped, cleared)
+        val distM = mapped?.takeIf { it.cameraAhead }?.distanceToCameraM?.toInt()
+            ?: rawFacilities.firstOrNull()?.distanceM
+        if (!shouldLogCruiseTrace(lastTraceSig, lastTraceDistM, sig, distM)) return
+        lastTraceSig = sig
+        lastTraceDistM = distM
         NavTrace.log(
             "AMAP_CRUISE",
-            "src=$source count=${facilities.size} ahead=${next.cameraAhead} " +
-                "limit=${next.cameraSpeedLimit} dist=${next.distanceToCameraM.toInt()}",
+            formatCruiseFacilityTrace(source, rawFacilities, mapped, cleared),
         )
     }
 
@@ -247,6 +267,55 @@ class AmapCruiseProvider(
 
     companion object {
         private const val STALE_CAMERA_MS = 18_000L
+        internal const val CRUISE_TRACE_DISTANCE_STEP_M = 50
+        private const val MAX_RAW_FACILITY_LOG_ITEMS = 6
+
+        internal fun buildCruiseTraceSignature(
+            source: String,
+            raw: List<AmapTrafficFacility>,
+            mapped: RoadData?,
+            cleared: Boolean,
+        ): String {
+            val rawSig = raw.take(MAX_RAW_FACILITY_LOG_ITEMS)
+                .joinToString(",") { "${it.broadcastType}:${it.limitSpeedKmh}" }
+            val mappedSig = mapped?.let { "${it.cameraAhead}/${it.cameraType}/${it.cameraSpeedLimit ?: "-"}" }
+                ?: if (cleared) "cleared" else "empty"
+            return "$source|${raw.size}|$rawSig|$mappedSig"
+        }
+
+        internal fun shouldLogCruiseTrace(
+            prevSig: String?,
+            prevDistM: Int?,
+            nextSig: String,
+            nextDistM: Int?,
+            distanceStepM: Int = CRUISE_TRACE_DISTANCE_STEP_M,
+        ): Boolean {
+            if (prevSig == null || prevSig != nextSig) return true
+            if (prevDistM == null || nextDistM == null) return prevDistM != nextDistM
+            return kotlin.math.abs(nextDistM - prevDistM) >= distanceStepM
+        }
+
+        /**
+         * Redacted AimlessMode trace line containing raw SDK `type:dist:spd` tuples (zero
+         * coordinates) alongside the mapped cruise selection result.
+         */
+        internal fun formatCruiseFacilityTrace(
+            source: String,
+            raw: List<AmapTrafficFacility>,
+            mapped: RoadData?,
+            cleared: Boolean,
+        ): String {
+            val shown = raw.take(MAX_RAW_FACILITY_LOG_ITEMS)
+                .joinToString(",") { "${it.broadcastType}:${it.distanceM}:${it.limitSpeedKmh}" }
+            val overflow = if (raw.size > MAX_RAW_FACILITY_LOG_ITEMS) ",+${raw.size - MAX_RAW_FACILITY_LOG_ITEMS}" else ""
+            val sel = when {
+                mapped != null && mapped.cameraAhead ->
+                    "ahead=true/${mapped.cameraType}/${mapped.distanceToCameraM.toInt()}m/${mapped.cameraSpeedLimit ?: "-"}"
+                cleared -> "cleared"
+                else -> "ahead=false"
+            }
+            return "src=$source raw=[$shown$overflow] -> $sel"
+        }
 
         internal fun resolveCruiseHealth(
             sdkAvailable: Boolean,

@@ -145,7 +145,7 @@ class AmapDiagLogger(
             liveSnapshot: String = "",
             maxSectionChars: Int = 120_000,
         ): String = buildString {
-            appendLine("Velora AMap Diagnostic Report")
+            appendLine("Vela AMap Diagnostic Report")
             headerLines.forEach { appendLine(SecretRedaction.redact(it)) }
             appendLine()
 

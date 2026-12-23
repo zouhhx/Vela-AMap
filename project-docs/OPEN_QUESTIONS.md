@@ -11,7 +11,7 @@
 |---|---|---|---|
 | **AQ-01** | `AmapCruiseProvider` 自由巡航电子眼过期窗口（`STALE_CAMERA_MS = 18s`）与过点淘汰策略 | 🟡 待实车 | 高德 `AimlessMode` 在经过电子眼后是否及时下发空数组或距离归零尚未实车验证；当前以 18 秒无新回调自动过期兜底。关闭条件：实车日志观察通过电子眼后的实际回调行为，决定是否引入类似百度版的本地 `PassedCameraTracker` 或调整超时窗口。 |
 | **AQ-02** | 自由巡航无区间测速均速的长期取舍 | 🟡 待实车 | 自由巡航 `AimlessMode` 缺乏原生完整区间测速推进（导航态原生完整支持）。关闭条件：有车实测高德巡航与导航的区间电子眼回调表现后，评估巡航态是否满足“防被拍”需求，或是否需要利用 `AMapNaviTrafficFacilityInfo` 做轻量辅助。 |
-| **AQ-03** | 高德导航态 `onUpdateNaviSpeedLimitSection` / `updateCameraInfo` / `updateIntervalCameraInfo` 实车表现与隧道丢星均速行为 | 🟡 待实车 | 已通过 `javap` 确认 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 提供路段限速（已接入并仅作静态提示）及 `AMapNaviCameraInfo` 无速度覆盖率字段；室内无法验证真实城市道路/高速/隧道场景下的路段限速、电子眼原始回调字段与原生区间均速准确度。关闭条件：实车导航跑完含限速路段、固定测速、流动测速与区间测速的路段并核查脱敏后的 `nav-trace.log`（`[AMAP_ROUTE]` / `[AMAP_SPD_LIMIT]` / `[AMAP_CAM]` / `[AMAP_ICAM]`）。 |
+| **AQ-03** | 高德导航态 `onUpdateNaviSpeedLimitSection` / `updateCameraInfo` / `updateIntervalCameraInfo` 实车表现与隧道丢星均速行为 | 🟡 待实车 | 已通过 `javap` 确认 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 提供路段限速事件（已接入并仅作静态提示）、`AMapNaviCameraInfo` 无速度覆盖率字段，并解除精简/巡航态底层 `BroadcastMode.MUTE` 潜在抑制且补齐 `[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]` 脱敏探针；室内无法验证真实城市道路/高速/隧道场景下的路段限速、电子眼原始回调字段与原生区间均速准确度。关闭条件：实车导航跑完含限速路段、固定测速、流动测速与区间测速的路段并核查脱敏后的 `nav-trace.log`（`[AMAP_ROUTE]` / `[AMAP_STRUCT]` / `[AMAP_SPD_LIMIT]` / `[AMAP_CAM]` / `[AMAP_ICAM]` / `[AMAP_CRUISE]` / `[AMAP_CRUISE_PROBE]`）。 |
 
 ---
 

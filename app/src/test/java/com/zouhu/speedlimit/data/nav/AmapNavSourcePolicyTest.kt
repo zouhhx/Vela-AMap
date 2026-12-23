@@ -1,5 +1,6 @@
 package com.zouhu.speedlimit.data.nav
 
+import com.amap.api.navi.enums.BroadcastMode
 import com.amap.api.navi.enums.CarEnterCameraStatus
 import com.amap.api.navi.enums.NaviType
 import com.amap.api.navi.enums.PathPlanningStrategy
@@ -20,6 +21,7 @@ import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.provider.amap.AmapCruiseProvider
 import com.zouhu.speedlimit.provider.amap.AmapMappers
 import com.zouhu.speedlimit.provider.amap.AmapNavCamera
+import com.zouhu.speedlimit.provider.amap.AmapTrafficFacility
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -540,5 +542,119 @@ class AmapNavSourcePolicyTest {
             "status=2 phase=INSIDE lim=80 dist=1200m avg=76 vis=true",
             AmapNavSource.formatIntervalCameraTrace(CarEnterCameraStatus.ENTER, inside),
         )
+    }
+
+    @Test
+    fun `resolveSdkBroadcastMode avoids MUTE so native engine does not suppress speed-limit or camera events`() {
+        // Default compact voice and muted states keep engine in DETAIL (inner audio is off via setUseInnerVoice)
+        assertEquals(
+            BroadcastMode.DETAIL,
+            AmapNavSource.resolveSdkBroadcastMode(
+                voiceEnabled = true,
+                voiceSource = VoiceConfig.SOURCE_COMPACT,
+                nativeVoiceMode = VoiceConfig.BAIDU_MODE_DETAILED,
+            ),
+        )
+        assertEquals(
+            BroadcastMode.DETAIL,
+            AmapNavSource.resolveSdkBroadcastMode(
+                voiceEnabled = false,
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeVoiceMode = VoiceConfig.BAIDU_MODE_CONCISE,
+            ),
+        )
+        assertEquals(
+            BroadcastMode.DETAIL,
+            AmapNavSource.resolveSdkBroadcastMode(
+                voiceEnabled = true,
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeVoiceMode = VoiceConfig.BAIDU_MODE_MUTE,
+            ),
+        )
+        // Native concise / warning modes still honor BroadcastMode.CONCISE
+        assertEquals(
+            BroadcastMode.CONCISE,
+            AmapNavSource.resolveSdkBroadcastMode(
+                voiceEnabled = true,
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeVoiceMode = VoiceConfig.BAIDU_MODE_CONCISE,
+            ),
+        )
+        assertEquals(
+            BroadcastMode.CONCISE,
+            AmapNavSource.resolveSdkBroadcastMode(
+                voiceEnabled = true,
+                voiceSource = VoiceConfig.SOURCE_BAIDU_NATIVE,
+                nativeVoiceMode = VoiceConfig.BAIDU_MODE_WARNING,
+            ),
+        )
+    }
+
+    @Test
+    fun `summarizeStructuredInfoJson exposes schema keys while strictly redacting coordinates and secrets`() {
+        assertEquals("null", AmapNavSource.summarizeStructuredInfoJson(null))
+        assertEquals("empty", AmapNavSource.summarizeStructuredInfoJson("   "))
+
+        val sample = """
+            {
+              "speedLimit": 80,
+              "roadName": "中环东线",
+              "carLat": 31.298123,
+              "carLon": 120.585321,
+              "apiKey": "SECRET_KEY_1234567890",
+              "cameras": [
+                {"type": 0, "limit": 60, "lat": 31.3001, "lon": 120.5901},
+                {"type": 2, "limit": 0, "lat": 31.3012, "lon": 120.5912}
+              ],
+              "rawPos": "31.298123,120.585321"
+            }
+        """.trimIndent()
+        val summary = AmapNavSource.summarizeStructuredInfoJson(sample)
+        assertTrue(summary.contains("speedLimit=80"))
+        assertTrue(summary.contains("cameras=[2:"))
+        assertTrue(summary.contains("carLat=<redacted>"))
+        assertTrue(summary.contains("carLon=<redacted>"))
+        assertTrue(summary.contains("apiKey=<redacted>"))
+        assertTrue(summary.contains("rawPos=<coord-str>"))
+        assertFalse(summary.contains("31.298"))
+        assertFalse(summary.contains("120.585"))
+        assertFalse(summary.contains("SECRET_KEY_1234567890"))
+    }
+
+    @Test
+    fun `cruise probe and cruise facility traces redact coordinates and throttle repeated ticks`() {
+        assertTrue(AmapNavSource.shouldLogCruiseProbe(null, 0L, "spdLimit:raw=60", 1_000L))
+        assertFalse(AmapNavSource.shouldLogCruiseProbe("spdLimit:raw=60", 1_000L, "spdLimit:raw=60", 5_000L))
+        assertTrue(AmapNavSource.shouldLogCruiseProbe("spdLimit:raw=60", 1_000L, "spdLimit:raw=60", 11_000L))
+        assertTrue(AmapNavSource.shouldLogCruiseProbe("spdLimit:raw=60", 1_000L, "spdLimit:raw=80", 2_000L))
+
+        val rawFacilities = listOf(
+            AmapTrafficFacility(
+                broadcastType = AmapMappers.FACILITY_SPEED_CAMERA,
+                distanceM = 420,
+                limitSpeedKmh = 60,
+                latitude = 31.2981,
+                longitude = 120.5853,
+            ),
+            AmapTrafficFacility(
+                broadcastType = 5,
+                distanceM = -1,
+                limitSpeedKmh = 0,
+                latitude = 31.2999,
+                longitude = 120.5861,
+            ),
+        )
+        val mapped = AmapMappers.buildAimlessRoadData(rawFacilities.filter { it.distanceM >= 0 }, 1_000L)
+        val trace = AmapCruiseProvider.formatCruiseFacilityTrace("camera", rawFacilities, mapped, cleared = false)
+        assertEquals("src=camera raw=[4:420:60,5:-1:0] -> ahead=true/SPEED/420m/60", trace)
+        assertFalse(trace.contains("31.29"))
+        assertFalse(trace.contains("120.58"))
+
+        val sig = AmapCruiseProvider.buildCruiseTraceSignature("camera", rawFacilities, mapped, cleared = false)
+        assertTrue(AmapCruiseProvider.shouldLogCruiseTrace(null, null, sig, 420))
+        assertFalse(AmapCruiseProvider.shouldLogCruiseTrace(sig, 420, sig, 390))
+        assertTrue(AmapCruiseProvider.shouldLogCruiseTrace(sig, 420, sig, 370))
+        val clearedSig = AmapCruiseProvider.buildCruiseTraceSignature("camera", emptyList(), null, cleared = true)
+        assertTrue(AmapCruiseProvider.shouldLogCruiseTrace(sig, 370, clearedSig, null))
     }
 }

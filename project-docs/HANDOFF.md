@@ -20,7 +20,7 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 |---|---|
 | 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.0`（正式版 `1.3.0 / 47`，含 M24 导航道路限速接入与电子眼脱敏诊断）；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
-| JVM 单测 | `testDebugUnitTest`：**407 / 405 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**397 / 395 passed / 2 skipped / 0 failures** |
+| JVM 单测 | `testDebugUnitTest`：**411 / 409 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**401 / 399 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
@@ -40,10 +40,10 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 5. **基础继承项回归**：零百加速及 Debug 演示页（`NavAlertDemoActivity` / `CruiseDemoActivity`）无回归；
 6. **到达后自动返回主大底图与 TTS 播完协同**（`a66329d` / `697eda8` / M22）：到达后等待 MiMo 到达播报播完再留 1.5 秒缓冲（最短 4 秒、最长 10 秒上限兜底）自动结束导航回主大底图，且期间手动退出正常、锁屏/切后台到达仍稳定触发且恢复后状态一致（`AMAP-NAV-06`；到达播报语料 `AMAP-NAV-05` 与搜索排序 `AMAP-SEARCH-01` 已于 2026-12-18 经用户反馈验证通过）。
 
-### P1 — 真实道路 / 实车验证（当前无车，长期【未验证】）
+### P1 — 真实道路 / 实车验证（【未验证】）
 
 7. **高德自由巡航电子狗（`startAimlessMode(3)`）实车表现**：真实道路行驶下电子眼坐标打点、距离递减、`limitSpeed` 数值、非测速设施过滤、`STALE_CAMERA_MS = 18s` 过期淘汰，以及巡航态单点超速标红 + 全屏红光闪烁；
-8. **高德真实导航态引导与警示**：实车 `onNaviInfoUpdate` 转向与距离、`AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 道路限速提示、`AMapLaneInfo` 实时车道高亮、`updateCameraInfo` / `updateIntervalCameraInfo` 测速电子眼与区间均速（含脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 日志样本）、3D 车头跟随平滑度、偏航重算、MiMo TTS 实车/锁屏/后台连续播报；
+8. **高德真实导航态引导与警示**：实车 `onNaviInfoUpdate` 转向与距离、`AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 道路限速提示、`AMapLaneInfo` 实时车道高亮、`updateCameraInfo` / `updateIntervalCameraInfo` 测速电子眼与区间均速（含脱敏 `[AMAP_ROUTE]/[AMAP_STRUCT]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]/[AMAP_CRUISE_PROBE]` 日志样本）、3D 车头跟随平滑度、偏航重算、MiMo TTS 实车/锁屏/后台连续播报；
 9. **零百加速实车验证**：1 Hz GNSS 0–100 成绩、松油门/动能回收 `12 km/h` 终点容差、振动下加速度计误触率与车载蓝牙播报。
 
 ---

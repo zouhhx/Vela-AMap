@@ -2398,6 +2398,7 @@ fun MapChrome(
                 info = trafficLight,
                 compact = true,
                 fromTop = true,
+                active = chromeActive,
             )
         }
 

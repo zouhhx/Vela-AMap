@@ -34,6 +34,7 @@ import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
+import com.zouhu.speedlimit.data.settings.SecretRedaction
 import com.zouhu.speedlimit.data.tts.NativeTtsDispatcher
 import com.zouhu.speedlimit.data.tts.NavSpeaker
 import com.zouhu.speedlimit.data.tts.NavVoiceCue
@@ -186,6 +187,9 @@ class AmapNavSource : NavSource {
     private var lastCamLogDistM: Int? = null
     private var lastIcamLogSig: String? = null
     private var lastIcamLogDistM: Int? = null
+    private var loggedNaviStructuredInfo = false
+    private var lastCruiseProbeSig: String? = null
+    private var lastCruiseProbeAtMs: Long = 0L
 
     @Volatile
     private var guideActive = false
@@ -252,18 +256,17 @@ class AmapNavSource : NavSource {
         navi?.let { applyBroadcastMode(it) }
     }
 
-    private fun applyBroadcastMode(instance: AMapNavi) {
-        val mode = when {
-            !voiceEnabled || voiceSource != VoiceConfig.SOURCE_BAIDU_NATIVE -> BroadcastMode.MUTE
-            nativeVoiceMode == VoiceConfig.BAIDU_MODE_MUTE -> BroadcastMode.MUTE
-            nativeVoiceMode == VoiceConfig.BAIDU_MODE_CONCISE ||
-                nativeVoiceMode == VoiceConfig.BAIDU_MODE_WARNING -> BroadcastMode.CONCISE
-            else -> BroadcastMode.DETAIL
-        }
+    private fun applyBroadcastMode(instance: AMapNavi): Int {
+        val mode = resolveSdkBroadcastMode(
+            voiceEnabled = voiceEnabled,
+            voiceSource = voiceSource,
+            nativeVoiceMode = nativeVoiceMode,
+        )
         runCatching {
             instance.setUseInnerVoice(false, true)
             instance.setBroadcastMode(mode)
         }
+        return mode
     }
 
     fun attachVoice(speaker: NavSpeaker, enabled: () -> Boolean) {
@@ -457,13 +460,17 @@ class AmapNavSource : NavSource {
             emulatorRequested = emulator,
             requestedSpeedKmh = emulatorSpeedKmh,
         )
+        var appliedBroadcastMode = BroadcastMode.DETAIL
         val ok = runCatching {
             AmapNaviCoordinator.enterNavigation(act)
             instance.selectRouteId(selectedId)
             instance.setUseInnerVoice(false, true)
+            // Verified via SDK 11.3.100 bytecode: `setCameraInfoUpdateEnabled(true)` forwards to
+            // native `setTTSCameraIsOpen(true)` (while `naviSetting.setMonitorCameraEnabled` only
+            // updates a Java boolean field).
             instance.setCameraInfoUpdateEnabled(true)
             instance.naviSetting?.setMonitorCameraEnabled(true)
-            applyBroadcastMode(instance)
+            appliedBroadcastMode = applyBroadcastMode(instance)
             if (startPlan.emulatorSpeedKmh != null) {
                 instance.setEmulatorNaviSpeed(startPlan.emulatorSpeedKmh)
             }
@@ -520,7 +527,7 @@ class AmapNavSource : NavSource {
             }
             NavTrace.log(
                 "AMAP_NAV",
-                "startNavi(type=${startPlan.naviType}, emuSpd=${startPlan.emulatorSpeedKmh}) ok routeId=$selectedId",
+                "startNavi(type=${startPlan.naviType}, emuSpd=${startPlan.emulatorSpeedKmh}, bcast=$appliedBroadcastMode) ok routeId=$selectedId",
             )
         } else {
             AmapNaviCoordinator.exitNavigation(act)
@@ -805,6 +812,8 @@ class AmapNavSource : NavSource {
                 "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0} " +
                     summarizeRouteCameras(firstRouteCams),
             )
+            val routeStructRaw = runCatching { instance?.structuredInfoInRoute }.getOrNull()
+            NavTrace.log("AMAP_STRUCT", "route=${summarizeStructuredInfoJson(routeStructRaw)}")
         }
     }
 
@@ -883,6 +892,21 @@ class AmapNavSource : NavSource {
         lastCamLogDistM = null
         lastIcamLogSig = null
         lastIcamLogDistM = null
+        loggedNaviStructuredInfo = false
+    }
+
+    /**
+     * Read-only diagnostic probe for callbacks that arrive while AimlessMode cruise is running
+     * (`!guideActive && isAimlessRunning`). Never mutates navigation or cruise UI state.
+     */
+    private fun logCruiseProbeIfAimless(tag: String, detail: String) {
+        if (guideActive || !AmapNaviCoordinator.isAimlessRunning) return
+        val sig = "$tag:$detail"
+        val now = SystemClock.elapsedRealtime()
+        if (!shouldLogCruiseProbe(lastCruiseProbeSig, lastCruiseProbeAtMs, sig, now)) return
+        lastCruiseProbeSig = sig
+        lastCruiseProbeAtMs = now
+        NavTrace.log("AMAP_CRUISE_PROBE", "$tag $detail")
     }
 
     // Implements AMapNaviDriveListener (sub-interface of AMapNaviListener) so AMap SDK 11.3.100
@@ -980,6 +1004,12 @@ class AmapNavSource : NavSource {
         }
 
         override fun onGetNavigationText(type: Int, text: String?) {
+            if (!guideActive) {
+                if (!text.isNullOrBlank()) {
+                    logCruiseProbeIfAimless("tts", "type=$type len=${text.length}")
+                }
+                return
+            }
             handleNativeSpeech(text)
         }
 
@@ -1070,6 +1100,11 @@ class AmapNavSource : NavSource {
 
         override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
             if (!guideActive || naviInfo == null) return
+            if (!loggedNaviStructuredInfo) {
+                loggedNaviStructuredInfo = true
+                val naviStructRaw = runCatching { navi?.structuredInfoInNavi }.getOrNull()
+                NavTrace.log("AMAP_STRUCT", "navi=${summarizeStructuredInfoJson(naviStructRaw)}")
+            }
             val maneuver = AmapMappers.mapIconTypeToManeuver(naviInfo.iconType)
             val nextRoad = naviInfo.nextRoadName.orEmpty().trim()
             val curRoad = naviInfo.currentRoadName.orEmpty().trim()
@@ -1132,7 +1167,6 @@ class AmapNavSource : NavSource {
         }
 
         override fun updateCameraInfo(infoArray: Array<out AMapNaviCameraInfo>?) {
-            if (!guideActive) return
             val cams = infoArray?.map { c ->
                 AmapNavCamera(
                     cameraType = c.cameraType,
@@ -1143,6 +1177,12 @@ class AmapNavSource : NavSource {
                 )
             }.orEmpty()
             val nearest = AmapMappers.selectNearestNavCamera(cams)
+            if (!guideActive) {
+                if (cams.isNotEmpty()) {
+                    logCruiseProbeIfAimless("cam", formatNavCameraTrace(cams, nearest))
+                }
+                return
+            }
             val sig = buildCameraLogSignature(cams, nearest)
             val dist = nearest?.distanceM ?: cams.firstOrNull()?.distanceM
             if (shouldLogCameraUpdate(lastCamLogSig, lastCamLogDistM, sig, dist)) {
@@ -1158,7 +1198,6 @@ class AmapNavSource : NavSource {
             end: AMapNaviCameraInfo?,
             status: Int,
         ) {
-            if (!guideActive) return
             val snapshot = buildNavIntervalSnapshot(
                 status = status,
                 startSpeedLimit = start?.cameraSpeed,
@@ -1170,6 +1209,12 @@ class AmapNavSource : NavSource {
                 endAverageSpeed = end?.averageSpeed,
                 startAverageSpeed = start?.averageSpeed,
             )
+            if (!guideActive) {
+                if (status != CarEnterCameraStatus.UNKNOWN) {
+                    logCruiseProbeIfAimless("icam", formatIntervalCameraTrace(status, snapshot))
+                }
+                return
+            }
             val distM = intervalTraceDistanceM(snapshot)
             val sig = "$status|${snapshot.interval.phase}|${snapshot.intervalSpeedLimit}|${snapshot.intervalAvgVisible}"
             if (shouldLogCameraUpdate(lastIcamLogSig, lastIcamLogDistM, sig, distM)) {
@@ -1181,7 +1226,10 @@ class AmapNavSource : NavSource {
         }
 
         override fun onUpdateNaviSpeedLimitSection(speed: Int) {
-            if (!guideActive) return
+            if (!guideActive) {
+                logCruiseProbeIfAimless("spdLimit", "raw=$speed")
+                return
+            }
             val normalized = normalizeRoadSpeedLimit(speed)
             if (lastLoggedSpeedLimit != normalized) {
                 lastLoggedSpeedLimit = normalized
@@ -1215,7 +1263,15 @@ class AmapNavSource : NavSource {
         ) = Unit
 
         override fun showLaneInfo(laneInfo: AMapLaneInfo?) {
-            if (!guideActive) return
+            if (!guideActive) {
+                if (laneInfo != null && laneInfo.laneCount > 0) {
+                    logCruiseProbeIfAimless(
+                        "lane",
+                        "count=${laneInfo.laneCount} bg=${laneInfo.backgroundLane?.joinToString(",")}",
+                    )
+                }
+                return
+            }
             if (laneInfo == null) {
                 _state.update { it.copy(lanes = emptyList()) }
                 return
@@ -1269,7 +1325,276 @@ class AmapNavSource : NavSource {
         private const val ARRIVE_CUE_KEY = "arrive"
         private const val SPEED_LIMIT_UNLOGGED = Int.MIN_VALUE
         internal const val CAMERA_LOG_DISTANCE_STEP_M = 50
+        internal const val CRUISE_PROBE_MIN_INTERVAL_MS = 10_000L
         private const val MAX_RAW_CAMERA_LOG_ITEMS = 6
+        private const val MAX_STRUCTURED_SUMMARY_CHARS = 280
+        private val SENSITIVE_STRUCT_KEY_REGEX = Regex(
+            "(lat|lon|lng|coord|point|poly|shape|geo|loc|token|key|secret|pass|uid|device|imei|oaid|adiu)",
+            RegexOption.IGNORE_CASE,
+        )
+        private val COORD_DECIMAL_REGEX = Regex("-?\\d{1,3}\\.\\d{3,}")
+
+        /**
+         * Resolves the underlying AMap SDK [BroadcastMode].
+         *
+         * Built-in SDK audio is always disabled via `setUseInnerVoice(false, true)`, and
+         * [handleNativeSpeech] independently gates native speech by [voiceEnabled], [voiceSource],
+         * and [nativeVoiceMode]. Keeping the native engine on [BroadcastMode.DETAIL] for compact
+         * voice / muted states avoids `BroadcastMode.MUTE` potentially suppressing C++ speed-limit
+         * section or electronic-eye guidance events, while still honoring [BroadcastMode.CONCISE]
+         * when native concise/warning speech is selected.
+         */
+        internal fun resolveSdkBroadcastMode(
+            voiceEnabled: Boolean,
+            voiceSource: String,
+            nativeVoiceMode: String,
+        ): Int = if (
+            voiceEnabled &&
+            voiceSource == VoiceConfig.SOURCE_BAIDU_NATIVE &&
+            (nativeVoiceMode == VoiceConfig.BAIDU_MODE_CONCISE ||
+                nativeVoiceMode == VoiceConfig.BAIDU_MODE_WARNING)
+        ) {
+            BroadcastMode.CONCISE
+        } else {
+            BroadcastMode.DETAIL
+        }
+
+        internal fun shouldLogCruiseProbe(
+            prevSig: String?,
+            prevAtMs: Long,
+            nextSig: String,
+            nowMs: Long,
+            minIntervalMs: Long = CRUISE_PROBE_MIN_INTERVAL_MS,
+        ): Boolean = prevSig == null || prevSig != nextSig || (nowMs - prevAtMs) >= minIntervalMs
+
+        /**
+         * Produces a compact, coordinate-free, secret-free structural summary of AMap's
+         * `getStructuredInfoInRoute()` / `getStructuredInfoInNavi()` JSON payload for diagnostics.
+         */
+        internal fun summarizeStructuredInfoJson(
+            raw: String?,
+            maxChars: Int = MAX_STRUCTURED_SUMMARY_CHARS,
+        ): String {
+            if (raw == null) return "null"
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return "empty"
+            val summary = runCatching {
+                val parser = RedactingJsonSummarizer(trimmed)
+                val parsed = parser.summarizeValue(depth = 0, keyHint = null)
+                "len=${trimmed.length} $parsed"
+            }.getOrElse {
+                "len=${trimmed.length} unparsed"
+            }
+            val redacted = SecretRedaction.redact(summary)
+                .replace(COORD_DECIMAL_REGEX, "<num>")
+            return if (redacted.length > maxChars) {
+                redacted.take(maxChars - 3) + "..."
+            } else {
+                redacted
+            }
+        }
+
+        private class RedactingJsonSummarizer(private val src: String) {
+            private var i = 0
+
+            fun summarizeValue(depth: Int, keyHint: String?): String {
+                skipWs()
+                if (i >= src.length) return "eof"
+                return when (src[i]) {
+                    '{' -> summarizeObject(depth)
+                    '[' -> summarizeArray(depth, keyHint)
+                    '"' -> summarizeString(readString(), keyHint)
+                    't', 'f' -> readLiteral()
+                    'n' -> readLiteral()
+                    else -> summarizeNumber(readLiteral(), keyHint)
+                }
+            }
+
+            private fun summarizeObject(depth: Int): String {
+                i++ // '{'
+                skipWs()
+                if (i < src.length && src[i] == '}') {
+                    i++
+                    return "{}"
+                }
+                val parts = mutableListOf<String>()
+                var totalKeys = 0
+                while (i < src.length) {
+                    skipWs()
+                    if (i >= src.length || src[i] == '}') {
+                        if (i < src.length) i++
+                        break
+                    }
+                    val key = if (src[i] == '"') readString() else readLiteral()
+                    skipWs()
+                    if (i < src.length && src[i] == ':') i++
+                    totalKeys++
+                    val sensitive = SENSITIVE_STRUCT_KEY_REGEX.containsMatchIn(key)
+                    val valueSummary = if (sensitive || depth >= 2) {
+                        skipValue()
+                        if (sensitive) "<redacted>" else "<nested>"
+                    } else {
+                        summarizeValue(depth + 1, key)
+                    }
+                    if (parts.size < 10) {
+                        parts += "$key=$valueSummary"
+                    }
+                    skipWs()
+                    if (i < src.length && src[i] == ',') {
+                        i++
+                    } else if (i < src.length && src[i] == '}') {
+                        i++
+                        break
+                    } else {
+                        break
+                    }
+                }
+                if (totalKeys > parts.size) {
+                    parts += "+${totalKeys - parts.size}"
+                }
+                return "{${parts.joinToString(",")}}"
+            }
+
+            private fun summarizeArray(depth: Int, keyHint: String?): String {
+                i++ // '['
+                skipWs()
+                if (i < src.length && src[i] == ']') {
+                    i++
+                    return "[]"
+                }
+                var count = 0
+                var firstSummary: String? = null
+                val sensitive = keyHint != null && SENSITIVE_STRUCT_KEY_REGEX.containsMatchIn(keyHint)
+                while (i < src.length) {
+                    skipWs()
+                    if (i >= src.length || src[i] == ']') {
+                        if (i < src.length) i++
+                        break
+                    }
+                    if (count == 0 && !sensitive && depth < 2) {
+                        firstSummary = summarizeValue(depth + 1, keyHint)
+                    } else {
+                        skipValue()
+                    }
+                    count++
+                    skipWs()
+                    if (i < src.length && src[i] == ',') {
+                        i++
+                    } else if (i < src.length && src[i] == ']') {
+                        i++
+                        break
+                    } else {
+                        break
+                    }
+                }
+                return if (firstSummary != null) "[$count:$firstSummary]" else "[$count]"
+            }
+
+            private fun skipValue() {
+                skipWs()
+                if (i >= src.length) return
+                when (src[i]) {
+                    '{' -> {
+                        var brace = 0
+                        while (i < src.length) {
+                            when (src[i]) {
+                                '"' -> readString()
+                                '{' -> {
+                                    brace++
+                                    i++
+                                }
+                                '}' -> {
+                                    brace--
+                                    i++
+                                    if (brace <= 0) return
+                                }
+                                else -> i++
+                            }
+                        }
+                    }
+                    '[' -> {
+                        var bracket = 0
+                        while (i < src.length) {
+                            when (src[i]) {
+                                '"' -> readString()
+                                '[' -> {
+                                    bracket++
+                                    i++
+                                }
+                                ']' -> {
+                                    bracket--
+                                    i++
+                                    if (bracket <= 0) return
+                                }
+                                else -> i++
+                            }
+                        }
+                    }
+                    '"' -> readString()
+                    else -> readLiteral()
+                }
+            }
+
+            private fun readString(): String {
+                if (i >= src.length || src[i] != '"') return ""
+                i++ // opening '"'
+                val sb = StringBuilder()
+                while (i < src.length) {
+                    val ch = src[i++]
+                    when (ch) {
+                        '\\' -> if (i < src.length) {
+                            val esc = src[i++]
+                            if (esc == 'u' && i + 4 <= src.length) {
+                                val code = src.substring(i, i + 4).toIntOrNull(16)
+                                if (code != null) {
+                                    sb.append(code.toChar())
+                                    i += 4
+                                }
+                            } else {
+                                sb.append(esc)
+                            }
+                        }
+                        '"' -> break
+                        else -> sb.append(ch)
+                    }
+                }
+                return sb.toString()
+            }
+
+            private fun readLiteral(): String {
+                val start = i
+                while (i < src.length && src[i] !in charArrayOf(',', '}', ']', ':', ' ', '\t', '\r', '\n')) {
+                    i++
+                }
+                return src.substring(start, i)
+            }
+
+            private fun summarizeString(value: String, keyHint: String?): String {
+                if (value.isEmpty()) return "\"\""
+                if (keyHint != null && SENSITIVE_STRUCT_KEY_REGEX.containsMatchIn(keyHint)) {
+                    return "<redacted>"
+                }
+                if (COORD_DECIMAL_REGEX.containsMatchIn(value)) {
+                    return "<coord-str>"
+                }
+                return "<str(${value.length})>"
+            }
+
+            private fun summarizeNumber(token: String, keyHint: String?): String {
+                if (keyHint != null && SENSITIVE_STRUCT_KEY_REGEX.containsMatchIn(keyHint)) {
+                    return "<redacted>"
+                }
+                if (token.contains('.') || token.contains('e') || token.contains('E')) {
+                    return "<num>"
+                }
+                val intVal = token.toLongOrNull() ?: return "<num>"
+                return if (intVal in -1000L..999_999L) token else "<int>"
+            }
+
+            private fun skipWs() {
+                while (i < src.length && src[i].isWhitespace()) i++
+            }
+        }
 
         /**
          * Normalizes AMap `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(speed)`:

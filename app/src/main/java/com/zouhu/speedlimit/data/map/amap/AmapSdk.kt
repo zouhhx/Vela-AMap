@@ -9,6 +9,7 @@ import com.amap.api.maps.MapsInitializer
 import com.amap.api.navi.AMapNavi
 import com.amap.api.navi.NaviSetting
 import com.amap.api.navi.enums.AimLessMode
+import com.amap.api.navi.enums.BroadcastMode
 import com.amap.api.services.core.ServiceSettings
 import com.zouhu.speedlimit.BuildConfig
 import com.zouhu.speedlimit.data.nav.NavTrace
@@ -203,6 +204,12 @@ object AmapNaviCoordinator {
         }
         val ok = runCatching {
             navi.setUseInnerVoice(false, true)
+            // Restore DETAIL broadcast mode + camera updates before starting AimlessMode so a
+            // previous navigation session's MUTE/CONCISE setting cannot linger and suppress
+            // cruise electronic-eye or facility callbacks (built-in audio remains muted via
+            // setUseInnerVoice(false, true)).
+            navi.setBroadcastMode(BroadcastMode.DETAIL)
+            navi.setCameraInfoUpdateEnabled(true)
             navi.startAimlessMode(AimLessMode.CAMERA_AND_SPECIALROAD_DETECTED)
             aimlessRunning = true
             NavTrace.log("AMAP", "startAimlessMode(3)")

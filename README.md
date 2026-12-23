@@ -6,7 +6,7 @@
 
 <br>
 
-[下载 APK](https://github.com/zouhhx/Vela-AMap/releases) · [开发文档](project-docs/) · [Vela Baidu（百度SDK版）](https://github.com/zouhhx/Velora-Baidu)
+[下载 APK](https://github.com/zouhhx/Vela-AMap/releases) · [开发文档](project-docs/) · [Vela Baidu（百度SDK版）](https://github.com/zouhhx/Vela-Baidu)
 
 </div>
 
@@ -22,7 +22,7 @@
 | 巡航 · 测速电子眼（位置 / 距离 / 限速） | ✅ | ✅ |
 | 巡航 · 区间测速 | ✅ | ❌ |
 | 巡航 · 红绿灯倒计时 | ✅（需单独申请） | ❌ |
-| 巡航 · 车道指引 | ❌（商业收费） | ❌ |
+| 巡航 · 车道指引 | ✅ | ❌ |
 | 导航 · 转向引导 / ETA / 实时路况 | ✅ | ✅ |
 | 导航 · 当前道路限速 | ✅（需单独申请） | ✅（路段限速，实车待验） |
 | 导航 · 测速电子眼（距离 / 限速 / 类型） | ✅（巡航接口兜底） | ✅ |

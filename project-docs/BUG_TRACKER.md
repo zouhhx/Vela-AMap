@@ -10,8 +10,8 @@
 | 编号 | 项 | 状态 | 事实与边界 |
 |---|---|---|---|
 | **AMAP-BND-01** | 自由巡航无车道提示 | ⛔ SDK 硬边界 | `showLaneInfo(AMapLaneInfo)` 依赖已算路逐向导航，`startAimlessMode(3)` 巡航态不会触发；主页巡航无车道属 SDK 边界，非解析漏读。 |
-| **AMAP-BND-02** | 巡航与无头导航均无公开红绿灯倒计时回调 | ⛔ SDK 硬边界 | 公开 `AimlessModeListener` 与 `AMapNaviListener` 均不提供多方向红绿灯倒计时回调（高德红绿灯倒计时封装在内置 `AMapNaviDriveView` 或定制协议中）；UI 按“无数据即隐藏”处理，Demo 亦已去除红绿灯伪造。 |
-| **AMAP-BND-03** | 巡航无常态道路限速与原生区间均速；导航区间均速无覆盖率字段 | ⛔ SDK 硬边界（【字节码确认】） | `AimlessMode` 仅下发电子眼/交通设施限速，故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`；导航态 `NaviInfo` 本身不含道路限速字段，但 `javap` 复核高德 SDK `11.3.100` 证实子接口 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 提供路段限速（已接入并严格仅驱动左下角静态提示牌，`<=0` 隐藏，实车【未验证】）；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
+| **AMAP-BND-02** | 巡航与无头导航均无公开红绿灯倒计时回调 | ⛔ SDK 硬边界（【字节码 + C++ 符号确认】） | JNI 虽有 `AMapNaviCoreObserver.onShowTrafficLight()` 且 `SinkGuideObserver` 发送 `what=76`，但 `MessageDispatcher (core.s)` 的 `case 76` 直接空丢弃，公开 `AimlessModeListener` / `AMapNaviListener` 无任何红绿灯倒计时回调；`setTrafficSignalEnable(boolean)` 为空实现，`setIsOpenTrafficLight(String)` 需加密口令且渲染绑定在内置 C++ Eyrie 视图（`AMapNaviView`）；`AMapNaviPath.getLightList()` 仅含坐标不含倒计时；UI 按“无数据即隐藏”处理，Demo 亦已去除红绿灯伪造。 |
+| **AMAP-BND-03** | 巡航无常态道路限速与原生区间均速；导航区间均速无覆盖率字段 | ⛔ SDK 硬边界（【字节码 + C++ 符号确认】） | `AimlessMode` 仅下发电子眼/交通设施限速（`startAimlessMode` 硬限 `1..3`），故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`；底层 `ae.guide.NaviInfo.curLinkSpeed` 与 `ae.route.RouteLink.getSpeed()` 在 SDK 包装层被丢弃，公开 `NaviInfo`/`AMapNaviLink` 均无道路限速，公开唯一限速通道为 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)`（由 C++ `SpeedLimitSectionProvider` 驱动的限速路段/标志事件，已接入并严格仅驱动左下角静态提示牌，`<=0` 隐藏，实车【未验证】）；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
 | **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发 + 弱网超时/报错禁止回退 `PoiSearchV2` 保护配额；有定位的通用分类词打字联想改为单次附近 `PoiSearchV2`（替换 Inputtips，不增加请求数）；配额耗尽时引导用户在设置页填入自有 Key。 |
 | **AMAP-BND-05** | 跨模式切回自定义样式须两阶段等待 | ⛔ C++ 引擎边界 | 高德 SDK `11.3.100` 跨 `(mode, time)` 切回自定义样式必须先切 `mapType` 稳定 `180ms` 再写自定义字节；现通过同步冻帧遮罩 + 淡出完全隐藏中间态（总过渡约 `250ms` + `140ms` 淡出）。 |
 | **AMAP-BND-06** | 仓库残留未使用的历史百度源码 | ℹ️ 已知工程事实 | `data/map/baidu/*`（仅 `CoordUtil` 仍被共用）与 `provider/baidu/*` 暂未物理删除，但运行时 `AppGraph` 仅走 `AmapCruiseProvider`，`app/build.gradle` 已彻底切断百度凭据读取/注入（仅保留空常量占位供休眠源码编译），且零百度 SDK 依赖。 |
@@ -44,7 +44,7 @@
 | **AMAP-NAV-05** | 到达目的地播报语料修正（`676799b`） | ✅ 真机确认（2026-12-18 用户反馈） | 到达目的地播报语料修正实测通过：接近终点播报「前方X米，到达目的地」，不再出现「到达进入目的地」；到达后播报「已到达目的地」。 |
 | **AMAP-NAV-06** | 到达后自动返回主大底图与 TTS 播完协同（`a66329d` → `697eda8` → M22） | 🟡 构建 + 单测通过 / 真机【未验证】 | 到达目的地后 HUD 显示「已到达目的地」并播报，等待到达 TTS 播完再留 1.5 秒缓冲（最短 4 秒横幅停留、最长 10 秒硬上限兜底）后自动结束导航回主大底图（巡航恢复、地图交互正常）；弱网/原生到达播报不被 4 秒硬计时掐断；锁屏/切后台状态下到达仍应稳定触发且恢复后状态一致；期间手动点「退出」可立即返回，无竞态或重复 stop。 |
 
-### 3.2 待真实道路 / 实车路测（P1，当前无车，长期【未验证】）
+### 3.2 待真实道路 / 实车路测（P1，【未验证】）
 
 | 编号 | 项 | 当前状态 | 待验证内容 |
 |---|---|---|---|

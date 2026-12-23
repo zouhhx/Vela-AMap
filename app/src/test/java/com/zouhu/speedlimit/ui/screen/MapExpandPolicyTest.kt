@@ -3,6 +3,13 @@ package com.zouhu.speedlimit.ui.screen
 import com.amap.api.maps.AMap
 import com.zouhu.speedlimit.data.map.amap.AmapMapStyle
 import com.zouhu.speedlimit.domain.model.CameraType
+import com.zouhu.speedlimit.domain.model.NavCamera
+import com.zouhu.speedlimit.domain.model.NavEta
+import com.zouhu.speedlimit.domain.model.NavManeuver
+import com.zouhu.speedlimit.domain.model.NavPoint
+import com.zouhu.speedlimit.domain.model.NavState
+import com.zouhu.speedlimit.domain.model.NavTurn
+import com.zouhu.speedlimit.domain.model.NavUiState
 import com.zouhu.speedlimit.domain.model.OverSpeedState
 import com.zouhu.speedlimit.ui.CruiseUiState
 import com.zouhu.speedlimit.ui.nav.PlanPhase
@@ -113,6 +120,35 @@ class MapExpandPolicyTest {
 
         val trafficToggled = driving.copy(mapTrafficEnabled = true)
         assertNotEquals(CruiseShellSettings.from(driving), CruiseShellSettings.from(trafficToggled))
+    }
+
+    @Test
+    fun `CruiseShellNavState ignores 1Hz guidance ticks and reacts only to route or fullView changes`() {
+        val routeA = listOf(NavPoint(31.23, 121.47), NavPoint(31.24, 121.48))
+        val tick1 = NavUiState(
+            navState = NavState.TURN,
+            speedKmh = 48,
+            speedLimit = 60,
+            turn = NavTurn(490, "中山路", NavManeuver.RIGHT),
+            eta = NavEta(remainingSec = 600, distanceM = 5_000, arrivalEpoch = 1_700_000_600_000L),
+            camera = NavCamera(CameraType.SPEED, 320, 60),
+            route = routeA,
+            fullView = false,
+        )
+        val tick2 = tick1.copy(
+            speedKmh = 52,
+            speedLimit = 80,
+            turn = NavTurn(475, "中山路", NavManeuver.RIGHT),
+            eta = NavEta(remainingSec = 599, distanceM = 4_985, arrivalEpoch = 1_700_000_599_000L),
+            camera = NavCamera(CameraType.SPEED, 305, 60),
+        )
+        assertEquals(CruiseShellNavState.from(tick1), CruiseShellNavState.from(tick2))
+
+        val overview = tick2.copy(fullView = true)
+        assertNotEquals(CruiseShellNavState.from(tick2), CruiseShellNavState.from(overview))
+
+        val rerouted = tick2.copy(route = listOf(NavPoint(31.23, 121.47), NavPoint(31.25, 121.49)))
+        assertNotEquals(CruiseShellNavState.from(tick2), CruiseShellNavState.from(rerouted))
     }
 
     @Test

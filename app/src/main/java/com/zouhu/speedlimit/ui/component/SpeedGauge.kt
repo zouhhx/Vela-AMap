@@ -65,6 +65,7 @@ fun SpeedGauge(
     modifier: Modifier = Modifier,
     diameter: Dp = 296.dp,
     hasSpeed: Boolean = true,
+    animateInfinite: Boolean = true,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
@@ -81,8 +82,8 @@ fun SpeedGauge(
         animationSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec),
         label = "speedGaugeOver",
     )
-    val pulseState = rememberSeverePulseAlpha(active = severe, label = "gaugeSevere")
-    val searchingState = rememberSearchingBreathAlpha(active = !hasSpeed, label = "gaugeSearching")
+    val pulseState = rememberSeverePulseAlpha(active = severe && animateInfinite, label = "gaugeSevere")
+    val searchingState = rememberSearchingBreathAlpha(active = !hasSpeed && animateInfinite, label = "gaugeSearching")
     val severeScale = remember { Animatable(1f) }
     LaunchedEffect(severe, reducedMotion) {
         if (severe && !reducedMotion) {

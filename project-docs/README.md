@@ -27,7 +27,7 @@
 | 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.3.0`（`2115faf`，含 M24 导航道路限速接入与电子眼脱敏诊断）；GitHub Release `v1.3.0` 托管 `Vela-AMap-v1.3.0-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
-| 自动化基线 | `testDebugUnitTest`：**407 total / 405 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**397 total / 395 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
+| 自动化基线 | `testDebugUnitTest`：**411 total / 409 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**401 total / 399 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
 | 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；当前正式版继续沿用既有 keystore（同一 SHA-1，版本迭代无需更换或补录）；若未来主动切换独立 `keystore.properties` 正式签名，须先在高德控制台增补一次新 SHA-1（老用户需卸载重装） |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`）与 M13 预览交互/过路费/横滑（2026-12-17）；搜索排序与分类附近召回 `AMAP-SEARCH-01` & 到达播报语料 `AMAP-NAV-05`（2026-12-18）；M14 复合车道 `frontLane` 单分支高亮 `CE-002`（2026-12-20）；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |
@@ -135,9 +135,9 @@ python tools\check_16kb_alignment.py app\build\outputs\apk\debug\app-debug.apk
 - **【字节码确认】**：通过 `javap` 核查已拉取高德 AAR/JAR `11.3.100` 字节码证实。
 - **【单测确认】**：`testDebugUnitTest`（含 `app/src/testDebug`）与 `testReleaseUnitTest` 双端通过。**单测绿 ≠ 真机可用。**
 - **【真机确认（室内/模拟）】**：真机装包交互或 Debug 模拟导航/演示页实测通过，并注明日期与现象。
-- **【真机确认（实车）】**：真实道路行驶实测通过（当前无车，**全部实车项均为【未验证】**）。
+- **【真机确认（实车）】**：真实道路行驶实测通过（相关实车项在明确验收前均为【未验证】）。
 - **【未验证】**：尚无对应层级的真机/实车实测证据。
-- **【阻塞】**：受高德 SDK 公开 API 缺失、个人配额或无车条件限制。
+- **【阻塞】**：受高德 SDK 公开 API 缺失、个人配额或实车路况条件限制。
 - **【历史】**：前期调研或已被后续提交取代的方案（移入 `archive/`）。
 
 ### 8.2 可持续同步规则

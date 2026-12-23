@@ -112,6 +112,7 @@ fun TrafficLightCapsule(
     compact: Boolean = false,
     spacious: Boolean = false,
     fromTop: Boolean = false,
+    active: Boolean = true,
 ) {
     val colors = LocalSlmColors.current
     val reducedMotion = rememberReducedMotion()
@@ -121,13 +122,15 @@ fun TrafficLightCapsule(
         mutableStateOf(resolveLightRows(info, System.currentTimeMillis()))
     }
 
-    // Local wall-clock countdown ticker: skipped when out of range (>300 m) and deduplicated
-    // on resolved LightRow equality so Compose recomposes at most once per integer second.
-    LaunchedEffect(info, inRange, lifecycleOwner) {
+    // Local wall-clock countdown ticker: paused while off-layout (`!active`) without clearing
+    // `rows` so returning to the screen never flashes empty on Frame 0, and skipped when out of
+    // range (>300 m). Deduplicated on LightRow equality so Compose recomposes at most 1 Hz.
+    LaunchedEffect(info, inRange, active, lifecycleOwner) {
         if (!inRange) {
             if (rows.isNotEmpty()) rows = emptyList()
             return@LaunchedEffect
         }
+        if (!active) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val next = resolveLightRows(info, System.currentTimeMillis())
@@ -140,7 +143,7 @@ fun TrafficLightCapsule(
     val visible = inRange && rows.isNotEmpty()
     // Only run the infinite flashing transition when a flashing-yellow light is actually on screen.
     val flashState = rememberFlashingAlphaState(
-        active = visible && rows.any { it.state == TrafficLightState.FLASHING_YELLOW },
+        active = active && visible && rows.any { it.state == TrafficLightState.FLASHING_YELLOW },
     )
     val enterFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
     val exitFade = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
