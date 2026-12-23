@@ -51,6 +51,8 @@ import com.zouhu.speedlimit.ui.theme.slmFloatingCard
 
 private val LaneCellShape = RoundedCornerShape(12.dp)
 internal const val LANE_STROKE_RATIO = 0.105f
+internal const val CRUISE_LANE_ICON_RATIO = 0.64f
+internal const val EMBEDDED_LANE_ICON_RATIO = 0.62f
 private const val FORK_BOTH_ASPECT_RATIO = 1.28f
 private val FORK_BOTH_CELL_HORIZONTAL_INSET = 14.dp
 
@@ -626,7 +628,8 @@ private fun UnifiedLaneCell(
     }
     val special = activeDirs.firstOrNull { it.isSpecial }
     val arrowDirs = activeDirs.filter { !it.isSpecial }
-    val iconSize = (cellHeight * if (embedded) 0.62f else 0.59f).coerceAtLeast(24.dp)
+    val iconSize = (cellHeight * if (embedded) EMBEDDED_LANE_ICON_RATIO else CRUISE_LANE_ICON_RATIO)
+        .coerceAtLeast(24.dp)
     val glyph = if (arrowDirs.isNotEmpty()) resolveSharedLaneGlyph(arrowDirs) else null
     val resolvedMinWidth = laneCellMinWidthFor(
         glyph = glyph,

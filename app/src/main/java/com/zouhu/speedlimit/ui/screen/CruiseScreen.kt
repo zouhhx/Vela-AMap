@@ -1401,12 +1401,16 @@ internal fun resolveCruiseLowerMetrics(
         (if (hasLanes) 1 else 0) +
         (if (hasCamera) 1 else 0) +
         (if (hasTrafficLight && !pairAvgAndLight) 1 else 0)
-    val tightBelow = belowHeight < 225.dp
+    // Differentiate tight-height thresholds by concurrency & interval-ring presence so common
+    // 360x780dp phones (belowHeight ~205dp) with 1-2 non-avg slots stay SPACIOUS instead of
+    // being forced into COMPACT, while still guaranteeing zero clipping under extreme concurrency.
+    val veryTightBelow = belowHeight < 170.dp
+    val tightForAvgStack = showAvg && totalSlots >= 2 && belowHeight < 210.dp
 
     val tier = when {
-        tightBelow || totalSlots >= 3 || pairAvgAndLight -> CruiseLowerTier.COMPACT
-        belowHeight >= 220.dp && totalSlots <= 1 && !multiDirLight -> CruiseLowerTier.SPACIOUS
-        belowHeight >= 245.dp && !showAvg && totalSlots == 2 && !multiDirLight -> CruiseLowerTier.SPACIOUS
+        veryTightBelow || totalSlots >= 3 || pairAvgAndLight || tightForAvgStack -> CruiseLowerTier.COMPACT
+        totalSlots <= 1 && !multiDirLight -> CruiseLowerTier.SPACIOUS
+        !showAvg && totalSlots == 2 && !multiDirLight && belowHeight >= 195.dp -> CruiseLowerTier.SPACIOUS
         else -> CruiseLowerTier.BALANCED
     }
 
@@ -1417,8 +1421,8 @@ internal fun resolveCruiseLowerMetrics(
             compactCapsules = false,
             spaciousCapsules = true,
             avgDiameter = 128.dp,
-            laneCellHeight = 58.dp,
-            laneCellMinWidth = 50.dp,
+            laneCellHeight = 68.dp,
+            laneCellMinWidth = 58.dp,
             avgBottomGap = 12.dp,
         )
         CruiseLowerTier.BALANCED -> CruiseLowerMetrics(
@@ -1427,25 +1431,36 @@ internal fun resolveCruiseLowerMetrics(
             compactCapsules = false,
             spaciousCapsules = false,
             avgDiameter = 116.dp,
-            laneCellHeight = 52.dp,
-            laneCellMinWidth = 46.dp,
+            laneCellHeight = 58.dp,
+            laneCellMinWidth = 50.dp,
             avgBottomGap = 10.dp,
         )
-        CruiseLowerTier.COMPACT -> CruiseLowerMetrics(
-            tier = tier,
-            pairAvgAndLight = pairAvgAndLight,
-            compactCapsules = true,
-            spaciousCapsules = false,
-            // Explicit readability floors: avg >= 84dp, lane >= 40x36dp.
-            avgDiameter = when {
-                tightBelow -> 84.dp
-                pairAvgAndLight -> 90.dp
-                else -> 94.dp
-            },
-            laneCellHeight = if (tightBelow && showAvg) 40.dp else 44.dp,
-            laneCellMinWidth = if (tightBelow && showAvg) 36.dp else 40.dp,
-            avgBottomGap = 8.dp,
-        )
+        CruiseLowerTier.COMPACT -> {
+            val squeezeWithAvg = showAvg && (veryTightBelow || (belowHeight < 210.dp && (totalSlots >= 3 || pairAvgAndLight)))
+            CruiseLowerMetrics(
+                tier = tier,
+                pairAvgAndLight = pairAvgAndLight,
+                compactCapsules = true,
+                spaciousCapsules = false,
+                // Explicit readability floors: avg >= 84dp, lane >= 40x36dp.
+                avgDiameter = when {
+                    veryTightBelow || squeezeWithAvg -> 84.dp
+                    pairAvgAndLight -> 90.dp
+                    else -> 94.dp
+                },
+                laneCellHeight = when {
+                    veryTightBelow && showAvg -> 40.dp
+                    squeezeWithAvg -> 44.dp
+                    else -> 48.dp
+                },
+                laneCellMinWidth = when {
+                    veryTightBelow && showAvg -> 36.dp
+                    squeezeWithAvg -> 40.dp
+                    else -> 42.dp
+                },
+                avgBottomGap = 8.dp,
+            )
+        }
     }
 }
 
