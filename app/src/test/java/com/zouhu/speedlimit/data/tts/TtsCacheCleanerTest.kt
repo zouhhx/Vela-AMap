@@ -77,12 +77,47 @@ class TtsCacheCleanerTest {
     fun `MimoTtsPrompt adds third-tone turn hint only when turning polyphone appears`() {
         val leftPrompt = MimoTtsPrompt.buildStyleInstruction("前方300米，左转进入铭鸿路")
         val rightPrompt = MimoTtsPrompt.buildStyleInstruction("前方500米，右转进入鸿雁路")
+        val turnInPrompt = MimoTtsPrompt.buildStyleInstruction("前方200米，转入辅路")
+        val roundaboutPrompt = MimoTtsPrompt.buildStyleInstruction("前方200米，经过转盘")
         val arrivePrompt = MimoTtsPrompt.buildStyleInstruction("已到达目的地")
         val straightPrompt = MimoTtsPrompt.buildStyleInstruction("前方200米，直行")
 
         assertTrue(leftPrompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
         assertTrue(rightPrompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
+        assertTrue(turnInPrompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
+        assertEquals(MimoTtsPrompt.BASE_STYLE_INSTRUCTION, roundaboutPrompt)
         assertEquals(MimoTtsPrompt.BASE_STYLE_INSTRUCTION, arrivePrompt)
         assertEquals(MimoTtsPrompt.BASE_STYLE_INSTRUCTION, straightPrompt)
+    }
+
+    @Test
+    fun `MimoTtsPrompt adds whole-word rare place hints and extra hints without mutating spoken text`() {
+        val text = "前方200米，右转进入甪直大道"
+        assertEquals(text, MimoTtsPrompt.normalizeSpokenText(text))
+        val prompt = MimoTtsPrompt.buildStyleInstruction(text)
+        assertTrue(prompt.contains(MimoTtsPrompt.TURN_PRONUNCIATION_HINT))
+        assertTrue(prompt.contains("“甪直”的“甪”读 lù"))
+
+        val withExtra = MimoTtsPrompt.buildStyleInstruction(
+            "前方500米，进入银行路",
+            extraHints = listOf("“行”读 háng", "“行”读 háng"),
+        )
+        assertTrue(withExtra.contains("读音提示：“行”读 háng。"))
+
+        // Ordinary words sharing a single char with rare place names must NOT trigger misfire hints.
+        assertEquals(
+            MimoTtsPrompt.BASE_STYLE_INSTRUCTION,
+            MimoTtsPrompt.buildStyleInstruction("前方200米，经过六楼大路重阳桥"),
+        )
+    }
+
+    @Test
+    fun `TtsRetryPolicy retries transient IOException at most once when active and same generation`() {
+        assertEquals(1, TtsRetryPolicy.MAX_IO_RETRIES)
+        assertEquals(250L, TtsRetryPolicy.IO_RETRY_DELAY_MS)
+        assertTrue(TtsRetryPolicy.shouldRetryIo(attempt = 0, isCancelled = false, generationMatches = true))
+        assertFalse(TtsRetryPolicy.shouldRetryIo(attempt = 1, isCancelled = false, generationMatches = true))
+        assertFalse(TtsRetryPolicy.shouldRetryIo(attempt = 0, isCancelled = true, generationMatches = true))
+        assertFalse(TtsRetryPolicy.shouldRetryIo(attempt = 0, isCancelled = false, generationMatches = false))
     }
 }

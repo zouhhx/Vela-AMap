@@ -56,13 +56,15 @@ class VoiceConfigTest {
 
     @Test
     fun sanitizerStripsPolyphonicPinyinWithoutDamagingHighwayCodes() {
-        val r1 = BaiduTtsTextSanitizer.sanitize("前方500米右转进入重庆(chong2)路，经过银行（hang2）")
-        assertEquals("前方500米右转进入重庆路，经过银行", r1.text)
+        val r1 = BaiduTtsTextSanitizer.sanitize("前方500米右转进入重(chong2)庆路，经过银行（hang2），前往甪(lu4)直")
+        assertEquals("前方500米右转进入重庆路，经过银行，前往甪直", r1.text)
         assertFalse(r1.playBeep)
+        assertEquals(listOf("“重”读 chóng", "“行”读 háng", "“甪”读 lù"), r1.pronunciationHints)
 
         val r2 = BaiduTtsTextSanitizer.sanitize("前方进入沪渝高速(G50)（东向）")
         assertEquals("前方进入沪渝高速(G50)（东向）", r2.text)
         assertFalse(r2.playBeep)
+        assertTrue(r2.pronunciationHints.isEmpty())
     }
 
     @Test

@@ -27,6 +27,7 @@ class NativeTtsDispatcher(
     private val onBeep: () -> Unit,
     private val onPlayStateChanged: (Boolean) -> Unit = {},
     private val onTrace: (String) -> Unit = {},
+    private val onSpeakAndWaitWithHints: (suspend (String, List<String>) -> Boolean)? = null,
     private val maxQueued: Int = 2,
     private val staleAfterMs: Long = 8_000L,
     private val dedupeWindowMs: Long = 4_000L,
@@ -36,6 +37,7 @@ class NativeTtsDispatcher(
         val text: String,
         val enqueuedAtMs: Long,
         val playBeepBefore: Boolean,
+        val pronunciationHints: List<String> = emptyList(),
     )
 
     private val lock = Any()
@@ -92,7 +94,14 @@ class NativeTtsDispatcher(
                 }
                 shouldStopCurrent = false
             }
-            queue.addLast(QueuedSpeech(sanitized.text, now, sanitized.playBeep))
+            queue.addLast(
+                QueuedSpeech(
+                    text = sanitized.text,
+                    enqueuedAtMs = now,
+                    playBeepBefore = sanitized.playBeep,
+                    pronunciationHints = sanitized.pronunciationHints,
+                ),
+            )
         }
         if (shouldStopCurrent) {
             cancelActivePlayback()
@@ -164,7 +173,14 @@ class NativeTtsDispatcher(
                 isPlaying = true
                 runCatching { onPlayStateChanged(true) }
                 val job = scope.launch {
-                    runCatching { onSpeakAndWait(next.text) }
+                    runCatching {
+                        val withHints = onSpeakAndWaitWithHints
+                        if (withHints != null) {
+                            withHints(next.text, next.pronunciationHints)
+                        } else {
+                            onSpeakAndWait(next.text)
+                        }
+                    }
                 }
                 synchronized(lock) { activePlayJob = job }
                 try {

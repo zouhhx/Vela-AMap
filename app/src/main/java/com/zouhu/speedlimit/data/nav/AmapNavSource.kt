@@ -35,6 +35,7 @@ import com.zouhu.speedlimit.data.map.amap.AmapNaviCoordinator
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.map.baidu.CoordUtil
 import com.zouhu.speedlimit.data.settings.SecretRedaction
+import com.zouhu.speedlimit.data.tts.CompactTtsDispatcher
 import com.zouhu.speedlimit.data.tts.NativeTtsDispatcher
 import com.zouhu.speedlimit.data.tts.NavSpeaker
 import com.zouhu.speedlimit.data.tts.NavVoiceCue
@@ -60,7 +61,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -127,7 +127,9 @@ class AmapNavSource : NavSource {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voiceJob: Job? = null
+    private var compactTtsDispatcher: CompactTtsDispatcher? = null
     private var nativeTtsDispatcher: NativeTtsDispatcher? = null
+    private val navWakeLock = NavWakeLockGuard()
 
     @Volatile
     private var speaker: NavSpeaker? = null
@@ -251,6 +253,7 @@ class AmapNavSource : NavSource {
             nativeTtsDispatcher?.stopAll()
         }
         if (!enabled || voiceSource != VoiceConfig.SOURCE_COMPACT) {
+            compactTtsDispatcher?.stopAll()
             runCatching { speaker?.stop() }
         }
         navi?.let { applyBroadcastMode(it) }
@@ -273,34 +276,52 @@ class AmapNavSource : NavSource {
         this.speaker = speaker
         this.voiceEnabledSupplier = enabled
         voiceJob?.cancel()
+        compactTtsDispatcher?.close()
         nativeTtsDispatcher?.close()
         nativeTtsDispatcher = NativeTtsDispatcher(
             scope = voiceScope,
             onSpeakAndWait = { text -> speaker.speakAndWait(text, enabled()) },
+            onSpeakAndWaitWithHints = { text, hints -> speaker.speakAndWait(text, enabled(), hints) },
             onStopCurrent = { runCatching { speaker.stop() } },
             onBeep = {},
             onPlayStateChanged = { playing ->
                 if (!playing) onNativeArrivalSpeechSettled()
             },
         )
-        voiceJob = voiceScope.launch {
-            // Dedupe strictly by `cue?.key` BEFORE `collectLatest` (mirroring BaiduNavSource):
-            // 1 Hz `onNaviInfoUpdate` distance ticks inside the same announcement band
-            // (e.g. 498 m -> 485 m -> 472 m) share the same `cue.key` and must NOT cancel an
-            // in-flight MiMo TTS HTTPS synthesis inside `collectLatest`.
-            compactVoiceCueFlow(_state) { guideActive }
-                .collectLatest { cue ->
-                    if (cue == null) return@collectLatest
-                    if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) {
-                        return@collectLatest
-                    }
+        compactTtsDispatcher = CompactTtsDispatcher(
+            scope = voiceScope,
+            onSpeakAndWait = { cue ->
+                if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) {
+                    false
+                } else {
                     NavTrace.log("TTS", "compact cue=${cue.key} text=${cue.text}")
-                    runCatching { speaker.stop() }
-                    if (cue.key == ARRIVE_CUE_KEY) {
-                        runCatching { speaker.speakAndWait(cue.text, true) }
+                    speaker.speakAndWait(cue.text, true)
+                }
+            },
+            onStopCurrent = { runCatching { speaker.stop() } },
+            onCueFinished = { cue, _ ->
+                if (cue.key == ARRIVE_CUE_KEY) {
+                    onArrivalSpeechSettled()
+                }
+            },
+            onTrace = { msg -> NavTrace.log("TTS", msg) },
+        )
+        voiceJob = voiceScope.launch {
+            // Dedupe by `cue?.key` and dispatch through `CompactTtsDispatcher` (`speakAndWait`,
+            // single pending slot, same-turn cooldown, and urgent/critical preemption) so
+            // consecutive nodes never clip ongoing road-name synthesis mid-sentence (CE-014).
+            compactVoiceCueFlow(_state) { guideActive }
+                .collect { cue ->
+                    if (cue == null) return@collect
+                    if (!guideActive || !enabled() || voiceSource != VoiceConfig.SOURCE_COMPACT) {
+                        if (cue.key == ARRIVE_CUE_KEY) {
+                            onArrivalSpeechSettled()
+                        }
+                        return@collect
+                    }
+                    val accepted = compactTtsDispatcher?.submit(cue) == true
+                    if (!accepted && cue.key == ARRIVE_CUE_KEY) {
                         onArrivalSpeechSettled()
-                    } else {
-                        runCatching { speaker.speak(cue.text, true) }
                     }
                 }
         }
@@ -309,6 +330,8 @@ class AmapNavSource : NavSource {
     fun detachVoice() {
         voiceJob?.cancel()
         voiceJob = null
+        compactTtsDispatcher?.close()
+        compactTtsDispatcher = null
         nativeTtsDispatcher?.close()
         nativeTtsDispatcher = null
         speaker = null
@@ -481,6 +504,7 @@ class AmapNavSource : NavSource {
         }.getOrDefault(false)
 
         if (ok) {
+            navWakeLock.acquire { NavWakeLockGuard.createPlatformHandle(act.applicationContext) }
             runCatching {
                 instance.setCameraInfoUpdateEnabled(true)
                 instance.naviSetting?.setMonitorCameraEnabled(true)
@@ -530,6 +554,7 @@ class AmapNavSource : NavSource {
                 "startNavi(type=${startPlan.naviType}, emuSpd=${startPlan.emulatorSpeedKmh}, bcast=$appliedBroadcastMode) ok routeId=$selectedId",
             )
         } else {
+            navWakeLock.release()
             AmapNaviCoordinator.exitNavigation(act)
         }
         return ok
@@ -590,6 +615,9 @@ class AmapNavSource : NavSource {
      *    playing at expiry, defer until playback finishes (bounded by `ARRIVAL_AUTO_EXIT_MAX_WAIT_MS`).
      */
     private fun scheduleArrivalAutoExit() {
+        // Keep PARTIAL_WAKE_LOCK held (and refreshed) across the post-arrival TTS + delayed
+        // auto-exit window; never release early in onArriveDestination (CE-015 / CE-010).
+        navWakeLock.renewIfDue(force = true)
         val token = arrivalAutoExitToken.incrementAndGet()
         val expectCompactTts = speaker != null &&
             voiceEnabled &&
@@ -674,8 +702,10 @@ class AmapNavSource : NavSource {
         _active.value = false
         _carPose.value = NavCarPose()
         _navInterval.value = CruiseEnforcementSnapshot()
+        compactTtsDispatcher?.stopAll()
         nativeTtsDispatcher?.stopAll()
         runCatching { speaker?.stop() }
+        navWakeLock.release()
         if (wasActive) {
             runCatching { navi?.stopNavi() }
             hostActivity?.let { AmapNaviCoordinator.exitNavigation(it) }
@@ -699,6 +729,7 @@ class AmapNavSource : NavSource {
 
     fun release() {
         stop()
+        navWakeLock.release(clearHandle = true)
         detachVoice()
         if (listenerAttached) {
             runCatching { navi?.removeAMapNaviListener(naviListener) }
@@ -962,6 +993,7 @@ class AmapNavSource : NavSource {
 
         override fun onLocationChange(location: AMapNaviLocation?) {
             if (!guideActive || location == null) return
+            navWakeLock.renewIfDue()
             val coord = location.coord ?: return
             val lat = coord.latitude
             val lng = coord.longitude
@@ -1100,6 +1132,7 @@ class AmapNavSource : NavSource {
 
         override fun onNaviInfoUpdate(naviInfo: NaviInfo?) {
             if (!guideActive || naviInfo == null) return
+            navWakeLock.renewIfDue()
             if (!loggedNaviStructuredInfo) {
                 loggedNaviStructuredInfo = true
                 val naviStructRaw = runCatching { navi?.structuredInfoInNavi }.getOrNull()

@@ -6,14 +6,22 @@ package com.zouhu.speedlimit.data.tts
  * the Activity (VA-F03).
  */
 interface NavSpeaker {
-    suspend fun speak(text: String, enabled: Boolean)
+    suspend fun speak(
+        text: String,
+        enabled: Boolean,
+        styleHints: List<String> = emptyList(),
+    )
 
     /**
      * Synthesize and play [text], suspending until playback finishes or is stopped.
-     * Used by the Baidu native TTS queue so consecutive non-preempt prompts play in order.
+     * Used by compact and native TTS dispatchers so consecutive cues finish cleanly.
      */
-    suspend fun speakAndWait(text: String, enabled: Boolean): Boolean {
-        speak(text, enabled)
+    suspend fun speakAndWait(
+        text: String,
+        enabled: Boolean,
+        styleHints: List<String> = emptyList(),
+    ): Boolean {
+        speak(text, enabled, styleHints)
         return enabled && text.isNotBlank()
     }
 

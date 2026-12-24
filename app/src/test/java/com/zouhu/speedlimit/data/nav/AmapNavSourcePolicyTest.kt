@@ -115,10 +115,10 @@ class AmapNavSourcePolicyTest {
         state.value = NavUiState(navState = NavState.TURN, turn = NavTurn(472, "文澜路", NavManeuver.RIGHT))
         delay(80L)
 
-        // Cross into 300 m node and keep ticking while synthesis runs.
-        state.value = NavUiState(navState = NavState.TURN, turn = NavTurn(296, "文澜路", NavManeuver.RIGHT))
+        // Cross into 200 m node and keep ticking while synthesis runs.
+        state.value = NavUiState(navState = NavState.TURN, turn = NavTurn(196, "文澜路", NavManeuver.RIGHT))
         delay(25L)
-        state.value = NavUiState(navState = NavState.TURN, turn = NavTurn(283, "文澜路", NavManeuver.RIGHT))
+        state.value = NavUiState(navState = NavState.TURN, turn = NavTurn(183, "文澜路", NavManeuver.RIGHT))
         delay(100L)
 
         // Arrive at destination.
@@ -129,7 +129,7 @@ class AmapNavSourcePolicyTest {
         assertEquals(
             listOf(
                 "前方500米，右转进入文澜路",
-                "前方300米，右转进入文澜路",
+                "前方200米，右转进入文澜路",
                 "已到达目的地",
             ),
             spoken,
@@ -656,5 +656,77 @@ class AmapNavSourcePolicyTest {
         assertTrue(AmapCruiseProvider.shouldLogCruiseTrace(sig, 420, sig, 370))
         val clearedSig = AmapCruiseProvider.buildCruiseTraceSignature("camera", emptyList(), null, cleared = true)
         assertTrue(AmapCruiseProvider.shouldLogCruiseTrace(sig, 370, clearedSig, null))
+    }
+
+    @Test
+    fun `NavWakeLockGuard holds finite lock across arrival until explicit stop release and never in idle`() {
+        var now = 1_000L
+        var acquires = 0
+        var lastTimeout = 0L
+        var releases = 0
+        var factoryCalls = 0
+        val guard = NavWakeLockGuard(
+            clockMs = { now },
+            timeoutMs = 15 * 60_000L,
+            renewIntervalMs = 5 * 60_000L,
+        )
+        val handle = object : NavWakeLockHandle {
+            override fun acquire(timeoutMs: Long) {
+                acquires++
+                lastTimeout = timeoutMs
+            }
+
+            override fun release() {
+                releases++
+            }
+        }
+
+        // Idle / cruise: renewIfDue is a no-op and lock is never held.
+        assertFalse(guard.isHeld)
+        guard.renewIfDue()
+        assertEquals(0, acquires)
+
+        // Navigation starts -> acquires finite timeout lock.
+        guard.acquire {
+            factoryCalls++
+            handle
+        }
+        assertTrue(guard.isHeld)
+        assertEquals(1, acquires)
+        assertEquals(15 * 60_000L, lastTimeout)
+
+        // Within renew interval -> throttled.
+        now += 4 * 60_000L
+        guard.renewIfDue()
+        assertEquals(1, acquires)
+
+        // Past renew interval -> refreshes finite timeout.
+        now += 2 * 60_000L
+        guard.renewIfDue()
+        assertEquals(2, acquires)
+
+        // Arrival window forces refresh and keeps lock held until stop().
+        now += 10_000L
+        guard.renewIfDue(force = true)
+        assertTrue(guard.isHeld)
+        assertEquals(3, acquires)
+        assertEquals(0, releases)
+
+        // Stop releases once; repeated release is idempotent.
+        guard.release()
+        assertFalse(guard.isHeld)
+        assertEquals(1, releases)
+        guard.release()
+        assertEquals(1, releases)
+
+        // Releasing with clearHandle drops cached handle so next session requests a fresh one.
+        guard.release(clearHandle = true)
+        guard.acquire {
+            factoryCalls++
+            handle
+        }
+        assertEquals(2, factoryCalls)
+        guard.release(clearHandle = true)
+        assertFalse(guard.isHeld)
     }
 }

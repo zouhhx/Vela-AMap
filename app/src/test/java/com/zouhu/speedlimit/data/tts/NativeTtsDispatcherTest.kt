@@ -122,4 +122,30 @@ class NativeTtsDispatcherTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun forwardsExtractedPinyinHintsToSpeakerWithoutAlteringSpokenText() = runBlocking {
+        val delivered = CopyOnWriteArrayList<Pair<String, List<String>>>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val dispatcher = NativeTtsDispatcher(
+            scope = scope,
+            onSpeakAndWait = { true },
+            onSpeakAndWaitWithHints = { text, hints ->
+                delivered += (text to hints)
+                true
+            },
+            onStopCurrent = {},
+            onBeep = {},
+        )
+        try {
+            assertTrue(dispatcher.submit("前方300米右转进入甪(lu4)直大道", preempt = false))
+            assertEquals(
+                listOf("前方300米右转进入甪直大道" to listOf("“甪”读 lù")),
+                delivered,
+            )
+        } finally {
+            dispatcher.close()
+            scope.cancel()
+        }
+    }
 }

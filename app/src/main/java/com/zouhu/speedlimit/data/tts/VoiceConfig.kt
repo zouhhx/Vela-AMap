@@ -94,32 +94,32 @@ object VoiceConfig {
     }
 }
 
-/** Result of cleaning one raw Baidu native TTS string. */
+/** Result of cleaning one raw native TTS string. */
 data class SanitizedBaiduTts(
     val text: String,
     val playBeep: Boolean,
+    val pronunciationHints: List<String> = emptyList(),
 )
 
 /**
- * Cleans raw strings delivered by `carnavi:9.0.2` via `IBNOuterTTSPlayerCallback.playTTSText`.
+ * Cleans raw strings delivered by navigation SDK native TTS callbacks.
  *
  * Bytecode findings addressed here:
- *  1. `TTSPlayerControl.commonPlayTTS` invokes `playTTSText(tts.g)`, which bypasses the
- *     polyphonic pinyin stripping in the 7-arg overload. Strip lowercase pinyin annotations
- *     such as `(chong2)` / `（hang2）` without touching highway codes like `(G50)`.
- *  2. `TTSPlayerControl` embeds internal chime placeholder tokens (`叮`, `嘀嘀嘀`, `嗒嗒嗒`,
- *     `当当`, `嘀咕`, `吁吁吁`). Strip those from spoken text and flag `playBeep = true` so
- *     pure chime prompts (e.g. `JustPlayWarning` mode) trigger a crisp local tone instead of
- *     making MiMo speak the literal character "叮".
+ *  1. Extract lowercase inline pinyin annotations such as `重庆(chong2)` / `银行（hang2）` /
+ *     `甪(lu4)直` into tone-marked pronunciation hints for the MiMo `user` style instruction
+ *     before stripping the bracketed pinyin from spoken text, without touching highway codes
+ *     like `(G50)`.
+ *  2. Strip internal chime placeholder tokens (`叮`, `嘀嘀嘀`, `嗒嗒嗒`, `当当`, `嘀咕`,
+ *     `吁吁吁`) from spoken text and flag `playBeep = true` so pure chime prompts do not
+ *     make MiMo speak the literal character "叮".
  */
 object BaiduTtsTextSanitizer {
-    private val POLYPHONIC_PINYIN = Regex("[(（\\[]\\s*[a-z]{1,8}[1-5]?\\s*[)）\\]]")
+    private val POLYPHONIC_PINYIN = Regex("[(（\\[]\\s*([a-z]{1,8})([1-5]?)\\s*[)）\\]]")
     private val CONTROL_CHARS = Regex("[\\r\\n\\t]+")
     private val MULTI_SPACE = Regex("\\s{2,}")
     private val LEADING_PUNCT = Regex("^[\\s,，。、!！;；:：·\\-]+")
 
-    // Exact placeholder tokens declared in `com.baidu.navisdk.comapi.tts.TTSPlayerControl`,
-    // ordered longest-first so prefixes match greedily.
+    // Exact placeholder tokens declared in native TTS chimes, ordered longest-first.
     private val SOUND_TOKENS = listOf(
         "嘀嘀嘀",
         "嗒嗒嗒",
@@ -128,6 +128,46 @@ object BaiduTtsTextSanitizer {
         "嘀咕",
         "叮",
     )
+
+    private val TONE_MARKS = mapOf(
+        'a' to charArrayOf('ā', 'á', 'ǎ', 'à'),
+        'e' to charArrayOf('ē', 'é', 'ě', 'è'),
+        'i' to charArrayOf('ī', 'í', 'ǐ', 'ì'),
+        'o' to charArrayOf('ō', 'ó', 'ǒ', 'ò'),
+        'u' to charArrayOf('ū', 'ú', 'ǔ', 'ù'),
+        'ü' to charArrayOf('ǖ', 'ǘ', 'ǚ', 'ǜ'),
+    )
+
+    internal fun formatToneMarkedPinyin(syllable: String, toneDigit: String): String {
+        val base = syllable.lowercase().replace("v", "ü")
+        val tone = toneDigit.toIntOrNull()
+        if (tone == null || tone !in 1..4) return base
+        val idx = when {
+            base.contains('a') -> base.indexOf('a')
+            base.contains('e') -> base.indexOf('e')
+            base.contains("ou") -> base.indexOf('o')
+            else -> base.indexOfLast { it in "iouü" }
+        }
+        if (idx < 0) return base
+        val marked = TONE_MARKS[base[idx]]?.get(tone - 1) ?: return base
+        return base.substring(0, idx) + marked + base.substring(idx + 1)
+    }
+
+    private fun extractPronunciationHints(text: String): List<String> {
+        val hints = LinkedHashSet<String>()
+        for (match in POLYPHONIC_PINYIN.findAll(text)) {
+            val startIdx = match.range.first
+            val prevChar = if (startIdx > 0) text[startIdx - 1] else null
+            if (prevChar == null || prevChar !in '\u4E00'..'\u9FFF') continue
+            val syllable = match.groupValues[1]
+            val toneDigit = match.groupValues[2]
+            val marked = formatToneMarkedPinyin(syllable, toneDigit)
+            if (marked.isNotBlank()) {
+                hints += "“$prevChar”读 $marked"
+            }
+        }
+        return hints.toList()
+    }
 
     fun sanitize(raw: String?): SanitizedBaiduTts {
         if (raw.isNullOrBlank()) return SanitizedBaiduTts("", playBeep = false)
@@ -160,6 +200,7 @@ object BaiduTtsTextSanitizer {
             }
         }
 
+        val hints = extractPronunciationHints(text)
         text = POLYPHONIC_PINYIN.replace(text, "")
             .replace(MULTI_SPACE, " ")
             .trim()
@@ -167,6 +208,10 @@ object BaiduTtsTextSanitizer {
         if (text.length > 500) {
             text = text.take(500)
         }
-        return SanitizedBaiduTts(text = text, playBeep = playBeep)
+        return SanitizedBaiduTts(
+            text = text,
+            playBeep = playBeep,
+            pronunciationHints = hints,
+        )
     }
 }
