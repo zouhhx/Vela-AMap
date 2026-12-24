@@ -1,8 +1,8 @@
 # Vela AMap 项目文档
 
 > 本目录是 **Vela AMap（全高德正式版 Android 项目）** 的唯一长期知识库，面向后续开发者与新会话。
-> 当前版本：`1.3.1`（`versionCode 48`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）。
-> 最后核对时间：**2026-12-23**（`v1.3.1` 正式修复版：基于 `v1.3.0` 落地 M25 `BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针、`CE-011` 离布局常驻动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与巡航车道放大，以及注释/报告头/文档事实校准，按 `D-13`/`D-14` 发布独立 Tag `v1.3.1` 与独立 GitHub Release `v1.3.1`，历史版本永久保留）。
+> 当前版本：`1.3.2`（`versionCode 49`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）。
+> 最后核对时间：**2026-12-24**（`v1.3.2` 正式修复版：基于 `v1.3.1` 落地 M26 `7d18024` `CE-014` 精简播报四档实距取整 / `CompactTtsDispatcher` 防打断与到达闭环 / 生僻地名与原生拼音提示，及 `CE-015` 导航态有限时长 `PARTIAL_WAKE_LOCK`（到达不提前释放）与 `TtsPlayer` 导航音频属性 / `TRANSIENT_MAY_DUCK` 音频焦点归还 / `IOException` 250ms 快重试，按 `D-13`/`D-14` 发布独立 Tag `v1.3.2` 与独立 GitHub Release `v1.3.2`，历史版本永久保留）。
 > 依据：当前工作区源码 + `git log` + 高德 SDK `11.3.100` 字节码核查 + 真机实测日志。
 > 原则：**源码是实现的最终依据；文档必须与代码同步；编译通过、单测全绿、室内冒烟 ≠ 实车/真实道路可用。**
 
@@ -23,11 +23,11 @@
 | 项 | 值 |
 |---|---|
 | 应用标识 | `applicationId = com.zouhu.speedlimit.amap` / `namespace = com.zouhu.speedlimit` / 应用名 `Vela AMap` |
-| 版本 | `versionName "1.3.1"` / `versionCode 48`（最新 Tag / Release：`v1.3.1`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
-| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.3.1`（`5b3e64c`，含 M25 `BroadcastMode` 防抑制加固、三处脱敏诊断探针、`CE-011` 与 `CE-013` 修复）；GitHub Release `v1.3.1` 托管 `Vela-AMap-v1.3.1-public.apk` |
+| 版本 | `versionName "1.3.2"` / `versionCode 49`（最新 Tag / Release：`v1.3.2`；历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1` 永久保留；`v1.0.0-beta` Release 已由用户删除，Tag 保留） |
+| 仓库与基线 | 独立公开仓 `https://github.com/zouhhx/Vela-AMap.git`；`origin/main` 同步至 Tag `v1.3.2`（含 M26 `7d18024` `CE-014` 与 `CE-015` 修复）；GitHub Release `v1.3.2` 托管 `Vela-AMap-v1.3.2-public.apk` |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；本仓库任何改动**绝不触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
 | 平台配置 | `compileSdk 36`、`minSdk 26`、`targetSdk 34`、`arm64-v8a` 单 ABI、Java/Kotlin 17 |
-| 自动化基线 | `testDebugUnitTest`：**412 total / 410 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**402 total / 400 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
+| 自动化基线 | `testDebugUnitTest`：**420 total / 418 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**410 total / 408 passed / 2 skipped / 0 failures**；`assembleDebug` & `tools/release-apk.ps1`（`debuggable=false` + Release Manifest 边界）全部通过；16 KB 对齐 **9/9 OK** |
 | 发行包与密钥策略 | **源码仓铁律**：`local.properties` 永不入库，Git 源码/文档/提交零真实密钥；`app/build.gradle` 仅注入 `amap.api.key` 与 `mimo.api.key`（已彻底切断旧百度凭据读取/注入）；**正式 Release 发行策略**：由 `tools/release-apk.ps1` 产出 `debuggable=false` 正式签名包并按产品决策保留内置高德 + MiMo Key（开箱即用，设置页可覆盖自有 Key）；当前正式版继续沿用既有 keystore（同一 SHA-1，版本迭代无需更换或补录）；若未来主动切换独立 `keystore.properties` 正式签名，须先在高德控制台增补一次新 SHA-1（老用户需卸载重装） |
 | 近期真机验收 | 120 FPS 小地图展开/收起与大地图拖动滑行；3 档底图快捷切换与夜间导航 `MAP_TYPE_NAVI_NIGHT`；退出夜间导航冻帧两阶段切回极简自定义（4/4 `ok=true frame=true`）；路线预览双确认遮罩（4/4 冷缓存长途 `complete=true`）与 M13 预览交互/过路费/横滑（2026-12-17）；搜索排序与分类附近召回 `AMAP-SEARCH-01` & 到达播报语料 `AMAP-NAV-05`（2026-12-18）；M14 复合车道 `frontLane` 单分支高亮 `CE-002`（2026-12-20）；统一「诊断与日志」页（`AmapDiagActivity`） |
 | **待真实道路/实车路测** | 高德自由巡航 `startAimlessMode(3)` 实车电子眼坐标/距离/限速/过滤；真实道路导航 `updateCameraInfo` / `updateIntervalCameraInfo` / `AMapLaneInfo` / 偏航重算 / 3D 行车跟车平滑度 / MiMo TTS 实车与锁屏听感；零百加速实车精度 —— **以上全部为【未验证】**，详见 `BUG_TRACKER.md` §3 |

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.1`（`versionCode 48`，2026-12-23 更新）。
+> 版本基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -36,6 +36,7 @@
 | M23 | `819e136`（Tag `v1.2.0`） | 2026-12-21 | 产品更名 `Velora AMap → Vela AMap` 与「D · 仪表弧 2.0」新图标落地并发布 `1.2.0 / 46`：固定纯白底 `#FFFFFF` + 青蓝渐变 `#0A95B8 → #22C1D6`（单色图标 + 状态栏图标同步更新），同步应用名/通知标题/设置页链接/脚本产物名/热文档，远端切换至 `Vela-AMap`，保留包名/签名/内部标识符与历史 Release 不动 | 【单测 + Release 校验确认】（真机【未验证】） |
 | M24 | `2115faf`（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
 | M25 | `5b3e64c`（Tag `v1.3.1`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本（含 `dcbf394` / `df5ff1b`）：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
+| M26 | `7d18024`（Tag `v1.3.2`） | 2026-12-24 | 发布 `1.3.2 / 49` 修复版本：修复 `CE-014`（精简播报 `1000/500/200/50 m` 四档实距取整、`CompactTtsDispatcher` 防打断与到达自动退出闭环、`MimoTtsPrompt` 生僻地名整词引导并保留「转入」第三声提示、原生 `(pinyin)` 声调提取透传）与 `CE-015`（`NavWakeLockGuard` 导航态有限时长 `PARTIAL_WAKE_LOCK` 且到达窗不提前释放、巡航绝不持锁，`TtsPlayer` `prepare()` 前设导航 `AudioAttributes`、`TRANSIENT_MAY_DUCK` 焦点 `finally` 归还、`IOException` 250ms 快重试） | 【字节码 + 双端单测 + Release 校验确认】（实车听感与真机锁屏【未验证】） |
 
 ---
 
@@ -264,3 +265,14 @@
   - 【字节码 + 单测确认】`testDebugUnitTest` **412 / 410 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **402 / 400 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】真机/实车下 `BroadcastMode.DETAIL` 对限速/电子眼回调表现、`[AMAP_STRUCT]`/`[AMAP_CRUISE_PROBE]`/`[AMAP_CRUISE]` 实路样本及 `CE-011`/`CE-013` 真机验证。
+
+### 2.22 M26：`1.3.2` 修复版发布（`CE-014` 精简播报实距/防打断/地名读音 + `CE-015` 导航态唤醒锁与音频焦点加固，`7d18024` / Tag `v1.3.2`，2026-12-24）
+- **背景**：对照跨端台账新增 `CE-014` 与 `CE-015` 完成高德端源码与 SDK `11.3.100` 字节码独立排查，确认两项根因均命中：① `NavVoiceText` 在 `0–500 m` 直接报节点上限且 `100→50 m` 过窄、`AmapNavSource.attachVoice` 走 `collectLatest + stop() + speak()` 无条件硬打断易掐断路名、`MimoTtsPrompt` 缺生僻地名引导且 `BaiduTtsTextSanitizer` 剥离 `(pinyin)` 后丢弃；② 导航激活期未持续持有 `PARTIAL_WAKE_LOCK`（与 12-21 实路日志锁屏到达后 `358s` 才触发自动退出线索吻合；字节码确认高德 SDK 无公开 `onBackground`/`onForeground` 接口且内部不持锁），且 `TtsPlayer` 未设导航 `AudioAttributes` / `TRANSIENT_MAY_DUCK` 焦点、对网络瞬断 `IOException` 无重试。
+- **实际改动**：
+  - **修复 `CE-014`**（`NavVoiceText.kt`、`CompactTtsDispatcher.kt`、`AmapNavSource.kt`、`TtsPlayer.kt`、`VoiceConfig.kt`、`NativeTtsDispatcher.kt`、`NavSpeaker.kt`）：`resolveVoiceDistance` 改为 `1000 / 500 / 200 / 50 m` 四档宽间距并按实距取整；新增 `CompactTtsDispatcher` 走 `speakAndWait` + 单待播槽覆盖 + 同转向防连报冷却（`<6s` 或 `<80m` 抑制，收口 `50m` `<5s` 抑制）+ `6s` 过期丢弃 + 仅到达/偏航或 `≤100 m` 不同转向抢占，并确保到达（`CRITICAL`）无论成功、失败还是取消均触发 `onArrivalSpeechSettled()`；`MimoTtsPrompt` 保留「转入」第三声提示并新增精确整词生僻地名读音表（不改 `assistant` 正文汉字）；`BaiduTtsTextSanitizer` 剥离 `(pinyin)` 前提取声调提示透传至 `user` 指令；
+  - **修复 `CE-015`**（`NavWakeLockGuard.kt`、`AmapNavSource.kt`、`TtsPlayer.kt`）：新增 `NavWakeLockGuard`，仅在 `startGuide()` 成功后持 15 分钟有限时长 `PARTIAL_WAKE_LOCK`（Tag `Velora:amap-nav`）并每 5 分钟节流续期；`scheduleArrivalAutoExit()` 强制续期绝不提前释放，直至真正 `stop()` / 启动失败 / `release()` 才严格释放，巡航态绝不持锁且不调用 `pauseNavi()`；`TtsPlayer` 在 `MediaPlayer.prepare()` 前设 `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE` + `CONTENT_TYPE_SPEECH`，按 `focusOwner` 归属令牌在 `finally`/完成/错误/取消/`stop()` 严格释放 `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`，并对瞬断 `IOException` 做 1 次 `250ms` 协程快重试；
+  - **单测、版本与发布同步**：新增 `CompactTtsDispatcherTest` 并扩展 `NavVoiceTextTest`、`TtsCacheCleanerTest`、`VoiceConfigTest`、`NativeTtsDispatcherTest`、`AmapNavSourcePolicyTest`（双端单测均 +8 项）；`app/build.gradle` 升至 `1.3.2 / 49`；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.2-public.apk`（`debuggable=false`，SHA-256 `585B3C9A3B2AB72BB3F10B6D723A78849BCE105B91C272146C29EC271C1FBC29`），按 `D-13`/`D-14` 打独立 Tag `v1.3.2` 并新建独立 GitHub Release `v1.3.2`（Latest），历史 `v1.0.0` ～ `v1.3.1` 永久保留。
+- **验证状态**：
+  - 【字节码 + 单测确认】`testDebugUnitTest` **420 / 418 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **410 / 408 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
+  - 【未验证】实车听感（四档实距报数、不截断路名、生僻地名读音、蓝牙/音乐 ducking）及真机锁屏持续导航定位/播报与到达自动退出表现（三星机型配合电池“不受限制”实测确认）。

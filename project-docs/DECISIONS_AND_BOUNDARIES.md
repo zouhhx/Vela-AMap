@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Vela AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.3.1`（`versionCode 48`，2026-12-23 更新）。
+> 基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
 > 本文是 Vela AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -73,8 +73,8 @@
 - `GLMapEngine.isEngineRenderComplete` 通过 `onMapScreenShot(bitmap, status)` 的 `status == 1` 暴露；但在冷缓存跨省长途（如 340–630 km）刚 `moveCamera` 后，引擎可能在基础瓦片与路网/城市标注批次之间短暂闪出一次 `status == 1`。
 - **规则**：预览掀开前必须要求**连续 2 次 `status == 1` 确认**（间隔 `220ms`）并配 `3.2s` 硬超时兜底；若超时退出则补 3 次温和 `runOnDrawFrame()` 脉冲。
 
-### 3.8 精简语音防 1 Hz 距离 tick 取消（【代码 + 单测确认】）
-- `AmapNavSource.attachVoice` 必须经 `compactVoiceCueFlow` **先按 `cue?.key` 去重（`distinctUntilChangedBy`）再 `collectLatest`**；否则 1 Hz 距离递减会在同播报档内不断取消正在进行中的 MiMo TTS HTTPS 请求，导致途中完全无声。
+### 3.8 精简语音防 1 Hz 距离 tick 取消与防密集追报打断（【代码 + 单测确认】）
+- `AmapNavSource.attachVoice` 必须经 `compactVoiceCueFlow` 先按 `cue?.key` 去重（`distinctUntilChangedBy`），再交给 `CompactTtsDispatcher` 走 `speakAndWait` 播完当前句 + 单待播槽 + 同转向冷却 + 过期丢弃（仅到达/偏航或 `≤100 m` 不同转向允许抢占），且无论到达播报成功、失败还是取消都必须可靠触发 `onArrivalSpeechSettled()`；同时 `AmapNavSource` 在导航激活态持续持有有限时长 `PARTIAL_WAKE_LOCK` 直至 `stop()` 退出（到达态绝不提前释放，巡航态绝不持锁）。
 
 ### 3.9 自由巡航 `AimlessMode` 能力硬边界（【官方契约 + 字节码确认】）
 - `startAimlessMode(3)` 仅在联网 + 真实 GPS 移动时下发测速电子眼/交通设施（距离、坐标、限速）；**无巡航车道**（`showLaneInfo` 不触发）、**无公开红绿灯倒计时**、**无稳定常态道路限速**、**无原生完整区间均速**。禁止在 UI 或 Demo 中虚构高德巡航不存在的能力。
