@@ -18,6 +18,7 @@ import com.zouhu.speedlimit.data.service.ServiceStatusSink
 import com.zouhu.speedlimit.data.service.ServiceStatusStore
 import com.zouhu.speedlimit.domain.model.ConnectionStatus
 import com.zouhu.speedlimit.domain.model.GpsSample
+import com.zouhu.speedlimit.domain.model.IntervalPhase
 import com.zouhu.speedlimit.domain.model.RoadData
 import com.zouhu.speedlimit.provider.SpeedLimitProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,9 +113,10 @@ class AmapCruiseProvider(
         if (closed || !cruiseActive || AmapNaviCoordinator.isNavRunning) return
         val now = clock()
         if (raw.isNullOrEmpty()) {
-            logCruiseTrace(source = source, rawFacilities = emptyList(), mapped = null, cleared = source == "camera" && _road.value.cameraAhead)
+            val hadActiveAlert = _road.value.cameraAhead || _road.value.interval.phase != IntervalPhase.NONE
+            logCruiseTrace(source = source, rawFacilities = emptyList(), mapped = null, cleared = source == "camera" && hadActiveAlert)
             // Only clear if an explicit empty camera list arrives from the camera callback.
-            if (source == "camera" && _road.value.cameraAhead) {
+            if (source == "camera" && hadActiveAlert) {
                 _road.value = RoadData(timestampMs = now, isValid = false)
             }
             return
@@ -129,13 +131,18 @@ class AmapCruiseProvider(
             )
         }
         val facilities = rawFacilities.filter { it.distanceM >= 0 }
-        val next = AmapMappers.buildAimlessRoadData(facilities, now)
+        val facilitySource = if (source == "camera") {
+            AimlessFacilitySource.ELEC_CAMERA
+        } else {
+            AimlessFacilitySource.TRAFFIC_FACILITY
+        }
+        val next = AmapMappers.buildAimlessRoadData(facilities, now, facilitySource)
         // Avoid wiping an active camera snapshot with a non-camera facility callback (e.g. tunnel).
         if (source == "facility" && !next.cameraAhead && _road.value.cameraAhead && now - lastCameraUpdateMs < STALE_CAMERA_MS) {
             logCruiseTrace(source = source, rawFacilities = rawFacilities, mapped = next, cleared = false)
             return
         }
-        if (next.cameraAhead) {
+        if (next.cameraAhead || next.interval.phase != IntervalPhase.NONE) {
             lastCameraUpdateMs = now
         }
         _road.value = next
@@ -246,7 +253,9 @@ class AmapCruiseProvider(
         }
         // Expire stale AimlessMode cameras if no fresh callback arrived within the window.
         val current = _road.value
-        if (current.cameraAhead && lastCameraUpdateMs > 0L && now - lastCameraUpdateMs > STALE_CAMERA_MS) {
+        if ((current.cameraAhead || current.interval.phase != IntervalPhase.NONE) &&
+            lastCameraUpdateMs > 0L && now - lastCameraUpdateMs > STALE_CAMERA_MS
+        ) {
             _road.value = RoadData(timestampMs = now, isValid = false)
         }
     }

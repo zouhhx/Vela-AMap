@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.util.Log
 import com.amap.api.navi.AMapNavi
 import com.amap.api.navi.AMapNaviDriveListener
+import com.amap.api.navi.ParallelRoadListener
+import com.amap.api.navi.enums.AMapNaviParallelRoadStatus
 import com.amap.api.navi.enums.BroadcastMode
 import com.amap.api.navi.enums.CarEnterCameraStatus
 import com.amap.api.navi.enums.NaviType
@@ -190,6 +192,10 @@ class AmapNavSource : NavSource {
     private var lastIcamLogSig: String? = null
     private var lastIcamLogDistM: Int? = null
     private var loggedNaviStructuredInfo = false
+    private var lastLoggedMatchNaviPath: Boolean? = null
+    private var lastMatchLogAtMs: Long = 0L
+    private var lastLoggedGpsWeak: Boolean? = null
+    private var lastParallelRoadSig: String? = null
     private var lastCruiseProbeSig: String? = null
     private var lastCruiseProbeAtMs: Long = 0L
 
@@ -228,6 +234,7 @@ class AmapNavSource : NavSource {
         if (listenerAttached) return
         runCatching {
             instance.addAMapNaviListener(naviListener)
+            instance.addParallelRoadListener(parallelRoadListener)
             instance.setUseInnerVoice(false, true)
             instance.setCameraInfoUpdateEnabled(true)
             instance.naviSetting?.setMonitorCameraEnabled(true)
@@ -733,12 +740,13 @@ class AmapNavSource : NavSource {
         detachVoice()
         if (listenerAttached) {
             runCatching { navi?.removeAMapNaviListener(naviListener) }
+            runCatching { navi?.removeParallelRoadListener(parallelRoadListener) }
             listenerAttached = false
         }
         hostActivity = null
     }
 
-    private fun handleRouteSuccess(ids: IntArray?) {
+    private fun handleRouteSuccess(ids: IntArray?, calcRouteType: Int = -1) {
         val capturedToken = activePlanToken
         mainHandler.post {
             val tokenCurrent = planOwner.isCurrent(capturedToken)
@@ -811,22 +819,38 @@ class AmapNavSource : NavSource {
                 paths += geo.points
             }
 
+            val engineMainPath = if (guideActive) runCatching { instance?.naviPath }.getOrNull() else null
+            val engineMainRouteId = engineMainPath?.let { mainPath ->
+                pathsMap.entries.firstOrNull { it.value === mainPath }?.key
+            }
+            val selectedIdx = resolveActiveRouteIndex(
+                guideActive = guideActive,
+                orderedIds = orderedIds,
+                engineMainRouteId = engineMainRouteId,
+            ).coerceIn(0, (paths.size - 1).coerceAtLeast(0))
+
             routeIds = orderedIds
             routePaths = paths
             routeGeometries = geometries
             routeReady = paths.isNotEmpty()
             _routeTabs.value = tabs
-            _selectedRouteIndex.value = 0
+            _selectedRouteIndex.value = selectedIdx
             if (paths.isNotEmpty()) {
-                _state.update { it.copy(route = paths[0]) }
-                publishRouteGeometry(geometries[0], includeTurnArrow = guideActive)
-                runCatching { instance?.selectRouteId(orderedIds[0]) }
+                _state.update { it.copy(route = paths[selectedIdx]) }
+                publishRouteGeometry(geometries[selectedIdx], includeTurnArrow = guideActive)
+                // `selectRouteId` wraps native `selectedRouteBeforeNavi` (pre-guidance selection).
+                // During live yaw/TMC reroutes (`guideActive == true`), C++ has already switched
+                // its active main path; do not force pre-nav `orderedIds[0]` over it.
+                if (!guideActive) {
+                    runCatching { instance?.selectRouteId(orderedIds[selectedIdx]) }
+                }
             }
             _status.value = "算路成功"
             val cb = if (hadPlan) pendingPlanCallback else null
             if (hadPlan) pendingPlanCallback = null
             cb?.invoke(routeReady)
-            val firstRouteCams = orderedIds.firstOrNull()?.let { pathsMap[it] }
+            val activeRouteId = orderedIds.getOrNull(selectedIdx)
+            val selectedRouteCams = activeRouteId?.let { pathsMap[it] }
                 ?.let { runCatching { it.allCameras }.getOrNull() }
                 .orEmpty()
                 .map { c ->
@@ -840,15 +864,16 @@ class AmapNavSource : NavSource {
                 }
             NavTrace.log(
                 "AMAP_ROUTE",
-                "success routes=${tabs.size} firstPts=${paths.firstOrNull()?.size ?: 0} " +
-                    summarizeRouteCameras(firstRouteCams),
+                "success calcType=$calcRouteType routes=${tabs.size} " +
+                    "selIdx=$selectedIdx firstPts=${paths.getOrNull(selectedIdx)?.size ?: 0} " +
+                    summarizeRouteCameras(selectedRouteCams),
             )
             val routeStructRaw = runCatching { instance?.structuredInfoInRoute }.getOrNull()
             NavTrace.log("AMAP_STRUCT", "route=${summarizeStructuredInfoJson(routeStructRaw)}")
         }
     }
 
-    private fun handleRouteFailure(code: Int, detail: String?) {
+    private fun handleRouteFailure(code: Int, calcRouteType: Int, detail: String?) {
         val capturedToken = activePlanToken
         mainHandler.post {
             val tokenCurrent = planOwner.isCurrent(capturedToken)
@@ -870,7 +895,7 @@ class AmapNavSource : NavSource {
             val cb = if (hadPlan) pendingPlanCallback else null
             if (hadPlan) pendingPlanCallback = null
             cb?.invoke(false)
-            NavTrace.log("AMAP_ROUTE", "failure code=$code detail=${detail.orEmpty()}")
+            NavTrace.log("AMAP_ROUTE", "failure code=$code calcType=$calcRouteType detail=${detail.orEmpty()}")
         }
     }
 
@@ -924,6 +949,10 @@ class AmapNavSource : NavSource {
         lastIcamLogSig = null
         lastIcamLogDistM = null
         loggedNaviStructuredInfo = false
+        lastLoggedMatchNaviPath = null
+        lastMatchLogAtMs = 0L
+        lastLoggedGpsWeak = null
+        lastParallelRoadSig = null
     }
 
     /**
@@ -999,11 +1028,29 @@ class AmapNavSource : NavSource {
             val lng = coord.longitude
             if (!lat.isFinite() || !lng.isFinite() || (lat == 0.0 && lng == 0.0)) return
             val spd = location.speed
+            var spdInt = lastLocationSpeedKmh.coerceAtLeast(0)
             if (spd.isFinite() && spd >= 0f) {
-                val spdInt = spd.toInt()
+                spdInt = spd.toInt()
                 lastLocationSpeedKmh = spdInt
                 lastLocationSpeedAtMs = System.currentTimeMillis()
                 _state.update { it.copy(speedKmh = spdInt) }
+            }
+            val nowElapsed = SystemClock.elapsedRealtime()
+            val matched = location.isMatchNaviPath
+            if (shouldLogRouteMatch(lastLoggedMatchNaviPath, lastMatchLogAtMs, matched, nowElapsed)) {
+                lastLoggedMatchNaviPath = matched
+                lastMatchLogAtMs = nowElapsed
+                NavTrace.log(
+                    "AMAP_MATCH",
+                    formatRouteMatchTrace(
+                        matched = matched,
+                        locationType = location.locationType,
+                        accuracyM = location.accuracy,
+                        speedKmh = spdInt,
+                        stepIndex = location.curStepIndex,
+                        linkIndex = location.curLinkIndex,
+                    ),
+                )
             }
             val geo = activeGeometry
             var nextPassed = _mapOverlay.value.passedVertexIndex
@@ -1103,28 +1150,40 @@ class AmapNavSource : NavSource {
             }
         }
 
-        override fun onCalculateRouteFailure(errorInfo: Int) {
-            handleRouteFailure(errorInfo, null)
-        }
+        // AMap SDK 11.3.100 (`SinkRouteObserver` & `Ae8Control`) ALWAYS dispatches the legacy
+        // `int` / `int[]` route callbacks (`what=29` / `what=28`) paired back-to-back with the
+        // `AMapCalcRouteResult` overloads (`what=39` / `what=40`). Consume only the
+        // `AMapCalcRouteResult` overloads so route geometry extraction, overlay revisions, and
+        // `[AMAP_ROUTE]` logs never execute twice for a single plan/reroute event.
+        override fun onCalculateRouteFailure(errorInfo: Int) = Unit
 
         override fun onCalculateRouteFailure(result: AMapCalcRouteResult?) {
-            handleRouteFailure(result?.errorCode ?: -1, result?.errorDescription)
+            handleRouteFailure(
+                code = result?.errorCode ?: -1,
+                calcRouteType = result?.calcRouteType ?: -1,
+                detail = result?.errorDescription,
+            )
         }
 
-        override fun onCalculateRouteSuccess(ids: IntArray?) {
-            handleRouteSuccess(ids)
-        }
+        override fun onCalculateRouteSuccess(ids: IntArray?) = Unit
 
         override fun onCalculateRouteSuccess(result: AMapCalcRouteResult?) {
-            handleRouteSuccess(result?.routeid)
+            handleRouteSuccess(
+                ids = result?.routeid,
+                calcRouteType = result?.calcRouteType ?: -1,
+            )
         }
 
         override fun onReCalculateRouteForYaw() {
             if (!guideActive) return
+            NavTrace.log("AMAP_NAV", "yawRerouteTriggered")
             _state.update { it.copy(navState = NavState.REROUTE, reroute = true) }
         }
 
-        override fun onReCalculateRouteForTrafficJam() = Unit
+        override fun onReCalculateRouteForTrafficJam() {
+            if (!guideActive) return
+            NavTrace.log("AMAP_NAV", "tmcRerouteTriggered")
+        }
 
         override fun onArrivedWayPoint(wayID: Int) = Unit
 
@@ -1335,8 +1394,40 @@ class AmapNavSource : NavSource {
         override fun updateAimlessModeStatistics(stat: AimLessModeStat?) = Unit
         override fun updateAimlessModeCongestionInfo(info: AimLessModeCongestionInfo?) = Unit
         override fun onPlayRing(type: Int) = Unit
-        override fun onNaviRouteNotify(notifyData: AMapNaviRouteNotifyData?) = Unit
-        override fun onGpsSignalWeak(isWeak: Boolean) = Unit
+        override fun onNaviRouteNotify(notifyData: AMapNaviRouteNotifyData?) {
+            if (!guideActive || notifyData == null) return
+            NavTrace.log(
+                "AMAP_NOTIFY",
+                formatRouteNotifyTrace(
+                    notifyType = notifyData.notifyType,
+                    success = notifyData.isSuccess,
+                    distanceM = notifyData.distance,
+                ),
+            )
+        }
+
+        override fun onGpsSignalWeak(isWeak: Boolean) {
+            if (!guideActive) return
+            if (lastLoggedGpsWeak != isWeak) {
+                lastLoggedGpsWeak = isWeak
+                NavTrace.log("AMAP_NAV", "gpsWeak=$isWeak")
+            }
+        }
+    }
+
+    // Observational-only parallel/elevated road status logger (no UI switching button), giving
+    // exact visibility into main/side and elevated/under-bridge road matching during off-route checks.
+    private val parallelRoadListener = ParallelRoadListener { status: AMapNaviParallelRoadStatus? ->
+        if (!guideActive || status == null) return@ParallelRoadListener
+        val sig = formatParallelRoadTrace(
+            mainSideFlag = status.getmParallelRoadStatusFlag(),
+            elevatedFlag = status.getmElevatedRoadStatusFlag(),
+            status = status.status,
+        )
+        if (lastParallelRoadSig != sig) {
+            lastParallelRoadSig = sig
+            NavTrace.log("AMAP_PARALLEL", sig)
+        }
     }
 
     companion object {
@@ -1359,6 +1450,7 @@ class AmapNavSource : NavSource {
         private const val SPEED_LIMIT_UNLOGGED = Int.MIN_VALUE
         internal const val CAMERA_LOG_DISTANCE_STEP_M = 50
         internal const val CRUISE_PROBE_MIN_INTERVAL_MS = 10_000L
+        internal const val UNMATCHED_LOG_MIN_INTERVAL_MS = 10_000L
         private const val MAX_RAW_CAMERA_LOG_ITEMS = 6
         private const val MAX_STRUCTURED_SUMMARY_CHARS = 280
         private val SENSITIVE_STRUCT_KEY_REGEX = Regex(
@@ -1399,6 +1491,65 @@ class AmapNavSource : NavSource {
             nowMs: Long,
             minIntervalMs: Long = CRUISE_PROBE_MIN_INTERVAL_MS,
         ): Boolean = prevSig == null || prevSig != nextSig || (nowMs - prevAtMs) >= minIntervalMs
+
+        /**
+         * Resolves which route index in [orderedIds] should be published on `onCalculateRouteSuccess`:
+         *  - Preview planning (`!guideActive`): always selects index `0` (primary candidate).
+         *  - Live reroute during active navigation (`guideActive`): honors the SDK engine's
+         *    active main path ([engineMainRouteId]) when present in [orderedIds], falling back to `0`.
+         */
+        internal fun resolveActiveRouteIndex(
+            guideActive: Boolean,
+            orderedIds: List<Int>,
+            engineMainRouteId: Int?,
+        ): Int {
+            if (!guideActive || engineMainRouteId == null || orderedIds.isEmpty()) return 0
+            val idx = orderedIds.indexOf(engineMainRouteId)
+            return if (idx >= 0) idx else 0
+        }
+
+        /**
+         * Logs route-matching status (`AMapNaviLocation.isMatchNaviPath`) strictly on state
+         * transitions (`null -> *`, `true <-> false`), plus a 10 s heartbeat only while off-route
+         * (`matched == false`) so normal matched driving emits a single line per session.
+         */
+        internal fun shouldLogRouteMatch(
+            prevMatched: Boolean?,
+            prevAtMs: Long,
+            matched: Boolean,
+            nowMs: Long,
+            unmatchedMinIntervalMs: Long = UNMATCHED_LOG_MIN_INTERVAL_MS,
+        ): Boolean {
+            if (prevMatched == null || prevMatched != matched) return true
+            return !matched && (nowMs - prevAtMs) >= unmatchedMinIntervalMs
+        }
+
+        /** Coordinate-free trace of SDK route-matching & GPS quality (`AMapNaviLocation`). */
+        internal fun formatRouteMatchTrace(
+            matched: Boolean,
+            locationType: Int,
+            accuracyM: Float,
+            speedKmh: Int,
+            stepIndex: Int,
+            linkIndex: Int,
+        ): String {
+            val accInt = if (accuracyM.isFinite() && accuracyM >= 0f) accuracyM.toInt() else -1
+            return "matched=$matched locType=$locationType acc=${accInt}m spd=$speedKmh step=$stepIndex link=$linkIndex"
+        }
+
+        /** Coordinate-free, road-name-free trace of `AMapNaviRouteNotifyData`. */
+        internal fun formatRouteNotifyTrace(
+            notifyType: Int,
+            success: Boolean,
+            distanceM: Int,
+        ): String = "type=$notifyType ok=$success dist=${distanceM}m"
+
+        /** Compact trace of main/side and elevated/under-bridge flags (`AMapNaviParallelRoadStatus`). */
+        internal fun formatParallelRoadTrace(
+            mainSideFlag: Int,
+            elevatedFlag: Int,
+            status: Int,
+        ): String = "mainSide=$mainSideFlag elevated=$elevatedFlag status=$status"
 
         /**
          * Produces a compact, coordinate-free, secret-free structural summary of AMap's

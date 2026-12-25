@@ -260,7 +260,7 @@ internal fun buildCruiseUiState(
         else -> {
             displayCameraType = road.cameraType
             cameraLimit = road.cameraSpeedLimit?.takeIf { it > 0 }
-            label = "测速拍照"
+            label = if (road.cameraType == CameraType.INTERVAL) "区间测速结束" else "测速拍照"
             distText = DistanceFormat.format(road.distanceToCameraM)
         }
     }

@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
+> 版本基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -37,6 +37,7 @@
 | M24 | `2115faf`（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
 | M25 | `5b3e64c`（Tag `v1.3.1`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本（含 `dcbf394` / `df5ff1b`）：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 | M26 | `7d18024`（Tag `v1.3.2`） | 2026-12-24 | 发布 `1.3.2 / 49` 修复版本：修复 `CE-014`（精简播报 `1000/500/200/50 m` 四档实距取整、`CompactTtsDispatcher` 防打断与到达自动退出闭环、`MimoTtsPrompt` 生僻地名整词引导并保留「转入」第三声提示、原生 `(pinyin)` 声调提取透传）与 `CE-015`（`NavWakeLockGuard` 导航态有限时长 `PARTIAL_WAKE_LOCK` 且到达窗不提前释放、巡航绝不持锁，`TtsPlayer` `prepare()` 前设导航 `AudioAttributes`、`TRANSIENT_MAY_DUCK` 焦点 `finally` 归还、`IOException` 250ms 快重试） | 【字节码 + 双端单测 + Release 校验确认】（实车听感与真机锁屏【未验证】） |
+| M27 | Tag `v1.3.3` | 2026-12-25 | 发布 `1.3.3 / 50` 实车深查修复版：基于 2026-12-25 实车日志与高德 SDK `11.3.100` 字节码/`.so` 反汇编独立复核，修复巡航 `AimlessFacilitySource` 双回调枚举空间碰撞并支持区间起终点 `25/26` 接近胶囊、修复导航 `SinkRouteObserver` 算路成功/失败双回调重复解析并在重算时对齐引擎 `naviPath`、补齐零坐标限流绑路/平行路/通知观测日志（`[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`）并校准全量能力边界文档 | 【字节码 + `.so` 反汇编 + 双端单测 + Release 校验确认】（实车深度路测【未验证】） |
 
 ---
 
@@ -276,3 +277,14 @@
   - 【字节码 + 单测确认】`testDebugUnitTest` **420 / 418 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **410 / 408 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】实车听感（四档实距报数、不截断路名、生僻地名读音、蓝牙/音乐 ducking）及真机锁屏持续导航定位/播报与到达自动退出表现（三星机型配合电池“不受限制”实测确认）。
+
+### 2.23 M27：`1.3.3` 实车能力深查修复版发布（巡航双枚举空间隔离、算路双回调去重与重算主路线对齐、脱敏偏航/平行路观测日志，Tag `v1.3.3`，2026-12-25）
+- **背景**：结合 2026-12-25 实车诊断报告对高德 SDK `11.3.100` Java 字节码与 `libAMapSDK_NAVI_v11_3_100.so` ARM64 原生指令做独立闭环复核，证实：① 巡航无车道系 C++ `NaviCruiseScene::bindObserver`（`0x1ab38dc`）仅向 JNI 桥接 4 类巡航消息、未转发内部 `LBSNaviCruiseLaneInfoEvent` 所致（真硬边界）；② `AimlessModeListener` 两回调共用 `AMapNaviTrafficFacilityInfo` 但 `broadcastType` 分属两套枚举空间——`onUpdateTrafficFacility` 用 `NaviLimitType`（`4=测速`），而 `onUpdateAimlessModeElecCameraInfo`（`0x1ab3580` / `0x211505c`）直接写入首子摄像头 `SubCameraExtType`（`7=单点限速拍照`、`25=区间测速起点`、`26=区间测速终点`，该空间内 `4` 非测速，12-25 实车亦捕获 `13/14/17` 非测速子类型）；③ `SinkRouteObserver` / `Ae8Control` 每次算路/偏航重算均背靠背连发 `(int[])`/`(int)` 与 `(AMapCalcRouteResult)` 双重载，导致重算双倍解析折线与双刷图层，且激活导航期重算多路线时盲调算路前 `selectRouteId(orderedIds[0])`；④ 导航 `onUpdateNaviSpeedLimitSection` 实为云端限速路段服务 `/cloudsection`（`getStructuredInfoInRoute/Navi` 经反汇编与实车日志双重证伪无隐藏限速/车道字段），且偏航绑路/高架主辅路平行路状态此前缺少脱敏观测日志。
+- **实际改动**：
+  - **巡航双枚举空间隔离与区间起终点接近提示**（`AmapMappers.kt`、`AmapCruiseProvider.kt`、`CruiseViewModel.kt`）：新增 `AimlessFacilitySource`（`TRAFFIC_FACILITY` vs `ELEC_CAMERA`）与 `ELEC_SUBCAM_SPEED = 7`、`ELEC_SUBCAM_INTERVAL_START = 25`、`ELEC_SUBCAM_INTERVAL_END = 26`，消除 `ELEC_CAMERA` 下 `type=4, limit=0` 误判风险，将 `25` 映射为「进入区间测速」接近胶囊、`26` 映射为「区间测速结束」接近胶囊（不伪造中段均速，保持 `RoadData.speedLimit = null`），并确保空数组与 `18s` 超时同步清理；
+  - **算路双回调去重、重算主路线对齐与脱敏偏航观测**（`AmapNavSource.kt`）：屏蔽旧版 `onCalculateRouteSuccess(IntArray?)` / `onCalculateRouteFailure(Int)`，单通道消费 `AMapCalcRouteResult` 并记录 `calcType`；新增 `resolveActiveRouteIndex` 在导航激活期重算优先对齐引擎 `naviPath` 且不盲调算路前 `selectRouteId`；补齐零坐标、零路名、状态跃迁/10s 限流的 `[AMAP_MATCH]`（`isMatchNaviPath`）、`[AMAP_PARALLEL]`（只读 `ParallelRoadListener` 主辅路/高架状态，不改 UI）、`[AMAP_NOTIFY]` 与 `yawRerouteTriggered`/`tmcRerouteTriggered`/`gpsWeak` 日志；
+  - **单测、文档与发布同步**：`AmapMappersTest`、`AmapNavSourcePolicyTest`、`CruiseAlertLogicTest` 新增 3 组用例；校准 `DECISIONS_AND_BOUNDARIES.md`、`BUG_TRACKER.md`、`OPEN_QUESTIONS.md`、`PRODUCT_REQUIREMENTS.md`、`ARCHITECTURE.md`、`HANDOFF.md`、`README.md`；`app/build.gradle` 升至 `1.3.3 / 50`；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.3-public.apk`（`debuggable=false`，SHA-256 `5CF4CED6F584F520A478CAC8C74E332D35CF324FCEF44E8DEC39F2547D472617`），按 `D-13`/`D-14` 打独立 Tag `v1.3.3` 并新建独立 GitHub Release `v1.3.3`（Latest），历史 `v1.0.0` ～ `v1.3.2` 永久保留。
+- **验证状态**：
+  - 【字节码 + `.so` 反汇编 + 单测确认】`testDebugUnitTest` **423 / 421 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **413 / 411 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
+  - 【未验证】`v1.3.3` 实车深度验证：自由巡航经过真实测速眼（`7`）/ 区间起终点（`25/26`）及过点清空表现、城市快速路/高速导航 `onUpdateNaviSpeedLimitSection` / 测速眼 / 区间均速表现、故意偏航与主辅路/高架平行路下重算表现及锁屏持续播报与到达自动退出。

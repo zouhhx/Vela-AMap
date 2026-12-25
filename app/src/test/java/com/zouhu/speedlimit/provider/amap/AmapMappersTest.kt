@@ -53,6 +53,70 @@ class AmapMappersTest {
     }
 
     @Test
+    fun `aimless elec-camera callback uses SubCameraExtType space without colliding with NaviLimitType 4`() {
+        // In onUpdateAimlessModeElecCameraInfo (ELEC_CAMERA), SubCameraExtType 4 with limit=0 is NOT
+        // a speed camera (must stay OTHER), whereas 7 is point speed camera and 25/26 are interval endpoints.
+        assertEquals(
+            CameraType.OTHER,
+            AmapMappers.mapAimlessFacilityType(4, 0, AimlessFacilitySource.ELEC_CAMERA),
+        )
+        assertEquals(
+            CameraType.SPEED,
+            AmapMappers.mapAimlessFacilityType(
+                AmapMappers.ELEC_SUBCAM_SPEED,
+                0,
+                AimlessFacilitySource.ELEC_CAMERA,
+            ),
+        )
+        assertEquals(
+            CameraType.INTERVAL,
+            AmapMappers.mapAimlessFacilityType(
+                AmapMappers.ELEC_SUBCAM_INTERVAL_START,
+                80,
+                AimlessFacilitySource.ELEC_CAMERA,
+            ),
+        )
+        assertEquals(
+            CameraType.INTERVAL,
+            AmapMappers.mapAimlessFacilityType(
+                AmapMappers.ELEC_SUBCAM_INTERVAL_END,
+                80,
+                AimlessFacilitySource.ELEC_CAMERA,
+            ),
+        )
+        // Non-speed SubCameraExtType values observed in real-car logs (13, 14, 17) and violation
+        // cameras (2, 5, 10, 15, 18, 19, 20, 30) with limitSpeed=0 stay OTHER.
+        for (nonSpeedCode in listOf(2, 5, 10, 13, 14, 15, 17, 18, 19, 20, 30)) {
+            assertEquals(
+                "SubCameraExtType=$nonSpeedCode with limit=0 must stay OTHER",
+                CameraType.OTHER,
+                AmapMappers.mapAimlessFacilityType(nonSpeedCode, 0, AimlessFacilitySource.ELEC_CAMERA),
+            )
+        }
+
+        // Approaching SubCameraExtType 25 populates interval APPROACH while keeping road speedLimit null.
+        val intervalStartRoad = AmapMappers.buildAimlessRoadData(
+            facilities = listOf(
+                AmapTrafficFacility(
+                    broadcastType = AmapMappers.ELEC_SUBCAM_INTERVAL_START,
+                    distanceM = 420,
+                    limitSpeedKmh = 80,
+                    latitude = 31.30,
+                    longitude = 120.60,
+                ),
+            ),
+            nowMs = 3_000L,
+            source = AimlessFacilitySource.ELEC_CAMERA,
+        )
+        assertNull(intervalStartRoad.speedLimit)
+        assertTrue(intervalStartRoad.cameraAhead)
+        assertEquals(CameraType.INTERVAL, intervalStartRoad.cameraType)
+        assertEquals(com.zouhu.speedlimit.domain.model.IntervalPhase.APPROACH, intervalStartRoad.interval.phase)
+        assertEquals(420.0, intervalStartRoad.interval.distanceToStartM, 0.01)
+        assertEquals(80, intervalStartRoad.intervalSpeedLimit)
+    }
+
+    @Test
     fun `nav camera selector picks nearest speed enforcement camera and ignores non-speed`() {
         val nearest = AmapMappers.selectNearestNavCamera(
             listOf(

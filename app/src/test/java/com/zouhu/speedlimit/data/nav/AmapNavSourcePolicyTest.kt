@@ -729,4 +729,47 @@ class AmapNavSourcePolicyTest {
         guard.release(clearHandle = true)
         assertFalse(guard.isHeld)
     }
+
+    @Test
+    fun `resolveActiveRouteIndex picks primary route in preview and honors engine main path on live reroute`() {
+        val ids = listOf(12, 13, 14)
+        // Preview always starts on primary candidate 0.
+        assertEquals(0, AmapNavSource.resolveActiveRouteIndex(guideActive = false, orderedIds = ids, engineMainRouteId = 13))
+        // Live yaw/TMC reroute honors C++ engine's selected main path when present.
+        assertEquals(1, AmapNavSource.resolveActiveRouteIndex(guideActive = true, orderedIds = ids, engineMainRouteId = 13))
+        assertEquals(2, AmapNavSource.resolveActiveRouteIndex(guideActive = true, orderedIds = ids, engineMainRouteId = 14))
+        // Falls back safely to 0 if unknown or null.
+        assertEquals(0, AmapNavSource.resolveActiveRouteIndex(guideActive = true, orderedIds = ids, engineMainRouteId = 99))
+        assertEquals(0, AmapNavSource.resolveActiveRouteIndex(guideActive = true, orderedIds = ids, engineMainRouteId = null))
+    }
+
+    @Test
+    fun `off-route match and notify telemetry logs transitions only and never leaks coordinates or road names`() {
+        // Initial matched fix logs once, subsequent 1Hz matched ticks are silent.
+        assertTrue(AmapNavSource.shouldLogRouteMatch(prevMatched = null, prevAtMs = 0L, matched = true, nowMs = 1_000L))
+        assertFalse(AmapNavSource.shouldLogRouteMatch(prevMatched = true, prevAtMs = 1_000L, matched = true, nowMs = 2_000L))
+        assertFalse(AmapNavSource.shouldLogRouteMatch(prevMatched = true, prevAtMs = 1_000L, matched = true, nowMs = 60_000L))
+
+        // Transition to unmatched logs immediately, throttles within 10s, heartbeats at >=10s, and logs recovery immediately.
+        assertTrue(AmapNavSource.shouldLogRouteMatch(prevMatched = true, prevAtMs = 1_000L, matched = false, nowMs = 3_000L))
+        assertFalse(AmapNavSource.shouldLogRouteMatch(prevMatched = false, prevAtMs = 3_000L, matched = false, nowMs = 8_000L))
+        assertTrue(AmapNavSource.shouldLogRouteMatch(prevMatched = false, prevAtMs = 3_000L, matched = false, nowMs = 13_000L))
+        assertTrue(AmapNavSource.shouldLogRouteMatch(prevMatched = false, prevAtMs = 13_000L, matched = true, nowMs = 14_000L))
+
+        val matchTrace = AmapNavSource.formatRouteMatchTrace(
+            matched = false,
+            locationType = 1,
+            accuracyM = 12.8f,
+            speedKmh = 46,
+            stepIndex = 3,
+            linkIndex = 2,
+        )
+        assertEquals("matched=false locType=1 acc=12m spd=46 step=3 link=2", matchTrace)
+
+        val notifyTrace = AmapNavSource.formatRouteNotifyTrace(notifyType = 2, success = true, distanceM = 350)
+        assertEquals("type=2 ok=true dist=350m", notifyTrace)
+
+        val parallelTrace = AmapNavSource.formatParallelRoadTrace(mainSideFlag = 1, elevatedFlag = 2, status = 1)
+        assertEquals("mainSide=1 elevated=2 status=1", parallelTrace)
+    }
 }

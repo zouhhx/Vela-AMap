@@ -274,5 +274,25 @@ class CruiseAlertLogicTest {
         )
         assertEquals("区间测速结束", endingSection.cameraLabel)
         assertEquals("450m", endingSection.cameraDistText)
+
+        // AimlessMode standalone interval-end camera (SubCameraExtType=26, no active INSIDE tracker)
+        // renders as an approaching interval-end capsule without faking average speed.
+        val standaloneEnd = buildState(
+            road = RoadData(
+                cameraAhead = true,
+                cameraType = CameraType.INTERVAL,
+                cameraSpeedLimit = 80,
+                distanceToCameraM = 320.0,
+                isValid = true,
+            ),
+            speedKmh = 85.0,
+        )
+        assertTrue(standaloneEnd.cameraAhead)
+        assertEquals(CameraType.INTERVAL, standaloneEnd.cameraType)
+        assertEquals("区间测速结束", standaloneEnd.cameraLabel)
+        assertEquals("320m", standaloneEnd.cameraDistText)
+        assertEquals(80, standaloneEnd.cameraLimit)
+        assertFalse(standaloneEnd.intervalAvgVisible)
+        assertEquals(OverSpeedState.OVER, standaloneEnd.overSpeed)
     }
 }

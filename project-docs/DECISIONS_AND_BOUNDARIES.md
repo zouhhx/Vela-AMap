@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Vela AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
+> 基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
 > 本文是 Vela AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -48,9 +48,10 @@
 ### 3.1 隐私合规顺序红线
 - 8.1.0+ 强制在触碰任何地图/导航/搜索/定位 API 之前，对 `MapsInitializer`、`ServiceSettings`、`AMapLocationClient`、`NaviSetting` 四端依次调用 `updatePrivacyShow(ctx, true, true)` + `updatePrivacyAgree(ctx, true)`，并由 `AmapSdk.initialize` 统一注入 Key。漏调任一端会导致 `TextureMapView` 白屏、回调异常或抛异常。
 
-### 3.2 双回调陷阱：车道清空 & 语音双播（【字节码确认】）
+### 3.2 双回调陷阱：车道清空、语音双播与算路双触发（【字节码 + 实车日志确认】）
 - **车道清空**：高德 `SinkGuideObserver.b(LaneInfo)` 会先回调新版 `showLaneInfo(AMapLaneInfo)`，再立刻回调已废弃的三参 `showLaneInfo(AMapLaneInfo[], byte[], byte[])`（数组内是 `laneCount = 0` 空壳）。**禁止**在废弃三参回调里更新或清空车道，必须留空忽略。
 - **语音双触发**：高德 `core/s.class` 会同时连调 `onGetNavigationText(String)` 与 `onGetNavigationText(int, String)`。**禁止**在已废弃单参重载里播报，仅消费双参 `onGetNavigationText(int, String)`。
+- **算路成功/失败双触发**：高德 `SinkRouteObserver.a(int, int, int, int)` / `onNewRouteError` 与 `Ae8Control` 会背靠背连发旧版 `onCalculateRouteSuccess(int[])`（`what=28`）+ 新版 `onCalculateRouteSuccess(AMapCalcRouteResult)`（`what=40`），以及旧版 `onCalculateRouteFailure(int)`（`what=29`）+ 新版 `onCalculateRouteFailure(AMapCalcRouteResult)`（`what=39`）。**禁止**同时消费新旧两个重载（否则每次规划与偏航重算都会双倍解析路线折线、双刷图层版本号），必须仅消费 `AMapCalcRouteResult` 重载；且导航激活期（`guideActive == true`）重算返回多路线时必须优先对齐引擎已选中的 `naviPath`，不得盲调算路前接口 `selectRouteId(orderedIds[0])`。
 
 ### 3.3 跨模式切换自定义样式被 C++ 异步重载冲掉（【字节码 + 真机确认】）
 - **根因**：高德 `AMapDelegateImp` + `AMapCustomStyleManager.i()` + native C++ `nativeSetMapModeAndStyle` 在切换 `(mode, time)`（如夜间导航 `MAP_TYPE_NAVI_NIGHT [2,1]` → 极简自定义 `MAP_TYPE_NORMAL [0,0]`）时，C++ 内部内置样式重载为异步执行；若在同帧直接调用 `setCustomStyleData`，会被紧随其后的内置样式重载**彻底冲掉并卡死在高德标准底图**（2026-12-13 真机证实）。
@@ -76,5 +77,9 @@
 ### 3.8 精简语音防 1 Hz 距离 tick 取消与防密集追报打断（【代码 + 单测确认】）
 - `AmapNavSource.attachVoice` 必须经 `compactVoiceCueFlow` 先按 `cue?.key` 去重（`distinctUntilChangedBy`），再交给 `CompactTtsDispatcher` 走 `speakAndWait` 播完当前句 + 单待播槽 + 同转向冷却 + 过期丢弃（仅到达/偏航或 `≤100 m` 不同转向允许抢占），且无论到达播报成功、失败还是取消都必须可靠触发 `onArrivalSpeechSettled()`；同时 `AmapNavSource` 在导航激活态持续持有有限时长 `PARTIAL_WAKE_LOCK` 直至 `stop()` 退出（到达态绝不提前释放，巡航态绝不持锁）。
 
-### 3.9 自由巡航 `AimlessMode` 能力硬边界（【官方契约 + 字节码确认】）
-- `startAimlessMode(3)` 仅在联网 + 真实 GPS 移动时下发测速电子眼/交通设施（距离、坐标、限速）；**无巡航车道**（`showLaneInfo` 不触发）、**无公开红绿灯倒计时**、**无稳定常态道路限速**、**无原生完整区间均速**。禁止在 UI 或 Demo 中虚构高德巡航不存在的能力。
+### 3.9 自由巡航 `AimlessMode` 与无头导航底层能力边界（【字节码 + `.so` ARM64 反汇编 + 实车日志确认】）
+- **巡航车道硬边界证据闭环**：`libAMapSDK_NAVI_v11_3_100.so` 内虽存在 `dice::naviservice::CruiseModuleLaneExt`（读取 `GDROADCRUISEATTR` 生成内部事件 `LBSNaviCruiseLaneInfoEvent` 仅供封闭 C++ Eyrie `AMapNaviView` 组件 `CruiseEventNotifyinfoComponent` 渲染），且 Java `SinkGuideObserver.a(LaneInfo)` 残留 `NaviType.CRUISE (3)` 旧分支，但 **C++ `NaviCruiseScene::bindObserver`（`0x1ab38dc`）仅向 JNI `AMapNaviCoreObserver` 桥接 4 类 `cruise` 消息（设施、电子眼、巡航统计、巡航拥堵），根本未订阅/转发 `LBSNaviCruiseLaneInfoEvent` 至 `onShowNaviLaneInfo`**；高德公开 Search SDK `9.8.1` 与 Web Service HTTP（逆地理 `/v3/geocode/regeo`、抓路 `/v4/grasproad/driving`、驾车规划 `/v3` & `/v5`）亦均无车道拓扑字段。禁止在 UI 或 Demo 中伪造巡航车道。
+- **巡航双回调枚举空间分离（修正旧“统一 `type=4`”假设）**：`AimlessModeListener` 的两个回调虽共用 `AMapNaviTrafficFacilityInfo`，但底层 `broadcastType` 来自**两套不同枚举空间**：
+  1. `onUpdateTrafficFacility`（`TrafficRadarPublish`，SDK `11.3.100` 已过滤剔除 `0x30000030` 摄像头掩码，仅推道路警示标牌）使用 `NaviLimitType`（`4 = 测速摄像`）；
+  2. `onUpdateAimlessModeElecCameraInfo`（`CruiseModuleCameraExt` → `NaviCruiseScene` `0x1ab3580`）直接写入首子摄像头 **`SubCameraExtType`**：**`7 = 单点限速拍照`**、**`25 = 区间测速起点`**、**`26 = 区间测速终点`**、`19 = 公交车道拍照`、`2/5/10/15/18/20/30` 等违章抓拍（该空间内 `4` **不是**测速眼，2026-12-25 实车日志亦实证下发 `13/14/17` 非测速子类型）。`AmapCruiseProvider` 与 `AmapMappers` 必须按 `AimlessFacilitySource` 严格区分两套枚举空间；巡航态虽能对 `25`/`26` 给出区间起点/终点接近胶囊，但因无规划路线 `linkId`、区间中段回调为空且随时可驶离，C++ 自身亦不做巡航区间均速配对（仍无原生完整区间均速）。
+- **导航态上游提前量与道路限速本质**：`.so` 内置配置实证导航单点电子眼上游推送窗口为高速 `599m` / 快速路 `499m` / 普通道路 `399m`，导航区间起点 `400m`，导航车道 `500m`（高速 `800m`）；`onUpdateNaviSpeedLimitSection(int)` 由 C++ `SpeedLimitSectionProvider`（`/ws/transfer/navigation/cloudsection` 云端标注限速路段）驱动，**并非**全路网逐 Link 静态限速（底层 `ae.guide.NaviInfo.curLinkSpeed` 与 `ae.route.RouteLink.getSpeed()` 在 Java `SinkGuideObserver`/`SinkRouteObserver` 包装层均未拷贝丢弃）；`getStructuredInfoInRoute()` / `getStructuredInfoInNavi()` 经反汇编（`0x1a2eb3c` / `0x1a2f04c`）与 2026-12-25 实车日志双重证实仅返回起终点 POI / 路线基础信息 / 剩余里程与 ETA，不含任何限速、车道或红绿灯字段。

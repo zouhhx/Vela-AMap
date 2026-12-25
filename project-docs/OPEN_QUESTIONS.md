@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
+> 基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -9,9 +9,9 @@
 
 | 编号 | 事项 | 状态 | 背景与关闭条件 |
 |---|---|---|---|
-| **AQ-01** | `AmapCruiseProvider` 自由巡航电子眼过期窗口（`STALE_CAMERA_MS = 18s`）与过点淘汰策略 | 🟡 待实车 | 高德 `AimlessMode` 在经过电子眼后是否及时下发空数组或距离归零尚未实车验证；当前以 18 秒无新回调自动过期兜底。关闭条件：实车日志观察通过电子眼后的实际回调行为，决定是否引入类似百度版的本地 `PassedCameraTracker` 或调整超时窗口。 |
-| **AQ-02** | 自由巡航无区间测速均速的长期取舍 | 🟡 待实车 | 自由巡航 `AimlessMode` 缺乏原生完整区间测速推进（导航态原生完整支持）。关闭条件：有车实测高德巡航与导航的区间电子眼回调表现后，评估巡航态是否满足“防被拍”需求，或是否需要利用 `AMapNaviTrafficFacilityInfo` 做轻量辅助。 |
-| **AQ-03** | 高德导航态 `onUpdateNaviSpeedLimitSection` / `updateCameraInfo` / `updateIntervalCameraInfo` 实车表现与隧道丢星均速行为 | 🟡 待实车 | 已通过 `javap` 确认 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 提供路段限速事件（已接入并仅作静态提示）、`AMapNaviCameraInfo` 无速度覆盖率字段，并解除精简/巡航态底层 `BroadcastMode.MUTE` 潜在抑制且补齐 `[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]` 脱敏探针；室内无法验证真实城市道路/高速/隧道场景下的路段限速、电子眼原始回调字段与原生区间均速准确度。关闭条件：实车导航跑完含限速路段、固定测速、流动测速与区间测速的路段并核查脱敏后的 `nav-trace.log`（`[AMAP_ROUTE]` / `[AMAP_STRUCT]` / `[AMAP_SPD_LIMIT]` / `[AMAP_CAM]` / `[AMAP_ICAM]` / `[AMAP_CRUISE]` / `[AMAP_CRUISE_PROBE]`）。 |
+| **AQ-01** | `AmapCruiseProvider` 自由巡航电子眼过期窗口（`STALE_CAMERA_MS = 18s`）与过点淘汰策略 | 🟡 待实车 | 2026-12-25 实车日志已首次捕获 `onUpdateAimlessModeElecCameraInfo` 真实回调（均为无速限违章眼 `SubCameraExtType 13/14/17`，`ahead=false`），但尚未驶经带速限测速眼（`SubCameraExtType 7/25/26`）以观察过点后空数组/负距离下发时机；当前以 `source=="camera"` 空数组即清 + 18 秒无新回调自动过期兜底。关闭条件：实车驶过真实测速眼后核查 `[AMAP_CRUISE]` 过点清除延迟，决定是否引入本地 `PassedCameraTracker` 或调整超时窗口。 |
+| **AQ-02** | 自由巡航仅支持区间起终点接近胶囊、无中段均速的长期取舍 | 🟡 待实车 | `.so` 反汇编已证实 `onUpdateAimlessModeElecCameraInfo` 会推送区间起点（`25`）与终点（`26`）及限速值（端侧已映射为「进入区间测速 / 区间测速结束」胶囊），但因自由巡航无规划路线 `linkId`、区间中段回调为空且随时可驶离，C++ 自身亦不做中段均速追踪（导航态原生完整支持）。关闭条件：实车经过区间测速路段观察巡航起终点胶囊与导航完整区间表现后，评估是否满足“防被拍”需求。 |
+| **AQ-03** | 高德导航态 `onUpdateNaviSpeedLimitSection`（云端限速路段）/ `updateCameraInfo` / `updateIntervalCameraInfo` 与偏航/平行路实车表现 | 🟡 待实车 | `.so` 反汇编已结案两项前置疑问：① `getStructuredInfoInRoute/Navi` 仅含起终点 POI / 路线基础信息 / 剩余里程与 ETA（2026-12-25 实车 `[AMAP_STRUCT]` 同步印证），无隐藏限速/车道字段；② `onUpdateNaviSpeedLimitSection(int)` 由云端限速路段服务 `SpeedLimitSectionProvider`（`/cloudsection`）触发，普通支路/短途未覆盖属上游常态（2026-12-25 在进入城市快速路主线前 50m 退出导航故 0 条触发）；同时端侧已补齐 `[AMAP_MATCH]` / `[AMAP_PARALLEL]` / `[AMAP_NOTIFY]` 及重算 `calcType` 脱敏日志。关闭条件：实车完整驶入城市快速路/高速并经过固定测速、区间测速及主辅路/高架平行路段，核查 `[AMAP_SPD_LIMIT]` / `[AMAP_CAM]` / `[AMAP_ICAM]` / `[AMAP_MATCH]` / `[AMAP_PARALLEL]` / `[AMAP_ROUTE]`。 |
 
 ---
 

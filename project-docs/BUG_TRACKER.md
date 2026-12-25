@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`1.3.2`（`versionCode 49`，2026-12-24 更新）。
+> 基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -9,9 +9,9 @@
 
 | 编号 | 项 | 状态 | 事实与边界 |
 |---|---|---|---|
-| **AMAP-BND-01** | 自由巡航无车道提示 | ⛔ SDK 硬边界 | `showLaneInfo(AMapLaneInfo)` 依赖已算路逐向导航，`startAimlessMode(3)` 巡航态不会触发；主页巡航无车道属 SDK 边界，非解析漏读。 |
+| **AMAP-BND-01** | 自由巡航无车道提示 | ⛔ SDK 硬边界（【字节码 + `.so` 反汇编确认】） | `.so` 内 `CruiseModuleLaneExt` 生成的 `LBSNaviCruiseLaneInfoEvent` 仅发往封闭 C++ Eyrie `AMapNaviView` 内部渲染总线，`NaviCruiseScene::bindObserver`（`0x1ab38dc`）仅桥接 4 类 `cruise` 消息至 JNI，未向 `onShowNaviLaneInfo` 转发巡航车道，公开 Search / Web Service HTTP 亦无巡航车道接口；主页巡航无车道属上游硬边界，非端侧漏接。 |
 | **AMAP-BND-02** | 巡航与无头导航均无公开红绿灯倒计时回调 | ⛔ SDK 硬边界（【字节码 + C++ 符号确认】） | JNI 虽有 `AMapNaviCoreObserver.onShowTrafficLight()` 且 `SinkGuideObserver` 发送 `what=76`，但 `MessageDispatcher (core.s)` 的 `case 76` 直接空丢弃，公开 `AimlessModeListener` / `AMapNaviListener` 无任何红绿灯倒计时回调；`setTrafficSignalEnable(boolean)` 为空实现，`setIsOpenTrafficLight(String)` 需加密口令且渲染绑定在内置 C++ Eyrie 视图（`AMapNaviView`）；`AMapNaviPath.getLightList()` 仅含坐标不含倒计时；UI 按“无数据即隐藏”处理，Demo 亦已去除红绿灯伪造。 |
-| **AMAP-BND-03** | 巡航无常态道路限速与原生区间均速；导航区间均速无覆盖率字段 | ⛔ SDK 硬边界（【字节码 + C++ 符号确认】） | `AimlessMode` 仅下发电子眼/交通设施限速（`startAimlessMode` 硬限 `1..3`），故 `AmapCruiseProvider` 严格令 `RoadData.speedLimit = null`；底层 `ae.guide.NaviInfo.curLinkSpeed` 与 `ae.route.RouteLink.getSpeed()` 在 SDK 包装层被丢弃，公开 `NaviInfo`/`AMapNaviLink` 均无道路限速，公开唯一限速通道为 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)`（由 C++ `SpeedLimitSectionProvider` 驱动的限速路段/标志事件，已接入并严格仅驱动左下角静态提示牌，`<=0` 隐藏，实车【未验证】）；区间测速仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
+| **AMAP-BND-03** | 巡航无常态道路限速与区间中段均速；导航无逐 Link 静态限速且区间均速无覆盖率字段 | ⛔ SDK 硬边界（【字节码 + `.so` 反汇编确认】） | `AimlessMode` 仅下发电子眼/交通设施（`RoadData.speedLimit` 恒 `null`）；巡航 `onUpdateAimlessModeElecCameraInfo` 虽可下发区间起点/终点（`SubCameraExtType = 25/26`，已支持接近胶囊提示），但无 `linkId`、区间中段回调为空且 C++ 不做自由巡航均速追踪；导航态底层 `ae.guide.NaviInfo.curLinkSpeed` 与 `ae.route.RouteLink.getSpeed()` 在 Java 包装层未拷贝丢弃，`getStructuredInfoInRoute/Navi` 亦仅含 POI/基础路线/剩余里程 ETA，公开唯一道路限速回调 `onUpdateNaviSpeedLimitSection(int)` 由云端标注限速路段服务（`SpeedLimitSectionProvider` `/cloudsection`）驱动而非全路网常态静态限速（实车【未验证】）；完整区间测速推进仅在导航态由 `updateIntervalCameraInfo` 原生提供，且 `AMapNaviCameraInfo` 无速度覆盖率字段，均速可见性按 `avg > 0` 门控（实车隧道丢星表现【未验证】）。 |
 | **AMAP-BND-04** | 个人搜索配额仅 5,000 次/月 | ⛔ 平台配额边界 | `PoiSearchV2` 与 `Inputtips` 共享个人月配额；已通过 `450ms` 防抖 + `≥2` 字触发 + 弱网超时/报错禁止回退 `PoiSearchV2` 保护配额；有定位的通用分类词打字联想改为单次附近 `PoiSearchV2`（替换 Inputtips，不增加请求数）；配额耗尽时引导用户在设置页填入自有 Key。 |
 | **AMAP-BND-05** | 跨模式切回自定义样式须两阶段等待 | ⛔ C++ 引擎边界 | 高德 SDK `11.3.100` 跨 `(mode, time)` 切回自定义样式必须先切 `mapType` 稳定 `180ms` 再写自定义字节；现通过同步冻帧遮罩 + 淡出完全隐藏中间态（总过渡约 `250ms` + `140ms` 淡出）。 |
 | **AMAP-BND-06** | 仓库残留未使用的历史百度源码 | ℹ️ 已知工程事实 | `data/map/baidu/*`（仅 `CoordUtil` 仍被共用）与 `provider/baidu/*` 暂未物理删除，但运行时 `AppGraph` 仅走 `AmapCruiseProvider`，`app/build.gradle` 已彻底切断百度凭据读取/注入（仅保留空常量占位供休眠源码编译），且零百度 SDK 依赖。 |
@@ -22,7 +22,7 @@
 
 | 编号 | 项 | 状态 | 说明 |
 |---|---|---|---|
-| **AMAP-GAP-01** | `AimlessMode` 非 `type=4` 设施限速字段实车语义待证伪 | 🟡 待实车 | `AmapMappers.mapAimlessFacilityType` 当前允许任意带正 `limitSpeedKmh` 的设施映射为测速；需实车日志核实高德全部 `broadcastType` 的 `limitSpeed` 分布后决定是否收敛为白名单。 |
+| **AMAP-GAP-01** | `AimlessMode` 双回调枚举空间已按 `.so` 实证分离，正 `limitSpeed` 兜底待更多实车样本核验 | 🟡 待实车 | 经 `.so` 反汇编（`0x1ab3580` / `0x211505c`）与 2026-12-25 实车日志（`src=camera raw=[13:37:0,17:267:0,14:401:0,17:452:0]`）证实：`onUpdateTrafficFacility` 用 `NaviLimitType`（`4=测速`），而 `onUpdateAimlessModeElecCameraInfo` 用 `SubCameraExtType`（`7=单点限速`、`25/26=区间起终点`，`4` 非测速）；`AmapMappers` 已按 `AimlessFacilitySource` 物理隔离两套码表，后续实车继续观察正 `limitSpeedKmh` 兜底分支是否还需进一步收敛。 |
 | **AMAP-GAP-02** | 谨慎保留的稳定链路（评估风险 > 收益，暂不盲改） | ℹ️ 有意保留 | ① `MapScreen` 手动 `Bitmap.recycle()`（对 SDK `BitmapDescriptor`/`onMapScreenShot` 强行回收有 GL 线程 SIGSEGV 风险）；② `AmapSdk.initialize`/`AMapNavi.getInstance` 主线程初始化（移出主线程易触 SDK Handler/Looper 崩溃）；③ `CruiseScreen`/`MapScreen` 现有 120 FPS 渲染调度与冻帧两阶段保护；④ `android:pageSizeCompat="enabled"`（待 16 KB 真机冒烟后再评估移除）。 |
 
 ---
@@ -48,8 +48,8 @@
 
 | 编号 | 项 | 当前状态 | 待验证内容 |
 |---|---|---|---|
-| **AMAP-CRUISE-01** | 自由巡航电子狗（`startAimlessMode(3)`）实车表现 | 🟡 单测通过 / 实车【未验证】 | 真实道路移动时电子眼坐标打点、距离递减、`limitSpeed` 数值、非测速设施过滤、`STALE_CAMERA_MS = 18s` 过点过期、以及仅依电子眼自身限速触发的标红与全屏四边红光闪烁。 |
-| **AMAP-NAV-04** | 真实道路导航引导、路段限速、电子眼与区间测速 | 🟡 单测通过 / 实车【未验证】 | 真实道路 `onNaviInfoUpdate`、`AMapNaviDriveListener.onUpdateNaviSpeedLimitSection`（道路限速静态牌）、`updateCameraInfo`（固定/流动测速与原始 `[AMAP_CAM]` 日志样本）、`updateIntervalCameraInfo`（区间进出状态与均速圆盘）、偏航重算、实车 GPS 下 3D 车标跟车平滑度与 3D 建筑流畅度。 |
+| **AMAP-CRUISE-01** | 自由巡航电子狗（`startAimlessMode(3)`）实车表现（含 `v1.3.3` 双枚举空间隔离与区间起终点接近提示） | 🟡 单测通过 / 实车【未验证】 | 2026-12-25 实车已首次确认 `onUpdateAimlessModeElecCameraInfo` 回调链路触发（非测速子类型 `13/14/17` 正常过滤）；仍待实车经过真实测速眼（`SubCameraExtType = 7`）与区间起终点（`25 / 26`）验证坐标打点、距离递减、`limitSpeed` 数值、过点空数组清除与 `STALE_CAMERA_MS = 18s` 过点过期、以及仅依电子眼自身限速触发的标红与全屏四边红光闪烁。 |
+| **AMAP-NAV-04** | 真实道路导航引导、路段限速、电子眼、区间测速与偏航重算（含 `v1.3.3` 单通道重算与脱敏偏航埋点） | 🟡 单测通过 / 实车【未验证】 | 真实道路（尤其城市快速路/高速主线）`onNaviInfoUpdate`、`AMapNaviDriveListener.onUpdateNaviSpeedLimitSection`（云端限速路段静态牌）、`updateCameraInfo`（固定/流动测速与原始 `[AMAP_CAM]` 日志样本）、`updateIntervalCameraInfo`（区间进出状态与均速圆盘）、故意偏航/主辅路高架平行路下的 `[AMAP_MATCH]` / `[AMAP_PARALLEL]` / `[AMAP_NOTIFY]` 与单通道 `AMAP_ROUTE calcType` 重算表现、实车 GPS 下 3D 车标跟车平滑度与 3D 建筑流畅度。 |
 | **AMAP-TTS-01** | MiMo TTS 实车与锁屏/后台连续播报（含 `CE-014` / `CE-015` 修复） | 🟡 单测通过 / 实车与锁屏【未验证】 | 实车环境、锁屏（含三星强管控机型配合电池“不受限制”）与车载蓝牙连接下的四档实距报数、不截断路名、生僻地名读音、音乐 ducking 焦点归还、导航态 `PARTIAL_WAKE_LOCK` 连续保活与到达自动退出表现。 |
 | **AMAP-ACCEL-01** | 零百加速实车验证（继承自 v3.1.1） | 🟡 模拟验收 / 实车【未验证】 | 实车 1 Hz 0–100 精度、`12 km/h` 松油门/动能回收终点容差、实车振动误触率与蓝牙播报。 |
 

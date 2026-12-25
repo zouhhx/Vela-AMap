@@ -2,11 +2,26 @@ package com.zouhu.speedlimit.provider.amap
 
 import com.zouhu.speedlimit.domain.model.CameraInfo
 import com.zouhu.speedlimit.domain.model.CameraType
+import com.zouhu.speedlimit.domain.model.IntervalPhase
+import com.zouhu.speedlimit.domain.model.IntervalSnapshot
 import com.zouhu.speedlimit.domain.model.LaneDirection
 import com.zouhu.speedlimit.domain.model.NavCamera
 import com.zouhu.speedlimit.domain.model.NavLane
 import com.zouhu.speedlimit.domain.model.NavManeuver
 import com.zouhu.speedlimit.domain.model.RoadData
+
+/**
+ * Distinguishes the two `AimlessModeListener` callbacks that share
+ * `AMapNaviTrafficFacilityInfo` in AMap SDK `11.3.100` but carry different C++ enum spaces in
+ * `broadcastType`:
+ *  - [TRAFFIC_FACILITY]: `onUpdateTrafficFacility` (`NaviLimitType`, e.g. `4 = 测速摄像`).
+ *  - [ELEC_CAMERA]: `onUpdateAimlessModeElecCameraInfo` (`SubCameraExtType`, e.g.
+ *    `7 = 限速拍照`, `25 = 区间测速起点`, `26 = 区间测速终点`).
+ */
+enum class AimlessFacilitySource {
+    TRAFFIC_FACILITY,
+    ELEC_CAMERA,
+}
 
 /**
  * Pure JVM-testable representation of AMap's `AMapNaviTrafficFacilityInfo`
@@ -53,8 +68,16 @@ object AmapMappers {
     const val AMAP_CAM_FLOWSPEED = 10
     const val AMAP_CAM_ETC = 11
 
-    // AMapNaviTrafficFacilityInfo broadcastType values (CruiseFacilityInfo.type)
+    // AMapNaviTrafficFacilityInfo broadcastType in onUpdateTrafficFacility (NaviLimitType)
     const val FACILITY_SPEED_CAMERA = 4
+
+    // AMapNaviTrafficFacilityInfo broadcastType in onUpdateAimlessModeElecCameraInfo
+    // (SubCameraExtType, verified via libAMapSDK_NAVI_v11_3_100.so NaviCruiseScene 0x1ab3580 &
+    // CruiseModuleCameraExt 0x211505c / 0x2115d44):
+    //   7 = 单点限速拍照, 25 = 区间测速起点, 26 = 区间测速终点.
+    const val ELEC_SUBCAM_SPEED = 7
+    const val ELEC_SUBCAM_INTERVAL_START = 25
+    const val ELEC_SUBCAM_INTERVAL_END = 26
 
     // com.amap.api.navi.enums.LaneAction (javap verified 11.3.100)
     const val LANE_NULL = 255
@@ -88,15 +111,29 @@ object AmapMappers {
     /**
      * Map AMap AimlessMode `AMapNaviTrafficFacilityInfo` to Velora [CameraType].
      *
-     * Only genuine speed enforcement facilities (explicit speed camera type `4`, or any
-     * facility carrying a positive `limitSpeedKmh`) map to `CameraType.SPEED` so non-speed
-     * warning facilities (tunnels, schools, surveillance without speed limit) never trigger
-     * red overspeed warnings.
+     * Separates `onUpdateTrafficFacility` (`NaviLimitType`) from
+     * `onUpdateAimlessModeElecCameraInfo` (`SubCameraExtType`) so non-speed sub-camera type `4`
+     * with `limitSpeed = 0` never false-triggers as a speed camera, unlabeled/variable speed
+     * cameras (`SubCameraExtType = 7`) and interval endpoints (`25` / `26`) are classified
+     * accurately, and road warning signs / violation cameras without speed limits stay `OTHER`.
      */
-    fun mapAimlessFacilityType(broadcastType: Int, limitSpeedKmh: Int): CameraType = when {
-        broadcastType == FACILITY_SPEED_CAMERA -> CameraType.SPEED
-        limitSpeedKmh > 0 -> CameraType.SPEED
-        else -> CameraType.OTHER
+    fun mapAimlessFacilityType(
+        broadcastType: Int,
+        limitSpeedKmh: Int,
+        source: AimlessFacilitySource = AimlessFacilitySource.TRAFFIC_FACILITY,
+    ): CameraType = when (source) {
+        AimlessFacilitySource.ELEC_CAMERA -> when {
+            broadcastType == ELEC_SUBCAM_INTERVAL_START ||
+                broadcastType == ELEC_SUBCAM_INTERVAL_END -> CameraType.INTERVAL
+            broadcastType == ELEC_SUBCAM_SPEED -> CameraType.SPEED
+            limitSpeedKmh > 0 -> CameraType.SPEED
+            else -> CameraType.OTHER
+        }
+        AimlessFacilitySource.TRAFFIC_FACILITY -> when {
+            broadcastType == FACILITY_SPEED_CAMERA -> CameraType.SPEED
+            limitSpeedKmh > 0 -> CameraType.SPEED
+            else -> CameraType.OTHER
+        }
     }
 
     /** Map AMap Navi `CameraType` constant to Velora [CameraType]. */
@@ -118,11 +155,12 @@ object AmapMappers {
     fun buildAimlessRoadData(
         facilities: List<AmapTrafficFacility>,
         nowMs: Long,
+        source: AimlessFacilitySource = AimlessFacilitySource.TRAFFIC_FACILITY,
     ): RoadData {
         val cameras = facilities
             .filter { it.distanceM >= 0 }
             .map { f ->
-                val type = mapAimlessFacilityType(f.broadcastType, f.limitSpeedKmh)
+                val type = mapAimlessFacilityType(f.broadcastType, f.limitSpeedKmh, source)
                 CameraInfo(
                     type = type,
                     speedLimit = f.limitSpeedKmh.takeIf { it > 0 },
@@ -135,6 +173,19 @@ object AmapMappers {
             .sortedBy { it.distanceM }
 
         val nearestSpeed = cameras.firstOrNull { it.type.isSpeedEnforcement }
+        val intervalStart = if (source == AimlessFacilitySource.ELEC_CAMERA) {
+            cameras.firstOrNull { it.rawType == ELEC_SUBCAM_INTERVAL_START }
+        } else {
+            null
+        }
+        val intervalSnapshot = if (intervalStart != null) {
+            IntervalSnapshot(
+                phase = IntervalPhase.APPROACH,
+                distanceToStartM = intervalStart.distanceM,
+            )
+        } else {
+            IntervalSnapshot()
+        }
         return RoadData(
             speedLimit = null,
             cameraSpeedLimit = nearestSpeed?.speedLimit,
@@ -142,6 +193,8 @@ object AmapMappers {
             cameraAhead = nearestSpeed != null,
             cameraType = nearestSpeed?.type ?: CameraType.OTHER,
             distanceToCameraM = nearestSpeed?.distanceM ?: 0.0,
+            interval = intervalSnapshot,
+            intervalSpeedLimit = intervalStart?.speedLimit,
             timestampMs = nowMs,
             isValid = cameras.isNotEmpty(),
         )
