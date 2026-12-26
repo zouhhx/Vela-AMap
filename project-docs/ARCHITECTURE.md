@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Vela AMap 真实技术架构
 
-> 基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
+> 基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---

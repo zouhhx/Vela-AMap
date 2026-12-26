@@ -1,8 +1,8 @@
 # HANDOFF.md — Vela AMap 开发交接基线
 
-> 版本：`1.3.3`（`versionCode 50`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
-> 最后更新：**2026-12-25**
-> 代码基线：`main`（Tag `v1.3.3`，在 `v1.3.2` `91afd96` 基础上完成 M27 实车日志与 SDK `11.3.100` 字节码/`.so` 独立复核修复：巡航 `AimlessFacilitySource` 双枚举空间隔离与区间起终点 `25/26` 接近胶囊、导航 `SinkRouteObserver` 算路双回调去重与重算引擎主路线对齐、以及零坐标限流偏航/平行路观测日志 `[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`；单测通过，实车效果待验证；GitHub Release `v1.3.3` 托管 `Vela-AMap-v1.3.3-public.apk`，历史 `v1.0.0` ～ `v1.3.2` 永久保留）
+> 版本：`1.3.4`（`versionCode 51`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
+> 最后更新：**2026-12-26**
+> 代码基线：`main`（Tag `v1.3.4`，在 `v1.3.3` `75aeec4` 基础上完成 M28 `CE-017` 导航顶部一体化引导卡扁平紧凑化移植：单行横向恒定 `56dp` 转向层 + `REGULAR`/`COMPACT` 两档自适应、`56dp` 嵌入车道托盘、`48dp` 嵌入提醒条、三层全开 `161dp`、`20dp` 外圆角与三层退场内容缓存防闪塌，保留高德全量业务数据源与警示逻辑；单测通过并经用户真机装包确认满意；GitHub Release `v1.3.4` 托管 `Vela-AMap-v1.3.4-public.apk`，历史 `v1.0.0` ～ `v1.3.3` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -18,12 +18,12 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.3`（正式版 `1.3.3 / 50`，含 M27 巡航双枚举空间修复、算路双回调去重与重算主路线对齐及脱敏偏航/平行路观测日志）；GitHub Release `v1.3.3` 托管 `Vela-AMap-v1.3.3-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1`、`v1.3.2` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.4`（正式版 `1.3.4 / 51`，含 M28 `CE-017` 导航顶部紧凑引导卡扁平化与三层退场防闪塌）；GitHub Release `v1.3.4` 托管 `Vela-AMap-v1.3.4-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1`、`v1.3.2`、`v1.3.3` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
-| JVM 单测 | `testDebugUnitTest`：**423 / 421 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**413 / 411 passed / 2 skipped / 0 failures** |
+| JVM 单测 | `testDebugUnitTest`：**430 / 428 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**420 / 418 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
-| 最近真机验收 | 2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
+| 最近真机验收 | 2026-12-26（用户确认）：M28 导航顶部一体化紧凑引导卡扁平化与三层退场防闪塌（`CE-017`）装包真机确认满意；2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
 ---
 
@@ -73,4 +73,4 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 - **巡航电子狗与映射**：`provider/amap/AmapCruiseProvider.kt`、`provider/amap/AmapMappers.kt`、`di/AppGraph.kt`。
 - **设置、凭据与主题**：`ui/screen/SettingsScreen.kt`、`SettingsActivity.kt`、`data/settings/SettingsRepository.kt`、`SecretStore.kt`、`ui/theme/ThemePolicy.kt`、`ui/theme/Motion.kt`。
 - **Release & Debug 诊断与 Debug 调试工具**：`app/src/main/.../diag/`（`AmapDiagActivity`、`DiagFileProvider`、`AmapDiagLogger`）；`app/src/debug/.../diag/`（`AmapEmulatorNavActivity`、`NavAlertDemoActivity`、`CruiseDemoActivity`，全部 `exported="false"`）。
-- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`data/nav/AmapNavSourcePolicyTest.kt`、`provider/amap/AmapMappersTest.kt`、`ui/nav/NavSearchQuotaPolicyTest.kt`、`diag/AmapDiagLoggerTest.kt`、`app/src/testDebug/.../diag/AmapEmulatorConfigTest.kt`。
+- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`data/nav/AmapNavSourcePolicyTest.kt`、`ui/nav/NavHudFormatTest.kt`、`provider/amap/AmapMappersTest.kt`、`ui/nav/NavSearchQuotaPolicyTest.kt`、`diag/AmapDiagLoggerTest.kt`、`app/src/testDebug/.../diag/AmapEmulatorConfigTest.kt`。

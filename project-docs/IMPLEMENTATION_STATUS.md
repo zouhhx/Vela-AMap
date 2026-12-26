@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
+> 版本基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -37,7 +37,8 @@
 | M24 | `2115faf`（Tag `v1.3.0`） | 2026-12-22 | 导航道路限速接入与电子眼脱敏诊断增强并发布 `1.3.0 / 47`：`AmapNavSource` 升级实现 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection` 驱动左下角静态限速牌、`AmapSdk` 补齐 `NaviSetting` 隐私合规、`startNavi` 前后加固电子眼开关、补齐脱敏 `[AMAP_ROUTE]/[AMAP_SPD_LIMIT]/[AMAP_CAM]/[AMAP_ICAM]` 诊断日志并修正 `AMAP-BND-03` 口径 | 【字节码 + 单测 + Release 校验确认】（实车【未验证】） |
 | M25 | `5b3e64c`（Tag `v1.3.1`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本（含 `dcbf394` / `df5ff1b`）：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 | M26 | `7d18024`（Tag `v1.3.2`） | 2026-12-24 | 发布 `1.3.2 / 49` 修复版本：修复 `CE-014`（精简播报 `1000/500/200/50 m` 四档实距取整、`CompactTtsDispatcher` 防打断与到达自动退出闭环、`MimoTtsPrompt` 生僻地名整词引导并保留「转入」第三声提示、原生 `(pinyin)` 声调提取透传）与 `CE-015`（`NavWakeLockGuard` 导航态有限时长 `PARTIAL_WAKE_LOCK` 且到达窗不提前释放、巡航绝不持锁，`TtsPlayer` `prepare()` 前设导航 `AudioAttributes`、`TRANSIENT_MAY_DUCK` 焦点 `finally` 归还、`IOException` 250ms 快重试） | 【字节码 + 双端单测 + Release 校验确认】（实车听感与真机锁屏【未验证】） |
-| M27 | Tag `v1.3.3` | 2026-12-25 | 发布 `1.3.3 / 50` 实车深查修复版：基于 2026-12-25 实车日志与高德 SDK `11.3.100` 字节码/`.so` 反汇编独立复核，修复巡航 `AimlessFacilitySource` 双回调枚举空间碰撞并支持区间起终点 `25/26` 接近胶囊、修复导航 `SinkRouteObserver` 算路成功/失败双回调重复解析并在重算时对齐引擎 `naviPath`、补齐零坐标限流绑路/平行路/通知观测日志（`[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`）并校准全量能力边界文档 | 【字节码 + `.so` 反汇编 + 双端单测 + Release 校验确认】（实车深度路测【未验证】） |
+| M27 | `75aeec4`（Tag `v1.3.3`） | 2026-12-25 | 发布 `1.3.3 / 50` 实车深查修复版：基于 2026-12-25 实车日志与高德 SDK `11.3.100` 字节码/`.so` 反汇编独立复核，修复巡航 `AimlessFacilitySource` 双回调枚举空间碰撞并支持区间起终点 `25/26` 接近胶囊、修复导航 `SinkRouteObserver` 算路成功/失败双回调重复解析并在重算时对齐引擎 `naviPath`、补齐零坐标限流绑路/平行路/通知观测日志（`[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`）并校准全量能力边界文档 | 【字节码 + `.so` 反汇编 + 双端单测 + Release 校验确认】（实车深度路测【未验证】） |
+| M28 | Tag `v1.3.4` | 2026-12-26 | 发布 `1.3.4 / 51` 正式修复版：原样移植百度 `2a0b40d` 定稿的 `CE-017` 导航顶部一体化引导卡扁平紧凑化方案（转向层单行横向恒定 `56dp` + `REGULAR`/`COMPACT` 两档自适应、车道托盘 `56dp`、测速提醒条 `48dp`、三层全开 `161dp`、外圆角 `20dp` 与三层退场内容缓存防闪塌），保留高德全量业务数据源与警示逻辑，补齐高德提醒组合单测并经用户真机装包确认满意 | 【双端单测 + Release 校验 + 真机确认（2026-12-26 用户确认）】 |
 
 ---
 
@@ -288,3 +289,13 @@
   - 【字节码 + `.so` 反汇编 + 单测确认】`testDebugUnitTest` **423 / 421 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **413 / 411 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
   - 【未验证】`v1.3.3` 实车深度验证：自由巡航经过真实测速眼（`7`）/ 区间起终点（`25/26`）及过点清空表现、城市快速路/高速导航 `onUpdateNaviSpeedLimitSection` / 测速眼 / 区间均速表现、故意偏航与主辅路/高架平行路下重算表现及锁屏持续播报与到达自动退出。
+
+### 2.24 M28：`1.3.4` 正式修复版发布（`CE-017` 导航顶部一体化引导卡扁平紧凑化移植与三层退场防闪塌，Tag `v1.3.4`，2026-12-26）
+- **背景**：将已在百度端实机验收定稿的 `CE-017`（`2a0b40d`）顶部一体化引导卡扁平紧凑化方案原样移植至高德端，压缩纵向占位（三层全开由 `205–225dp` 降至 `161dp`）并消除车道/转向退场动画瞬塌。
+- **实际改动**：
+  - **导航顶部卡 UI 原样移植**（`ui/nav/NavHud.kt`）：引入 `NavTurnRowDensity`、`NavTurnRowMetrics`、`NavTopCardSpec`、`resolveNavTurnRowMetrics`、`estimateNavTopCardHeightDp` 与 `NavCompactTurnRow`；转向层改为单行横向恒定 `56dp`（`REGULAR`/`COMPACT` 两档自适应，距离与单位基线对齐不可省略，路名 `weight(1f)` 单行省略），外圆角改 `SlmShapes.lg`（`20dp`），车道托盘收紧上下内边距至 `5dp`（总高 `56dp`、保持单格 `46dp` 与高德 `frontLane` 单分支高亮/`FORK_BOTH` 比例不动），测速/区间提醒条保持内部元素不变收紧至 `48dp`（水平 `14dp`/垂直 `6dp`），三层 `AnimatedVisibility` 退场均缓存最后非空内容（`renderedTurn`/`renderedLanes`/`renderedBanner`）；高德业务数据源、左下角限速牌、TTS 与警示逻辑零改动；
+  - **单测、版本与发布同步**（`NavHudFormatTest.kt`、`app/build.gradle`、`project-docs/*`、`CROSS_END_REGISTRY.md`）：完整移植百度 4 组尺寸/密度/高度组合单测，并新增 3 组高德特有提醒组合测试（云端道路限速不撑高顶卡、高德单点固定/流动/孤立区间端点+复合车道组合、高德区间接近/区间内均速组合）；`app/build.gradle` 升至 `1.3.4 / 51`；同步更新热文档与 `CROSS_END_REGISTRY.md` 中 `CE-017` AMap 列；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.4-public.apk`（`debuggable=false`，`142,703,901` 字节 / `136.09 MiB`，SHA-256 `89FD22DFEC9974BA866A797C312BE68D81B85EB4C32AFBF2576D14DA9CD92BCD`），按 `D-13`/`D-14` 打独立 Tag `v1.3.4` 并新建独立 GitHub Release `v1.3.4`（Latest），历史 `v1.0.0` ～ `v1.3.3` 永久保留。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **430 / 428 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **420 / 418 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1`（`debuggable=false`、SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`、Manifest 边界通过）全部通过；
+  - 【真机确认（2026-12-26 用户确认）】装包实机验证顶部紧凑引导卡排布、比例与退场动画效果满意。

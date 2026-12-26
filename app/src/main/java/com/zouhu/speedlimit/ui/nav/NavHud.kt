@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.zouhu.speedlimit.domain.engine.NavAlertBanner
 import com.zouhu.speedlimit.domain.engine.NavAlertState
@@ -184,10 +187,126 @@ private fun NavAnimated(
     ) { content() }
 }
 
+internal enum class NavTurnRowDensity { REGULAR, COMPACT }
+
+internal data class NavTurnRowMetrics(
+    val density: NavTurnRowDensity,
+    val minHeightDp: Float,
+    val horizontalPaddingDp: Float,
+    val verticalPaddingDp: Float,
+    val iconSizeDp: Float,
+    val iconToTextGapDp: Float,
+    val distanceValueSp: Float,
+    val distanceLineHeightSp: Float,
+    val distanceUnitSp: Float,
+    val unitGapDp: Float,
+    val distanceToRoadGapDp: Float,
+    val roadNameSp: Float,
+    val roadNameLineHeightSp: Float,
+)
+
 /**
- * Full-width unified top guidance card combining the primary maneuver readout, the embedded
- * high-contrast lane tray, and the conditional embedded camera/interval alert strip into one
- * balanced floating surface for glanceable driving.
+ * Shared dimensional spec for the compact unified navigation top card so turn guidance,
+ * embedded lane tray, and embedded camera/interval alert strip stay vertically tight and calm.
+ */
+internal object NavTopCardSpec {
+    const val TURN_MIN_HEIGHT_DP = 56f
+    const val LANE_CELL_HEIGHT_DP = 46f
+    const val LANE_VERTICAL_PADDING_DP = 5f
+    const val LANE_TRAY_HEIGHT_DP = LANE_CELL_HEIGHT_DP + LANE_VERTICAL_PADDING_DP * 2f
+    const val ALERT_MIN_HEIGHT_DP = 48f
+    const val ALERT_HORIZONTAL_PADDING_DP = 14f
+    const val ALERT_VERTICAL_PADDING_DP = 6f
+    const val DIVIDER_THICKNESS_DP = 0.5f
+}
+
+/**
+ * Pure adaptive sizing policy for the single-row horizontal navigation turn header.
+ *
+ * Always prioritizes full, unbroken readability of the distance readout while keeping row height
+ * locked at [NavTopCardSpec.TURN_MIN_HEIGHT_DP] regardless of road-name length or narrow screens.
+ */
+internal fun resolveNavTurnRowMetrics(
+    cardWidthDp: Float,
+    distanceValue: String,
+    distanceUnit: String,
+    roadName: String,
+    fontScale: Float = 1f,
+): NavTurnRowMetrics {
+    val safeFontScale = fontScale.coerceAtLeast(1f)
+    val effectiveWidthDp = cardWidthDp.coerceAtLeast(240f) / safeFontScale
+    val trimmedUnit = distanceUnit.trim()
+    val trimmedRoad = roadName.trim()
+    val isLongDistance = trimmedUnit.length >= 2 && distanceValue.trim().length >= 4
+    val useCompact = effectiveWidthDp < 312f ||
+        (effectiveWidthDp < 348f && isLongDistance && trimmedRoad.length >= 6)
+
+    if (useCompact) {
+        return NavTurnRowMetrics(
+            density = NavTurnRowDensity.COMPACT,
+            minHeightDp = NavTopCardSpec.TURN_MIN_HEIGHT_DP,
+            horizontalPaddingDp = 12f,
+            verticalPaddingDp = 9f,
+            iconSizeDp = 34f,
+            iconToTextGapDp = 8f,
+            distanceValueSp = 28f,
+            distanceLineHeightSp = 30f,
+            distanceUnitSp = 13f,
+            unitGapDp = 2f,
+            distanceToRoadGapDp = 8f,
+            roadNameSp = 15f,
+            roadNameLineHeightSp = 20f,
+        )
+    }
+
+    val longRoad = trimmedRoad.length >= 8
+    return NavTurnRowMetrics(
+        density = NavTurnRowDensity.REGULAR,
+        minHeightDp = NavTopCardSpec.TURN_MIN_HEIGHT_DP,
+        horizontalPaddingDp = 14f,
+        verticalPaddingDp = 9f,
+        iconSizeDp = 38f,
+        iconToTextGapDp = 10f,
+        distanceValueSp = 32f,
+        distanceLineHeightSp = 34f,
+        distanceUnitSp = 14f,
+        unitGapDp = 2f,
+        distanceToRoadGapDp = 10f,
+        roadNameSp = if (longRoad) 15.5f else 17f,
+        roadNameLineHeightSp = if (longRoad) 20f else 22f,
+    )
+}
+
+/** Deterministic total height (dp) of the unified top card for any section combination. */
+internal fun estimateNavTopCardHeightDp(
+    hasTurn: Boolean,
+    hasLanes: Boolean,
+    hasAlert: Boolean,
+): Float {
+    var total = 0f
+    var sections = 0
+    if (hasTurn) {
+        total += NavTopCardSpec.TURN_MIN_HEIGHT_DP
+        sections += 1
+    }
+    if (hasLanes) {
+        total += NavTopCardSpec.LANE_TRAY_HEIGHT_DP
+        sections += 1
+    }
+    if (hasAlert) {
+        total += NavTopCardSpec.ALERT_MIN_HEIGHT_DP
+        sections += 1
+    }
+    if (sections > 1) {
+        total += (sections - 1) * NavTopCardSpec.DIVIDER_THICKNESS_DP
+    }
+    return total
+}
+
+/**
+ * Full-width unified top guidance card combining the flat single-row maneuver readout, the
+ * embedded high-contrast lane tray, and the conditional embedded camera/interval alert strip
+ * into one balanced floating surface that maximizes forward map visibility.
  */
 @Composable
 private fun UnifiedNavGuideCard(
@@ -200,63 +319,35 @@ private fun UnifiedNavGuideCard(
     val sizeSpec = SlmMotion.motionOrSnap<IntSize>(reducedMotion, SlmMotion.snappySpring())
     val fadeInSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeInSpec)
     val fadeOutSpec = SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)
-    // Preserve last non-null banner content while the collapse exit transition plays.
+    val cardWidthDp = (LocalConfiguration.current.screenWidthDp - 24).coerceAtLeast(240).toFloat()
+    val fontScale = LocalDensity.current.fontScale
+
+    // Preserve last non-empty section content while collapse exit transitions play so rows
+    // shrink smoothly instead of collapsing to zero height before fading out.
+    var renderedTurn by remember { mutableStateOf(turn) }
+    if (turn != null) renderedTurn = turn
+    var renderedLanes by remember { mutableStateOf(lanes) }
+    if (lanes.isNotEmpty()) renderedLanes = lanes
     var renderedBanner by remember { mutableStateOf(alertBanner) }
     if (alertBanner != null) renderedBanner = alertBanner
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .slmFloatingCard(shape = SlmShapes.card, strongBorder = true),
+            .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true),
     ) {
-        if (turn != null) {
-            val (distValue, distUnit) = formatNavTurnDistance(turn.distanceM)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                ManeuverVectorIcon(maneuver = turn.maneuver, color = colors.accent, size = 52.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = distValue,
-                            color = colors.text,
-                            style = SlmTypeTokens.tabular.copy(
-                                fontSize = 38.sp,
-                                lineHeight = 40.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.03f).sp,
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = distUnit,
-                            color = colors.muted,
-                            style = SlmTypography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                    }
-                    if (turn.roadName.isNotBlank()) {
-                        Text(
-                            text = turn.roadName,
-                            color = colors.text.copy(alpha = 0.88f),
-                            style = SlmTypography.titleMedium.copy(
-                                fontSize = 16.sp,
-                                lineHeight = 20.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
+        AnimatedVisibility(
+            visible = turn != null,
+            enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) + fadeIn(fadeInSpec),
+            exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) + fadeOut(fadeOutSpec),
+        ) {
+            val activeTurn = renderedTurn
+            if (activeTurn != null) {
+                NavCompactTurnRow(
+                    turn = activeTurn,
+                    cardWidthDp = cardWidthDp,
+                    fontScale = fontScale,
+                )
             }
         }
 
@@ -265,21 +356,29 @@ private fun UnifiedNavGuideCard(
             enter = expandVertically(sizeSpec, expandFrom = Alignment.Top) + fadeIn(fadeInSpec),
             exit = shrinkVertically(sizeSpec, shrinkTowards = Alignment.Top) + fadeOut(fadeOutSpec),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                if (turn != null) {
-                    HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.surface2)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    NavLaneGuideRow(
-                        lanes = lanes,
-                        embedded = true,
-                    )
+            if (renderedLanes.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth()) {
+                    if (turn != null) {
+                        HorizontalDivider(
+                            thickness = NavTopCardSpec.DIVIDER_THICKNESS_DP.dp,
+                            color = colors.hairline,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.surface2)
+                            .padding(
+                                horizontal = 12.dp,
+                                vertical = NavTopCardSpec.LANE_VERTICAL_PADDING_DP.dp,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        NavLaneGuideRow(
+                            lanes = renderedLanes,
+                            embedded = true,
+                        )
+                    }
                 }
             }
         }
@@ -293,7 +392,10 @@ private fun UnifiedNavGuideCard(
             if (activeBanner != null) {
                 Column(Modifier.fillMaxWidth()) {
                     if (turn != null || lanes.isNotEmpty()) {
-                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        HorizontalDivider(
+                            thickness = NavTopCardSpec.DIVIDER_THICKNESS_DP.dp,
+                            color = colors.hairline,
+                        )
                     }
                     NavEmbeddedAlertRow(banner = activeBanner)
                 }
@@ -302,9 +404,94 @@ private fun UnifiedNavGuideCard(
     }
 }
 
+@Composable
+private fun NavCompactTurnRow(
+    turn: NavTurn,
+    cardWidthDp: Float,
+    fontScale: Float,
+) {
+    val colors = LocalSlmColors.current
+    val (distValue, rawDistUnit) = formatNavTurnDistance(turn.distanceM)
+    val distUnit = rawDistUnit.trim()
+    val roadName = turn.roadName.trim()
+    val metrics = resolveNavTurnRowMetrics(
+        cardWidthDp = cardWidthDp,
+        distanceValue = distValue,
+        distanceUnit = distUnit,
+        roadName = roadName,
+        fontScale = fontScale,
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = metrics.minHeightDp.dp)
+            .padding(
+                horizontal = metrics.horizontalPaddingDp.dp,
+                vertical = metrics.verticalPaddingDp.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ManeuverVectorIcon(
+            maneuver = turn.maneuver,
+            color = colors.accent,
+            size = metrics.iconSizeDp.dp,
+        )
+        Spacer(Modifier.width(metrics.iconToTextGapDp.dp))
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = distValue,
+                color = colors.text,
+                style = SlmTypeTokens.tabular.copy(
+                    fontSize = metrics.distanceValueSp.sp,
+                    lineHeight = metrics.distanceLineHeightSp.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.03f).em,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.alignByBaseline(),
+            )
+            Spacer(Modifier.width(metrics.unitGapDp.dp))
+            Text(
+                text = distUnit,
+                color = colors.muted,
+                style = SlmTypography.bodyMedium.copy(
+                    fontSize = metrics.distanceUnitSp.sp,
+                    lineHeight = (metrics.distanceUnitSp + 4f).sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.alignByBaseline(),
+            )
+            if (roadName.isNotEmpty()) {
+                Spacer(Modifier.width(metrics.distanceToRoadGapDp.dp))
+                Text(
+                    text = roadName,
+                    color = colors.text.copy(alpha = 0.90f),
+                    style = SlmTypography.titleMedium.copy(
+                        fontSize = metrics.roadNameSp.sp,
+                        lineHeight = metrics.roadNameLineHeightSp.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .alignByBaseline(),
+                )
+            }
+        }
+    }
+}
+
 /**
- * Embedded camera / interval alert strip matching the embedded lane tray's 60dp height
- * (`46dp` + `7dp*2`) so top-card vertical rhythm stays calm and unified.
+ * Embedded camera / interval alert strip kept visually intact (36dp limit sign, 20dp camera icon,
+ * 15sp label, 19sp tabular distance) with tightened vertical padding (`48dp` min height).
  */
 @Composable
 private fun NavEmbeddedAlertRow(banner: NavAlertBanner) {
@@ -312,9 +499,12 @@ private fun NavEmbeddedAlertRow(banner: NavAlertBanner) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
+            .heightIn(min = NavTopCardSpec.ALERT_MIN_HEIGHT_DP.dp)
             .background(colors.redDim)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
+            .padding(
+                horizontal = NavTopCardSpec.ALERT_HORIZONTAL_PADDING_DP.dp,
+                vertical = NavTopCardSpec.ALERT_VERTICAL_PADDING_DP.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`1.3.3`（`versionCode 50`，2026-12-25 更新）。
+> 基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -67,3 +67,4 @@
 | **AMAP-FIX-06** | 路线预览页地图手势与路线卡片全部无响应、长途缺过路费、3 路线宽屏适配 | ✅ `b051ad1`【单测 + Release 构建 + 室内真机确认，2026-12-17】根因为 `NavSearchScreen` 中无 key `remember { derivedStateOf { previewRevealState != READY \|\| ... } }` 永久捕获旧局部值 `LOADING`，致透明遮罩 `Box`（含 `.pointerInput(Unit) {}`）淡出后永不卸载并拦截下层触摸；已改用 `rememberUpdatedState` + `shouldShowPreviewCover` 彻底卸载遮罩，补提 `AMapNaviPath.tollCost`（`> 0` 首行右侧示 `¥XX`），切避堵多路线策略并实现 `≥3` 卡单屏 2 卡横滑防截断；已发布至 GitHub Release `v1.0.0-beta` 并经 Release 包真机实测通过。 |
 | **AMAP-FIX-07** | 高德搜索「地铁站」只返回远距离结果、「羊山公园地铁站」主站被公交站/出入口压后 | ✅ `251b83c`【单测 + 构建 + 真机联网确认，2026-12-18 用户反馈】分类词打字联想改用单次附近 `PoiSearchV2` + `setDistanceSort(true)`（替换 Inputtips，不增加请求数）；`SearchRanking` 标点无关匹配、公交站/编号出入口降权、地铁↔公交模式错配降权（`AMAP-SEARCH-01`）。 |
 | **AMAP-FIX-08** | M22 代码复核修复：分类词 5 km 硬半径高速/郊区搜空、`SearchRanking` 错配降权死代码/地铁分类出入口/尾括号漏匹配、到达 4 秒硬计时掐断 MiMo TTS 与回调线程竞态 | 🟡 `a236f45`（`v1.1.1`）【双端单测 + Release 构建确认，真机待复测】`NEARBY_CATEGORY_RADIUS_M` 放宽至 50 km（保持 `setDistanceSort(true)`，0 额外配额）；`specificBucket` 前置 `isTransitModeMismatch`、地铁分类排序降权编号出入口且不误伤地库充电站、`NUMBERED_EXIT_SUFFIX` 同步匹配去尾括号后的名称；`AmapNavSource` 到达回调收口主线程 + 代数令牌，精简态走 `speakAndWait` 播完留 1.5s 缓冲（最短 4s / 上限 10s），原生播报态在播放中顺延至播完或上限。 |
+| **AMAP-FIX-09** | 导航顶部一体化引导卡纵向过高遮挡前方路网与车道退场闪空（`CE-017`） | ✅ `v1.3.4`（M28）【双端单测 + Debug/Release 校验 + 真机确认，2026-12-26 用户装包确认满意】原样移植百度 `2a0b40d` 扁平紧凑方案至 `NavHud.kt`：转向层改单行横向恒定 `56dp`（`resolveNavTurnRowMetrics` 两档自适应，距离/单位基线对齐不可省略，路名单行省略）、车道托盘 `56dp`（单格 `46dp` 不变）、测速/区间提醒条 `48dp`（三层全开 `161dp`）、外圆角 `SlmShapes.lg`（`20dp`）及三层 `AnimatedVisibility` 退场缓存（`renderedTurn`/`renderedLanes`/`renderedBanner`），高德业务数据源与警示逻辑零改动。 |

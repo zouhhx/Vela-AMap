@@ -1,6 +1,6 @@
 # DESIGN_SYSTEM.md — Vela AMap 设计系统（自包含现行版）
 
-> 基线：对齐正式版 Velora v3.1.2 设计规范并补齐高德版新增交互细则（2026-12-13 更新）。
+> 基线：对齐正式版 Velora 设计规范并补齐高德版新增交互细则与 `CE-017` 导航顶部紧凑引导卡规范（2026-12-26 更新）。
 > 本文为高德版仓内**自包含规范**，改动 UI / 动效前必读；唯一真源是 `ui/theme/*`、`ui/component/Slm*.kt` 源码。
 
 ---
@@ -33,7 +33,7 @@
 
 ### 2.3 圆角 — `ui/theme/Shape.kt`
 - `SlmRadius`：`xs = 7dp`、`sm = 10dp`、`md = 14dp`、`lg = 20dp`、`card = 24dp`、`pill = 999dp`；`concentric(inner, gap) = inner + gap`。
-- 典型同心：设置卡片 `20 → 10 → 10 → 3 → 7dp`；导航 `EtaStrip` `24 → 10 → 14dp`；高德底图快捷菜单 `MapStylePopover` `20dp (SlmShapes.lg) = 6dp 内边距 + 14dp 行圆角 (SlmShapes.md)`。
+- 典型同心：设置卡片 `20 → 10 → 10 → 3 → 7dp`；导航顶部一体化引导卡外圆角 `SlmShapes.lg`（`20dp`）；导航 `EtaStrip` `24 → 10 → 14dp`；高德底图快捷菜单 `MapStylePopover` `20dp (SlmShapes.lg) = 6dp 内边距 + 14dp 行圆角 (SlmShapes.md)`。
 
 ### 2.4 间距与触控 — `ui/theme/Space.kt`
 - `SlmSpace`：`xxs = 3dp`、`xs = 6dp`、`sm = 10dp`、`md = 14dp`、`screenH = 16dp`、`rowV = 13dp`、`sectionGap = 20dp`、`touchMin = 44dp`。
@@ -83,8 +83,13 @@
 3. **高德底图快捷菜单（`MapChrome` → `MapStylePopover`）**：采用同心圆角浮层（`SlmShapes.lg` / `6dp` 内缩 / `SlmShapes.md` 选中行），跟随 `chromeActive` 自动收起并响应返回键，不滞留屏上。
 4. **路线预览加载遮罩（`NavSearchScreen`）**：加载态保持极简纯净——仅顶部「规划路线中…」+ 中间 `colors.mapBg` 圆角占位（`0.5dp` `colors.hairline`，不加多余旋转菊花或说明文案）+ 底部禁用态 CTA；遮罩以 `SlmMotion.FadeOutSpec` + `graphicsLayer { alpha }`（0 重组）淡出，阻断穿透使用 `.pointerInput(Unit) {}`。
 5. **跨模式底图切换冻帧遮罩（`MapLayer`）**：进入覆盖必须用 `snap()` 瞬间上屏（零延迟，搭配 `withFrameNanos` 双帧提交后再执行高德模式切换），退出使用 `SlmMotion.motionOrSnap(reducedMotion, SlmMotion.FadeOutSpec)` 淡出并及时置空位图引用。
-6. **统一诊断页（`AmapDiagActivity`）**：遵循本设计系统（`SlmTopBar` / `SlmSegmented` / `SlmToastHost` / `slmPressable` / 深浅色联动），仅留「日志 / 实时」切换、「清空」与一键「分享日志」。
-7. **避坑约束**：
+6. **导航顶部一体化紧凑引导卡（`NavHud` → `UnifiedNavGuideCard` / `NavCompactTurnRow`，`CE-017`）**：
+   - 外层采用 `SlmShapes.lg`（`20dp`）+ `strongBorder = true`，层间使用 `0.5dp` `colors.hairline` 分隔；
+   - **转向层**：单行横向恒定最小高度 `56dp`（`NavTopCardSpec.TURN_MIN_HEIGHT_DP`），图标 + 距离数字/单位基线对齐（`alignByBaseline()`，`-0.03em` 字距，不可省略）+ 路名 `weight(1f)` 单行省略（`maxLines = 1` + `TextOverflow.Ellipsis`，禁止设 `softWrap = false`）；由纯函数 `resolveNavTurnRowMetrics` 按 `cardWidthDp = (screenWidthDp - 24).coerceAtLeast(240)` 与 `fontScale` 在 `REGULAR`（图标 `38dp` / 距离 `32sp` / 单位 `14sp` / 路名 `17sp` 或 ≥8 字 `15.5sp`）与 `COMPACT`（图标 `34dp` / 距离 `28sp` / 单位 `13sp` / 路名 `15sp`）两档自适应；
+   - **嵌入车道托盘与提醒条**：车道单格保持 `46dp`、上下内边距 `5dp`（总高 `56dp`）；嵌入式测速/区间提醒条保留内部 `36dp` 限速标 / `20dp` 图标 / `15sp` 文案 / `19sp` 距离与配色不变，收紧至最小高度 `48dp`（水平 `14dp` / 垂直 `6dp`）；三层全开总高 `161dp`；
+   - **退场防闪塌**：三层 `AnimatedVisibility` 均缓存最后非空内容（`renderedTurn` / `renderedLanes` / `renderedBanner`），收起动画期间不瞬塌为空。
+7. **统一诊断页（`AmapDiagActivity`）**：遵循本设计系统（`SlmTopBar` / `SlmSegmented` / `SlmToastHost` / `slmPressable` / 深浅色联动），仅留「日志 / 实时」切换、「清空」与一键「分享日志」。
+8. **避坑约束**：
    - 不自绘 Activity 进退转场（沿用平台默认转场，避免双侧 `<alpha>` 叠影）；
    - 禁止在父容器消费 `PointerEventPass.Final`（用 `.pointerInput(Unit) {}` 或独立 Activity）；
    - `Modifier.blur` 仅限 API 31+；
