@@ -331,6 +331,27 @@ class MapExpandPolicyTest {
                 styleSwitching = true,
             ),
         )
+        // VSync driving interpolation: boost ON while actively navigating, OFF outside navigation
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = true,
+                drivingInterpolating = true,
+            ),
+        )
+        assertFalse(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                drivingInterpolating = true,
+            ),
+        )
     }
 
     @Test

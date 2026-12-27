@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Vela AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
+> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
 > 本文是 Vela AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -31,7 +31,7 @@
 | **D-05** | 巡航 ↔ 导航互斥序列化 | 高德 `startAimlessMode` 与 `startNavi` 共享进程级 `AMapNavi` 单例且官方硬互斥；统一由 `AmapNaviCoordinator` 在主线程序列化切换，并全程关闭高德内置 TTS 音轨（`setUseInnerVoice(false, true)`） | ✅ 已落地 |
 | **D-06** | 120 FPS 地图交互基线 | 首页小地图与展开大地图统一 `MAP_DEFAULT_ZOOM = 16.8f`（0 LOD 跳变）；纯 GPU 平移 + 零 Offscreen `MapFeatherCurtains`；`CruiseLayer`/`MapChrome` 离布局常驻；事件驱动 `RENDERMODE_CONTINUOUSLY ↔ RENDERMODE_WHEN_DIRTY`（静止零后台 GPU 空转） | ✅ 已真机验收（室内） |
 | **D-07** | 底图风格与夜间导航策略 | `MapChrome` 与设置页共享 `SettingsRepository.mapStyle`（极简自定义 `velora` / 高德标准 `standard` / 高德导航 `navi`）；极简自定义在日间浏览↔日间导航统一用 `MAP_TYPE_NORMAL` + 离线 `velora_light`；**夜间导航（`navActive && darkMap`）直切高德内置低眩光 `MAP_TYPE_NAVI_NIGHT`**（规避自定义 `mode=0` 下纯黑底色刺眼白路与日间光照白楼）；跨模式切回自定义走「冻帧遮罩 + 两阶段」保护 | ✅ 已真机验收（室内） |
-| **D-08** | 无头导航相机模型 | 移除 `setPointToCenter`（消除总览↔跟随 22% 锚点硬跳），改用 3D 前瞻中心偏移（`computeDrivingCameraTarget`，车标稳定位于屏幕下方约 70%）+ `520ms` 指数缩放耦合（`2^(-z)`）VSync 总览滑行；进导航静止（`< 3 km/h`）时初始方位锁定规划路线切线方向 | 🟡 代码与单测完成，真机复测中 |
+| **D-08** | 无头导航相机与跟车模型 | 移除 `setPointToCenter`（消除总览↔跟随 22% 锚点硬跳），默认采用 **`58°` 3D 倾角** + 倾角自适应前瞻中心偏移（`computeDrivingCameraTarget` + `drivingLookaheadOffsetDp`，竖屏车标稳定落于距底约 **`21%–22%`** 释放前方视野、小屏/横屏自动防压底）；车标与罗盘改屏幕朝向正圆（`.setFlat(false)`）消除大倾角压扁；以 VSync 帧锁插值（`withFrameNanos` + 80ms 1 Hz 缓冲）同帧推进相机/车标/已走置灰替代 `320ms animateCamera`；`520ms` 指数缩放耦合（`2^(-z)`）总览滑行与动态跟踪 `endPoseProvider`；进导航静止（`< 3 km/h`）锁定规划路线切线方向 | ✅ 已真机确认（模拟导航，2026-12-28；实车【未验证】） |
 | **D-09** | 路线预览加载门控 | 遵循百度版纯净体验：算路与首次目标视野瓦片未就绪前，顶部提示「规划路线中…」、中间显示 `colors.mapBg` 圆角中性遮罩、底部按钮禁用；底层直跳 `moveCamera(bounds)`（零中间层级废瓦片）+ 短暂连续渲染 + 连续 2 次 `onMapScreenShot(..., status == 1)` 确认（3.2s 超时兜底 + 尾批脉冲），就绪后一次性淡入并**彻底卸载遮罩**（`rememberUpdatedState` + `shouldShowPreviewCover`，禁止在无 key `remember { derivedStateOf }` 中捕获普通局部变量），释放预览地图手势与选路卡片点击 | ✅ 已真机验收（室内） |
 | **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知即隐藏；自由巡航无常态道路限速（`AimlessMode` 不下发）；导航态通过 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 独立接收当前道路/路段限速（`>0` 仅展示左下角静态提示牌、`<=0` 隐藏，绝不填充电子眼/区间限速，实车【未验证】）；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；**显式 SDK 例外**：高德导航 `AMapNaviCameraInfo.getAverageSpeed()` 不提供速度覆盖率字段，区间均速可见门槛为 `avg > 0`（不适用百度/Web 本地自算的 70% 覆盖率规则）；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
 | **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次请求；有定位时的通用分类词（如「地铁站」「充电」「加油站」「服务区」等）改用单次附近 `PoiSearchV2`（`SearchBound` 50 km + `setDistanceSort(true)`，替换 Inputtips 而非叠加，不增加每轮请求数且兼顾高速/郊区召回），其余具体地点/地标词仍用 `Inputtips`；**Inputtips 弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；`SearchRanking` 同步百度端 `Q-30` 门词排序修复，并做标点无关匹配、公交站/出入口（含尾括号）/停车场等附属设施降权、地铁分类出入口降权（不误伤地库充电站）与地铁↔公交模式错配前置降权 | ✅ 已落地 |
@@ -63,8 +63,10 @@
 ### 3.4 `Polyline` 纹理朝向（【资源 + 真机确认】）
 - 对照 SDK 内置 `assets/tracelinetexture.png` 与真机截图证实：高德 `Polyline` 自定义纹理纵轴 **`y = 0`（顶部）朝向行驶前方**。绘制路况色带白箭头（`navRouteStripBitmap`）时箭头尖端必须朝上，切勿倒绘。
 
-### 3.5 `Marker.setRotateAngle` 旋转方向（【文档 + 真机确认】）
-- 高德 `Marker.rotateAngle` 定义为**逆时针角度**（与罗盘顺时针航向相反）。设置导航车标角度必须经 `AmapNavRouteVisuals.toAmapMarkerRotateAngle(bearing)`（即 `(360 - bearing) % 360`）。
+### 3.5 `Marker.setRotateAngle` 旋转方向与非贴地正圆公式（【字节码 + 真机确认】）
+- 高德 `Marker.rotateAngle` 定义为**逆时针角度**（与罗盘顺时针航向相反）。贴地 Marker（`.setFlat(true)`）经 `AmapNavRouteVisuals.toAmapMarkerRotateAngle(bearing)`（`(360 - bearing) % 360`）转换。
+- 在 `58°` 等大倾角下，贴地圆会纵向压扁至 $\cos(58^\circ) \approx 0.53\times$；导航车标与指南针环须使用屏幕朝向 `.setFlat(false)` 保持 100% 正圆，且经高德 `MovingPointOverlay` 字节码实证其屏幕旋转角度为 `(360 - worldBearing + cameraBearing) % 360`，必须经 `AmapNavRouteVisuals.toAmapScreenMarkerAngle(worldBearing, cameraBearing)` 并在行进 VSync 帧、过场滑行与 `onCameraChange` 中同步更新。
+- 长生命周期 `LaunchedEffect`（如 VSync 行进循环）内通过局部函数读取 `navDrivingTiltDeg` / `navCameraHeight` 等 Composable 形参时，**必须先经 `rememberUpdatedState` 包装**，否则切换倾角或视角高度后会在过场结束瞬间被旧闭包弹回。
 
 ### 3.6 `RENDERMODE_WHEN_DIRTY` 脏帧唤醒（【字节码 + 真机确认】）
 - `GLMapRender` 在 `RENDERMODE_WHEN_DIRTY` 下 `mDrawFrameTickCount` 归零后不再自绘；刚下载完的远端瓦片或刚提交的样式更新会停在内存里不刷新，直到用户触摸地图。
@@ -83,3 +85,4 @@
   1. `onUpdateTrafficFacility`（`TrafficRadarPublish`，SDK `11.3.100` 已过滤剔除 `0x30000030` 摄像头掩码，仅推道路警示标牌）使用 `NaviLimitType`（`4 = 测速摄像`）；
   2. `onUpdateAimlessModeElecCameraInfo`（`CruiseModuleCameraExt` → `NaviCruiseScene` `0x1ab3580`）直接写入首子摄像头 **`SubCameraExtType`**：**`7 = 单点限速拍照`**、**`25 = 区间测速起点`**、**`26 = 区间测速终点`**、`19 = 公交车道拍照`、`2/5/10/15/18/20/30` 等违章抓拍（该空间内 `4` **不是**测速眼，2026-12-25 实车日志亦实证下发 `13/14/17` 非测速子类型）。`AmapCruiseProvider` 与 `AmapMappers` 必须按 `AimlessFacilitySource` 严格区分两套枚举空间；巡航态虽能对 `25`/`26` 给出区间起点/终点接近胶囊，但因无规划路线 `linkId`、区间中段回调为空且随时可驶离，C++ 自身亦不做巡航区间均速配对（仍无原生完整区间均速）。
 - **导航态上游提前量与道路限速本质**：`.so` 内置配置实证导航单点电子眼上游推送窗口为高速 `599m` / 快速路 `499m` / 普通道路 `399m`，导航区间起点 `400m`，导航车道 `500m`（高速 `800m`）；`onUpdateNaviSpeedLimitSection(int)` 由 C++ `SpeedLimitSectionProvider`（`/ws/transfer/navigation/cloudsection` 云端标注限速路段）驱动，**并非**全路网逐 Link 静态限速（底层 `ae.guide.NaviInfo.curLinkSpeed` 与 `ae.route.RouteLink.getSpeed()` 在 Java `SinkGuideObserver`/`SinkRouteObserver` 包装层均未拷贝丢弃）；`getStructuredInfoInRoute()` / `getStructuredInfoInNavi()` 经反汇编（`0x1a2eb3c` / `0x1a2f04c`）与 2026-12-25 实车日志双重证实仅返回起终点 POI / 路线基础信息 / 剩余里程与 ETA，不含任何限速、车道或红绿灯字段。
+- **近景 3D 车道级底图与路口放大图能力边界（【字节码 + `.so` 反汇编 + 模拟导航真机确认】）**：高德 SDK `11.3.100` 标准公开矢量底图无法绘制车道级分道线与立体立交（`<scene type="lane_navi">` / `LNDS` / `sdplus` 为封闭企业/车机授权且未开放公开接入）；但个人免费 Key 在高德导航下经 2026-12-28 模拟导航真机 `[AMAP_CROSS]` 探针实锤可稳定收到 `showCross`（`500×320` 现成实景路口图 Bitmap）与 `showModeCross`（约 `3KB` 3D 路口矢量数据包）回调，可供后续阶段 B 按需接入实景路口放大图浮卡。

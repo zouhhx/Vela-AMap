@@ -1,6 +1,6 @@
 # OPEN_QUESTIONS.md — 仍未解决 / 待实车观察 / 待决策事项
 
-> 基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
+> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
 > 本文仅记录**真正仍未拍板、需待实车数据再决定、或未来演进方向的开放问题**；SDK 硬边界与待验证清单见 `BUG_TRACKER.md`，已拍板结论见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -30,3 +30,4 @@
 |---|---|---|---|
 | **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码及 `app/build.gradle` 旧 `buildConfigField` 清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；为保休眠源码编译，`app/build.gradle` 暂保留对应 `buildConfigField`。保留暂不影响 APK 体积与性能，可在正式版路线稳定后再批量清理。 |
 | **AQ-06** | 高德正式版与百度正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定 `Vela-AMap` 是长期作为独立分支与 `Velora-Baidu` 并行，还是逐步成为主力路线。 |
+| **AQ-08** | 阶段 B 可选演进：实景路口放大图（`showCross` `500×320` Bitmap）浮卡接入 | ⏸ 待拍板 | 2026-12-28 模拟导航 `[AMAP_CROSS]` 探针已实锤个人免费 Key 可稳定接收 `showCross`（`500×320` 现成实景图）与 `showModeCross`（`3KB` 3D 矢量流）回调；后续若用户决定推进阶段 B，可优先以零风险 Compose `Image` 浮卡接入 `500×320` 实景路口放大图（复杂路口自动弹出、过路口 `hideCross` 自动收起、支持点击手动收起）。 |

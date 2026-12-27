@@ -13,6 +13,32 @@ object AmapEmulatorConfig {
     const val DEFAULT_SPEED_KMH = AmapNavSource.DEFAULT_EMULATOR_SPEED_KMH
     val SPEED_PRESETS: List<Int> = listOf(60, 80, 100, 120)
 
+    /** Driving pitch comparison presets (`58°` production default vs `45°` legacy / `62°` steep). */
+    const val DEFAULT_TILT_DEG = 58
+    val TILT_PRESETS: List<Int> = listOf(45, 58, 62)
+
+    fun clampTilt(tiltDeg: Int): Int = tiltDeg.coerceIn(0, 74)
+
+    fun formatCrossProbeSummary(probe: AmapNavSource.CrossProbeSnapshot): String {
+        val total = probe.modelShowCount + probe.realShowCount
+        if (total == 0) return "路口图: 未触发"
+        val parts = buildList {
+            if (probe.modelShowCount > 0) {
+                val kb = (probe.lastModelBytes + 512) / 1024
+                add("3D×${probe.modelShowCount}(${kb}KB)")
+            }
+            if (probe.realShowCount > 0) {
+                add("实景×${probe.realShowCount}(${probe.lastRealWidth}×${probe.lastRealHeight})")
+            }
+        }
+        val activeTag = when (probe.activeKind) {
+            "model" -> " · 3D显示中"
+            "real" -> " · 实景显示中"
+            else -> ""
+        }
+        return "路口图: ${parts.joinToString(" / ")}$activeTag"
+    }
+
     /** Public landmark WGS-84 fallback used when indoors with no live GPS fix. */
     val INDOOR_FALLBACK_WGS84 = NavPoint(lat = 32.0415, lng = 118.7841)
     const val INDOOR_FALLBACK_LABEL = "南京新街口（室内默认起点）"

@@ -243,7 +243,7 @@ class AmapNavRouteVisualsTest {
         assertTrue("Facing South should shift camera target South of car", southCam.lat < carLat)
         assertEquals(carLng, southCam.lng, 1e-5)
         val distM = BaiduMappers.haversine(carLat, carLng, southCam.lat, southCam.lng)
-        assertTrue("Lookahead at z=18.2 should be ~80-130m, was $distM", distM in 70.0..140.0)
+        assertTrue("Lookahead at z=18.2, 58deg should be ~140-185m, was $distM", distM in 140.0..185.0)
     }
 
     @Test
@@ -298,5 +298,97 @@ class AmapNavRouteVisualsTest {
         assertEquals(0f, distFromNorth, 0.5f)
         // Delayed 3D tilt should be well below linear midpoint (22.5 deg) at t=0.5
         assertTrue("Expected delayed tilt < 20 deg at t=0.5, was ${mid.tilt}", mid.tilt < 20f)
+    }
+
+    @Test
+    fun `drivingLookaheadScaleForTilt preserves 45deg baseline and defaults to 58deg`() {
+        assertEquals(58f, AmapNavRouteVisuals.DEFAULT_DRIVING_TILT_DEG, 1e-4f)
+        assertEquals(1.0, AmapNavRouteVisuals.drivingLookaheadScaleForTilt(0f), 1e-4)
+        assertEquals(1.32, AmapNavRouteVisuals.drivingLookaheadScaleForTilt(45f), 1e-4)
+
+        val scale58 = AmapNavRouteVisuals.drivingLookaheadScaleForTilt(58f)
+        assertEquals(scale58, AmapNavRouteVisuals.drivingLookaheadScaleForTilt(Float.NaN), 1e-4)
+        val scale62 = AmapNavRouteVisuals.drivingLookaheadScaleForTilt(62f)
+        val scaleClamp = AmapNavRouteVisuals.drivingLookaheadScaleForTilt(85f)
+        val scale68 = AmapNavRouteVisuals.drivingLookaheadScaleForTilt(68f)
+        assertTrue("58deg scale should exceed 45deg baseline, was $scale58", scale58 in 1.60..1.75)
+        assertTrue("62deg scale should exceed 58deg, was $scale62", scale62 > scale58 && scale62 < 2.0)
+        assertEquals(scale68, scaleClamp, 1e-4)
+
+        val carLat = 32.1000
+        val carLng = 118.9000
+        val cam45 = AmapNavRouteVisuals.computeDrivingCameraTarget(carLat, carLng, 18.2f, 0f, 900f, tiltDeg = 45f)
+        val cam58 = AmapNavRouteVisuals.computeDrivingCameraTarget(carLat, carLng, 18.2f, 0f, 900f, tiltDeg = 58f)
+        val camDefault = AmapNavRouteVisuals.computeDrivingCameraTarget(carLat, carLng, 18.2f, 0f, 900f)
+        val cam62 = AmapNavRouteVisuals.computeDrivingCameraTarget(carLat, carLng, 18.2f, 0f, 900f, tiltDeg = 62f)
+        assertEquals(cam58.lat, camDefault.lat, 1e-9)
+        assertTrue("58deg pitch should shift lookahead target further North than 45deg", cam58.lat > cam45.lat)
+        assertTrue("Steeper 62deg pitch should shift lookahead target further North", cam62.lat > cam58.lat)
+    }
+
+    @Test
+    fun `drivingLookaheadOffsetDp anchors car near lower fifth on portrait and protects short screens`() {
+        // Standard 900 dp portrait phone -> ~261 dp (~21.5% from bottom, clearing ETA bar)
+        assertEquals(261f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(900f), 1e-2f)
+        // Tall 940 dp flagship -> ~272.6 dp; ultra-tall capped at 275 dp
+        assertEquals(272.6f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(940f), 0.1f)
+        assertEquals(275f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(1_100f), 1e-2f)
+        // Compact 760 dp phone -> capped by safe bottom reserve (760 * 0.5 - 185 = 195 dp)
+        assertEquals(195f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(760f), 1e-2f)
+        // Landscape 412 dp phone -> safely clamped to 48 dp minimum floor so compass clears ETA bar
+        assertEquals(48f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(412f), 1e-2f)
+        // Invalid height falls back to 800 dp safe value (215 dp)
+        assertEquals(215f, AmapNavRouteVisuals.drivingLookaheadOffsetDp(Float.NaN), 1e-2f)
+    }
+
+    @Test
+    fun `toAmapScreenMarkerAngle matches AMap billboard CCW convention across all quadrants`() {
+        // Driving East (90 deg) with follow camera facing East (90 deg):
+        // - Car puck points straight UP on screen -> 0 deg
+        // - True-North compass ring rotates 90 deg CCW so '北' sits at 9 o'clock and '东' sits at 12 o'clock
+        assertEquals(0f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(90f, 90f), 1e-3f)
+        assertEquals(90f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, 90f), 1e-3f)
+
+        // Driving South (180 deg) with camera facing South (180 deg): '北' at 6 o'clock (180 deg)
+        assertEquals(0f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(180f, 180f), 1e-3f)
+        assertEquals(180f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, 180f), 1e-3f)
+
+        // Driving West (270 deg) with camera facing West (270 deg): '北' at 3 o'clock (270 deg CCW)
+        assertEquals(0f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(270f, 270f), 1e-3f)
+        assertEquals(270f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, 270f), 1e-3f)
+
+        // 2D North-up Overview (camera = 0 deg) while car heads East (90 deg): arrow points right (270 deg CCW)
+        assertEquals(270f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(90f, 0f), 1e-3f)
+        assertEquals(0f, AmapNavRouteVisuals.toAmapScreenMarkerAngle(Float.NaN, 90f), 1e-3f)
+    }
+
+    @Test
+    fun `interpolateDrivingPose glides position linearly and wraps heading via shortest arc`() {
+        val from = AmapNavRouteVisuals.DrivingPoseSample(32.1000, 118.9000, 350f)
+        val to = AmapNavRouteVisuals.DrivingPoseSample(32.1002, 118.9004, 10f)
+
+        val mid = AmapNavRouteVisuals.interpolateDrivingPose(from, to, 0.5f)
+        assertEquals(32.1001, mid.lat, 1e-7)
+        assertEquals(118.9002, mid.lng, 1e-7)
+        val distFromNorth = minOf(mid.bearing, 360f - mid.bearing)
+        assertEquals(0f, distFromNorth, 0.1f)
+
+        // Clamped outside [0, 1]
+        assertEquals(from.lat, AmapNavRouteVisuals.interpolateDrivingPose(from, to, -0.5f).lat, 1e-7)
+        assertEquals(to.lat, AmapNavRouteVisuals.interpolateDrivingPose(from, to, 1.5f).lat, 1e-7)
+    }
+
+    @Test
+    fun `resolveDrivingInterpDurationMs cushions 1Hz ticks and snaps on teleports`() {
+        // First interval unknown -> default 1080 ms cushion
+        assertEquals(1_080L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(0L, 22.0))
+        // Normal 1 Hz GPS / emulator tick -> 1000 + 80 ms cushion
+        assertEquals(1_080L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(1_000L, 22.2))
+        // Fast burst clamped to min 720 ms; slow tick clamped to max 1250 ms
+        assertEquals(720L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(300L, 12.0))
+        assertEquals(1_250L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(2_500L, 40.0))
+        // Reroute / teleport jump (> 180 m) or invalid distance -> snap (0 ms)
+        assertEquals(0L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(1_000L, 250.0))
+        assertEquals(0L, AmapNavRouteVisuals.resolveDrivingInterpDurationMs(1_000L, Double.NaN))
     }
 }

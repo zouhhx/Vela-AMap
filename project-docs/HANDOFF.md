@@ -1,8 +1,8 @@
 # HANDOFF.md — Vela AMap 开发交接基线
 
-> 版本：`1.3.4`（`versionCode 51`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
-> 最后更新：**2026-12-26**
-> 代码基线：`main`（Tag `v1.3.4`，在 `v1.3.3` `75aeec4` 基础上完成 M28 `CE-017` 导航顶部一体化引导卡扁平紧凑化移植：单行横向恒定 `56dp` 转向层 + `REGULAR`/`COMPACT` 两档自适应、`56dp` 嵌入车道托盘、`48dp` 嵌入提醒条、三层全开 `161dp`、`20dp` 外圆角与三层退场内容缓存防闪塌，保留高德全量业务数据源与警示逻辑；单测通过并经用户真机装包确认满意；GitHub Release `v1.3.4` 托管 `Vela-AMap-v1.3.4-public.apk`，历史 `v1.0.0` ～ `v1.3.3` 永久保留）
+> 版本：`1.3.5`（`versionCode 52`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
+> 最后更新：**2026-12-28**
+> 代码基线：`main`（Tag `v1.3.5`，在 `v1.3.4` `00d523d` 基础上完成 M29 无头导航 3D 视角与跟车丝滑度升级：正式默认倾角升至 `58°` 并配倾角自适应前视缩放、车标落点下移至距底约 `21%–22%` 释放前方道路视野（带小屏/横屏防压底保护）、导航车标与指南针环改为屏幕朝向正圆 `.setFlat(false)` 消除 `58°` 椭圆压扁、以 VSync 帧锁插值替换 1 Hz `320ms animateCamera` 消除顿挫与车标抖动、修复长生命周期 VSync 循环捕获过期倾角/视角高度参数问题，并新增脱敏 `[AMAP_CROSS]` 路口图探针与 Debug 模拟 `45°/58°/62°` 倾角对照；以上均经用户装包在真机模拟导航验证满意；GitHub Release `v1.3.5` 托管 `Vela-AMap-v1.3.5-public.apk`，历史 `v1.0.0` ～ `v1.3.4` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -18,12 +18,12 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.4`（正式版 `1.3.4 / 51`，含 M28 `CE-017` 导航顶部紧凑引导卡扁平化与三层退场防闪塌）；GitHub Release `v1.3.4` 托管 `Vela-AMap-v1.3.4-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1`、`v1.3.2`、`v1.3.3` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.5`（正式版 `1.3.5 / 52`，含 M29 导航默认 `58°` 倾角、车标距底约 `21%–22%` 落点、车标/罗盘正圆抗畸变、VSync 帧锁行进插值与脱敏 `[AMAP_CROSS]` 探针）；GitHub Release `v1.3.5` 托管 `Vela-AMap-v1.3.5-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1`、`v1.3.2`、`v1.3.3`、`v1.3.4` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
-| JVM 单测 | `testDebugUnitTest`：**430 / 428 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**420 / 418 passed / 2 skipped / 0 failures** |
+| JVM 单测 | `testDebugUnitTest`：**437 / 435 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**426 / 424 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
-| 最近真机验收 | 2026-12-26（用户确认）：M28 导航顶部一体化紧凑引导卡扁平化与三层退场防闪塌（`CE-017`）装包真机确认满意；2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
+| 最近真机验收 | 2026-12-28（用户确认）：M29 导航默认 `58°` 倾角、车标距底约 `21%–22%` 落点、正圆车标/罗盘抗畸变、VSync 帧锁行进插值与模拟导航连续进出/`45°↔58°` 切换稳定保持均经真机模拟导航验收满意，且实测确认个人 Key 可稳定收到 `showCross`（`500×320` 实景路口图）与 `showModeCross`（`3KB` 3D 路口数据）回调；2026-12-26（用户确认）：M28 导航顶部一体化紧凑引导卡扁平化与三层退场防闪塌（`CE-017`）装包真机确认满意；2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
 
 ---
 
@@ -34,7 +34,7 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 ### P0 — 室内真机即可复测（尚未完整复测项，【未验证】）
 
 1. **进导航初始朝向与路线箭头**（`51256d0`）：原地静止（`0 km/h`）进导航时相机与 3D 车标是否立刻朝向规划路线切线方向，不被 GPS `0°`/漂移带偏，且路况色带白箭头朝行驶前方；
-2. **导航「总览 ↔ 跟随 / 回正」与 3D 前瞻偏移**（`51256d0`）：总览切入/退出是否丝滑无乱甩、无中途整屏空白；低/自动/高视角下车标是否稳定位于下方约 70% 且不被底部卡片遮挡；
+2. **导航「总览 ↔ 跟随 / 回正」与 3D 前瞻偏移**（`51256d0` + M29）：`58°` 倾角、距底约 `21%–22%` 落点、正圆车标/罗盘与 VSync 丝滑跟车已在模拟导航验收通过；总览切入/退出滑行与单指拖图后「回正」/ 6s 自动回正及真实道路跟车平滑度待补测；
 3. **模拟/实路导航端到端复测**（`e52e549` / `a2b438f` / M14）：确认精简播报中途连播不被 1 Hz 距离刷新取消、「左转」多音字停顿与第三声读音改善听感、原生语音无双播、三向车道 `FORK_BOTH` 宽画布比例协调（复合车道 `frontLane` 单分支高亮已于 2026-12-20 经用户真机确认通过）；
 4. **冷启动小地图显现、短途预览与深色/浅色底图切换**：冷启动首屏小地图速度与 5 km 内短途预览（`AMAP-MAP-02` 剩余项；M13 预览交互/过路费/横滑已于 2026-12-17 真机通过）；深色模式退出导航（`velora:6 → velora_dark`）与 `MapChrome` 快捷菜单跨模式切回极简自定义均无标准底图闪现；
 5. **基础继承项回归**：零百加速及 Debug 演示页（`NavAlertDemoActivity` / `CruiseDemoActivity`）无回归；
@@ -57,7 +57,7 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
    - **双回调清空车道/双播语音/双触发算路**：忽略废弃三参 `showLaneInfo(AMapLaneInfo[], byte[], byte[])`、单参 `onGetNavigationText(String)` 与旧版 `onCalculateRouteSuccess(int[])` / `onCalculateRouteFailure(int)`（仅消费 `AMapCalcRouteResult` 重载，且导航重算对齐引擎 `naviPath`）；
    - **C++ 跨模式重载冲掉自定义样式**：`effectiveEngineMapType != next.customMapType` 切回自定义样式必须走「冻帧遮罩 + 两阶段（`prepareModeSwitch` → `180ms` → `applyCustomStyleOnly` → `70ms`）」；
    - **`Polyline` 纹理朝向**：纵轴 `y = 0`（顶部）朝行驶前方，白箭头必须朝上绘；
-   - **`Marker.setRotateAngle` 方向**：逆时针角度，必须经 `toAmapMarkerRotateAngle(bearing)` 转换；
+   - **`Marker.setRotateAngle` 方向**：逆时针角度；贴地 Marker 经 `toAmapMarkerRotateAngle(bearing)` 转换，导航屏幕朝向正圆 Marker（`.setFlat(false)`）须经 `toAmapScreenMarkerAngle(worldBearing, cameraBearing)` 转换；
    - **`RENDERMODE_WHEN_DIRTY` 瓦片/样式不重绘**：切回 `WHEN_DIRTY` 或写入样式后必须补 `aMap.runOnDrawFrame()`；
    - **路线预览单次 `status == 1` 假就绪**：须经 `moveCamera` 直跳 + 短暂连续渲染 + 连续 2 次 `status == 1` 确认（3.2s 超时兜底 + 尾批脉冲）。
 5. **Debug 单测隔离**：引用 Debug 类的单测一律放 `app/src/testDebug/`，不得放进 `app/src/test/`。

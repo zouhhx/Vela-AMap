@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
+> 版本基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -38,7 +38,8 @@
 | M25 | `5b3e64c`（Tag `v1.3.1`） | 2026-12-23 | 发布 `1.3.1 / 48` 修复版本（含 `dcbf394` / `df5ff1b`）：`BroadcastMode` 防静默抑制加固、三处零坐标脱敏诊断探针（`[AMAP_STRUCT]` / `[AMAP_CRUISE_PROBE]` / 原始 `[AMAP_CRUISE]`）、`CE-011` 离布局后台动画/定时器停转与根部低频导航投影订阅修复、`CE-013` 巡航主页下方空间分档优化与车道尺寸/箭头占比调整，以及注释/诊断头/文档事实校准 | 【字节码 + 双端单测 + Release 校验确认】（真机/实车【未验证】） |
 | M26 | `7d18024`（Tag `v1.3.2`） | 2026-12-24 | 发布 `1.3.2 / 49` 修复版本：修复 `CE-014`（精简播报 `1000/500/200/50 m` 四档实距取整、`CompactTtsDispatcher` 防打断与到达自动退出闭环、`MimoTtsPrompt` 生僻地名整词引导并保留「转入」第三声提示、原生 `(pinyin)` 声调提取透传）与 `CE-015`（`NavWakeLockGuard` 导航态有限时长 `PARTIAL_WAKE_LOCK` 且到达窗不提前释放、巡航绝不持锁，`TtsPlayer` `prepare()` 前设导航 `AudioAttributes`、`TRANSIENT_MAY_DUCK` 焦点 `finally` 归还、`IOException` 250ms 快重试） | 【字节码 + 双端单测 + Release 校验确认】（实车听感与真机锁屏【未验证】） |
 | M27 | `75aeec4`（Tag `v1.3.3`） | 2026-12-25 | 发布 `1.3.3 / 50` 实车深查修复版：基于 2026-12-25 实车日志与高德 SDK `11.3.100` 字节码/`.so` 反汇编独立复核，修复巡航 `AimlessFacilitySource` 双回调枚举空间碰撞并支持区间起终点 `25/26` 接近胶囊、修复导航 `SinkRouteObserver` 算路成功/失败双回调重复解析并在重算时对齐引擎 `naviPath`、补齐零坐标限流绑路/平行路/通知观测日志（`[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`）并校准全量能力边界文档 | 【字节码 + `.so` 反汇编 + 双端单测 + Release 校验确认】（实车深度路测【未验证】） |
-| M28 | Tag `v1.3.4` | 2026-12-26 | 发布 `1.3.4 / 51` 正式修复版：原样移植百度 `2a0b40d` 定稿的 `CE-017` 导航顶部一体化引导卡扁平紧凑化方案（转向层单行横向恒定 `56dp` + `REGULAR`/`COMPACT` 两档自适应、车道托盘 `56dp`、测速提醒条 `48dp`、三层全开 `161dp`、外圆角 `20dp` 与三层退场内容缓存防闪塌），保留高德全量业务数据源与警示逻辑，补齐高德提醒组合单测并经用户真机装包确认满意 | 【双端单测 + Release 校验 + 真机确认（2026-12-26 用户确认）】 |
+| M28 | `00d523d`（Tag `v1.3.4`） | 2026-12-26 | 发布 `1.3.4 / 51` 正式修复版：原样移植百度 `2a0b40d` 定稿的 `CE-017` 导航顶部一体化引导卡扁平紧凑化方案（转向层单行横向恒定 `56dp` + `REGULAR`/`COMPACT` 两档自适应、车道托盘 `56dp`、测速提醒条 `48dp`、三层全开 `161dp`、外圆角 `20dp` 与三层退场内容缓存防闪塌），保留高德全量业务数据源与警示逻辑，补齐高德提醒组合单测并经用户真机装包确认满意 | 【双端单测 + Release 校验 + 真机确认（2026-12-26 用户确认）】 |
+| M29 | Tag `v1.3.5` | 2026-12-28 | 发布 `1.3.5 / 52` 正式版：基于高德 SDK `11.3.100` 近景 3D 车道能力深查（实锤标准 SD 底图无公开 3D 车道级绘制），落地阶段 A 导航视角与丝滑度全面升级——正式默认倾角升至 `58°` + 车标落点下移至距底约 `21%–22%`（附小屏/横屏防压底保护）、导航车标与罗盘改屏幕朝向 `.setFlat(false)` 正圆抗畸变、以 VSync 帧锁插值替换 1 Hz `320ms animateCamera` 消除顿挫与车标抖动、修复长生命周期 VSync 循环捕获过期倾角/视角高度参数问题，并新增脱敏 `[AMAP_CROSS]` 路口图探针（真机证实个人 Key 可稳定接收 `500×320` 实景图与 `3KB` 3D 路口数据） | 【字节码 + 双端单测 + Release 校验 + 模拟导航真机确认（2026-12-28 用户确认）】 |
 
 ---
 
@@ -299,3 +300,16 @@
   - 【单测确认】`testDebugUnitTest` **430 / 428 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **420 / 418 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1`（`debuggable=false`、SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`、Manifest 边界通过）全部通过；
   - 【真机确认（2026-12-26 用户确认）】装包实机验证顶部紧凑引导卡排布、比例与退场动画效果满意。
+
+### 2.25 M29：`1.3.5` 正式版发布（阶段 A：默认 `58°` 3D 视角、车标距底约 `21%–22%` 落点、正圆车标/罗盘、VSync 帧锁行进插值与路口图探针，Tag `v1.3.5`，2026-12-28）
+- **背景**：对标近景 3D 车道视觉做独立 SDK `11.3.100` 字节码/`.so` 核查，确认标准公开 SD 底图无法开启高德封闭车企级 3D 车道级导航（`lane_navi` / `LNDS` / `sdplus`），转而执行阶段 A：实测更强立体感的 `58°` 倾角、下移车标释放前方视野，并实锤个人免费 Key 是否下发 `showCross`/`showModeCross` 路口放大图回调。过程中经用户真机模拟导航反馈，额外定位并修复了两处影响真实 GPS 导航的根因缺陷：① 贴地车标/罗盘（`.setFlat(true)`）在 `58°` 下纵向压缩至 `0.53×` 椭圆变形；② 1 Hz `0ms` 车标瞬移与 `320ms` 缓入缓出 `animateCamera` 相位撕裂外加 `680ms` 秒末停顿，导致每秒顿挫与车标高频抖动；随后复测又精准定位并修复了长生命周期 VSync 循环捕获过期 `navDrivingTiltDeg`/`navCameraHeight` 导致的切换 `440ms` 后弹回与进出交替 Bug。
+- **实际改动**：
+  - **正式默认 `58°` 倾角与距底约 `21%–22%` 车标落点**（`AmapNavRouteVisuals.kt`、`MapScreen.kt`、`AmapEmulatorConfig.kt`）：`DEFAULT_DRIVING_TILT_DEG` 与 `NAV_DRIVING_TILT_DEG` 升至 `58f`（模拟导航默认同步对齐 `58`），新增 `drivingLookaheadScaleForTilt(tiltDeg)`（保留 `45° = 1.32`、`0° = 1.0` 基准并按正割平滑扩展至 `68°`）与 `drivingLookaheadOffsetDp(viewportHeightDp)`（标准 `840–940dp` 竖屏使车标落于屏幕从上往下 `~78%–79%` / 距底 `~21%–22%`，罗盘下缘距底部 ETA 条留约 `18–29dp` 净空；紧凑屏与横屏按 `height * 0.5 - 185` 与 `48dp` 下限自动防压底）；
+  - **屏幕朝向正圆车标/罗盘抗倾角畸变**（`AmapNavRouteVisuals.kt`、`MapScreen.kt`）：导航态 `markerHolder` 与 `compassMarkerHolder` 改 `.setFlat(false)`，按高德 `MovingPointOverlay` 字节码公式封装 `toAmapScreenMarkerAngle(worldBearing, cameraBearing)`，在 VSync 行进帧、过场滑行与手动旋转回调实时同步方向，在 `45°/58°/62°` 下均保持 100% 正圆且指北方位不变；
+  - **VSync 帧锁行进插值与参数实时更新**（`AmapNavRouteVisuals.kt`、`MapScreen.kt`）：新增 `DrivingPoseSample`、`interpolateDrivingPose`（位置线性 + 航向最短弧）、`resolveDrivingInterpDurationMs`（实测 1 Hz 间隔加 `80ms` 缓冲平滑衔接，偏航/瞬移 `>180m` 或 `reducedMotion` 立即贴齐）；用单循环 `withFrameNanos` 同帧推进相机 `moveCamera`、车标/罗盘与已走置灰 `setShownRange`，并由 `shouldUseContinuousMapRender(..., drivingInterpolating)` 仅在行进插值期维持 120 FPS，停车/暂停即回 `WHEN_DIRTY`；为 `navDrivingTiltDeg` 与 `navCameraHeight` 补齐 `rememberUpdatedState`，并将 `glideCameraTo` 升级为 `endPoseProvider` 动态跟踪移动车标；
+  - **脱敏路口图探针与 Debug 倾角对照面板**（`AmapNavSource.kt`、`AmapEmulatorNavActivity.kt`、`AmapEmulatorConfig.kt`）：接入 `showCross`/`hideCross`/`showModeCross`/`hideModeCross` 零坐标 `[AMAP_CROSS]` 脱敏探针与 `crossProbe: StateFlow<CrossProbeSnapshot>`，Debug 模拟面板新增 `45°/58°/62°` 倾角与视角高度即时切换及实时路口图计数行（为后续可选阶段 B 实景路口浮卡完成前置验证）；
+  - **单测、版本与发布同步**：扩展 `AmapNavRouteVisualsTest`、`AmapNavSourcePolicyTest`、`MapExpandPolicyTest`、`AmapEmulatorConfigTest`；`app/build.gradle` 升至 `1.3.5 / 52`；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.5-public.apk`（`debuggable=false`，`142,720,285` 字节 / `136.11 MiB`，SHA-256 `8F833C14912C323315E4D9DB7DCEE8D9EF276EF9FC9ABE75C210B96CB08D12F3`），按 `D-13`/`D-14` 打独立 Tag `v1.3.5` 并新建独立 GitHub Release `v1.3.5`（Latest），历史 `v1.0.0` ～ `v1.3.4` 永久保留。
+- **验证状态**：
+  - 【字节码 + 单测确认】`testDebugUnitTest` **437 / 435 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **426 / 424 passed / 2 skipped / 0 failures**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1` 全部通过；
+  - 【真机确认（模拟导航，2026-12-28 用户确认）】装包实机验证 `58°` 正圆车标/罗盘、车标距底约 `21%–22%` 视野、VSync 行进丝滑度、连续进出与 `45°↔58°` 切换稳定保持均满意，并实锤个人 Key 触发 `路口图: 3D×1(3KB) / 实景×3(500×320)`；真实道路 GPS 实车跟车体验仍待实车验证（`AMAP-NAV-04`）。

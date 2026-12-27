@@ -93,6 +93,21 @@ class AmapNavSource : NavSource {
         val valid: Boolean = false,
     )
 
+    /**
+     * Redacted Stage-A probe telemetry for AMap junction enlarged-view callbacks
+     * (`showModeCross` / `showCross`). Carries zero coordinates and zero road names.
+     */
+    data class CrossProbeSnapshot(
+        val activeKind: String = "none",
+        val modelShowCount: Int = 0,
+        val realShowCount: Int = 0,
+        val lastModelBytes: Int = 0,
+        val lastRealWidth: Int = 0,
+        val lastRealHeight: Int = 0,
+        val lastRealFormat: Int = -1,
+        val lastEvent: String = "none",
+    )
+
     private val _state = MutableStateFlow(NavUiState())
     override val state: StateFlow<NavUiState> = _state.asStateFlow()
 
@@ -125,6 +140,10 @@ class AmapNavSource : NavSource {
     /** Navigation-time interval speed measurement snapshot supplied by AMapNavi. */
     private val _navInterval = MutableStateFlow(CruiseEnforcementSnapshot())
     val navInterval: StateFlow<CruiseEnforcementSnapshot> = _navInterval.asStateFlow()
+
+    /** Redacted junction enlarged-view (`showModeCross` / `showCross`) diagnostic probe state. */
+    private val _crossProbe = MutableStateFlow(CrossProbeSnapshot())
+    val crossProbe: StateFlow<CrossProbeSnapshot> = _crossProbe.asStateFlow()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -546,6 +565,7 @@ class AmapNavSource : NavSource {
             }
             _active.value = true
             _navInterval.value = CruiseEnforcementSnapshot()
+            _crossProbe.value = CrossProbeSnapshot()
             _state.update {
                 it.copy(
                     navState = NavState.TURN,
@@ -709,6 +729,7 @@ class AmapNavSource : NavSource {
         _active.value = false
         _carPose.value = NavCarPose()
         _navInterval.value = CruiseEnforcementSnapshot()
+        _crossProbe.value = CrossProbeSnapshot()
         compactTtsDispatcher?.stopAll()
         nativeTtsDispatcher?.stopAll()
         runCatching { speaker?.stop() }
@@ -1338,10 +1359,86 @@ class AmapNavSource : NavSource {
         override fun onNextManeuverInfoUpdate(iconType: Int, iconBitmap: Bitmap?) = Unit
 
         override fun onServiceAreaUpdate(infoArray: Array<out AMapServiceAreaInfo>?) = Unit
-        override fun showCross(aMapNaviCross: AMapNaviCross?) = Unit
-        override fun hideCross() = Unit
-        override fun showModeCross(aMapModelCross: AMapModelCross?) = Unit
-        override fun hideModeCross() = Unit
+        override fun showCross(aMapNaviCross: AMapNaviCross?) {
+            val w = aMapNaviCross?.width ?: -1
+            val h = aMapNaviCross?.height ?: -1
+            val fmt = aMapNaviCross?.picFormat ?: -1
+            val hasBmp = aMapNaviCross?.bitmap != null
+            if (!guideActive) {
+                logCruiseProbeIfAimless("cross", "real w=$w h=$h fmt=$fmt bmp=$hasBmp")
+                return
+            }
+            NavTrace.log(
+                "AMAP_CROSS",
+                formatRealCrossTrace(
+                    width = w,
+                    height = h,
+                    picFormat = fmt,
+                    hasBitmap = hasBmp,
+                    step = lastCurStep,
+                    remainM = lastStepRetainDistanceM,
+                ),
+            )
+            _crossProbe.update { cur ->
+                cur.copy(
+                    activeKind = "real",
+                    realShowCount = cur.realShowCount + 1,
+                    lastRealWidth = w.coerceAtLeast(0),
+                    lastRealHeight = h.coerceAtLeast(0),
+                    lastRealFormat = fmt,
+                    lastEvent = "show:real",
+                )
+            }
+        }
+
+        override fun hideCross() {
+            if (!guideActive) return
+            NavTrace.log("AMAP_CROSS", "hide kind=real step=$lastCurStep remainM=$lastStepRetainDistanceM")
+            _crossProbe.update { cur ->
+                cur.copy(
+                    activeKind = if (cur.activeKind == "real") "none" else cur.activeKind,
+                    lastEvent = "hide:real",
+                )
+            }
+        }
+
+        override fun showModeCross(aMapModelCross: AMapModelCross?) {
+            val buf = aMapModelCross?.picBuf1
+            val bytes = buf?.size ?: -1
+            val hdr = extractHeaderHex(buf)
+            if (!guideActive) {
+                logCruiseProbeIfAimless("cross", "model bytes=$bytes hdr=$hdr")
+                return
+            }
+            NavTrace.log(
+                "AMAP_CROSS",
+                formatModelCrossTrace(
+                    bytes = bytes,
+                    headerHex = hdr,
+                    step = lastCurStep,
+                    remainM = lastStepRetainDistanceM,
+                ),
+            )
+            _crossProbe.update { cur ->
+                cur.copy(
+                    activeKind = "model",
+                    modelShowCount = cur.modelShowCount + 1,
+                    lastModelBytes = bytes.coerceAtLeast(0),
+                    lastEvent = "show:model",
+                )
+            }
+        }
+
+        override fun hideModeCross() {
+            if (!guideActive) return
+            NavTrace.log("AMAP_CROSS", "hide kind=model step=$lastCurStep remainM=$lastStepRetainDistanceM")
+            _crossProbe.update { cur ->
+                cur.copy(
+                    activeKind = if (cur.activeKind == "model") "none" else cur.activeKind,
+                    lastEvent = "hide:model",
+                )
+            }
+        }
 
         // AMap SDK 11.3.100 (`SinkGuideObserver.b(LaneInfo)`) ALWAYS dispatches
         // `showLaneInfo(AMapLaneInfo)` FIRST (with full `laneCount` / `backgroundLane` /
@@ -2059,6 +2156,34 @@ class AmapNavSource : NavSource {
                 else -> CruiseEnforcementSnapshot()
             }
         }
+
+        internal fun extractHeaderHex(buf: ByteArray?, maxBytes: Int = 4): String {
+            if (buf == null || buf.isEmpty() || maxBytes <= 0) return "none"
+            val count = minOf(buf.size, maxBytes)
+            val sb = StringBuilder(count * 2)
+            for (i in 0 until count) {
+                val v = buf[i].toInt() and 0xFF
+                sb.append("0123456789abcdef"[v ushr 4])
+                sb.append("0123456789abcdef"[v and 0x0F])
+            }
+            return sb.toString()
+        }
+
+        internal fun formatModelCrossTrace(
+            bytes: Int,
+            headerHex: String,
+            step: Int,
+            remainM: Int,
+        ): String = "show kind=model bytes=$bytes hdr=$headerHex step=$step remainM=$remainM"
+
+        internal fun formatRealCrossTrace(
+            width: Int,
+            height: Int,
+            picFormat: Int,
+            hasBitmap: Boolean,
+            step: Int,
+            remainM: Int,
+        ): String = "show kind=real w=$width h=$height fmt=$picFormat bmp=$hasBitmap step=$step remainM=$remainM"
 
         private fun haversineMeters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
             val r = 6_371_000.0

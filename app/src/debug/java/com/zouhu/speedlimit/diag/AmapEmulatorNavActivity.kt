@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.zouhu.speedlimit.data.map.amap.AmapSdk
 import com.zouhu.speedlimit.data.nav.AmapNavSource
+import com.zouhu.speedlimit.data.nav.NavCameraConfig
 import com.zouhu.speedlimit.data.nav.NavTrace
 import com.zouhu.speedlimit.data.settings.AppSettings
 import com.zouhu.speedlimit.data.tts.TtsPlayer
@@ -158,6 +159,10 @@ private fun AmapEmulatorNavScreen(
     }
 
     var speedKmh by rememberSaveable { mutableIntStateOf(AmapEmulatorConfig.DEFAULT_SPEED_KMH) }
+    var drivingTiltDeg by rememberSaveable { mutableIntStateOf(AmapEmulatorConfig.DEFAULT_TILT_DEG) }
+    var emulatorCameraHeight by rememberSaveable(settings.navCameraHeight) {
+        mutableStateOf(settings.navCameraHeight)
+    }
     var showSearch by remember { mutableStateOf(false) }
     var planningPresetId by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -204,6 +209,7 @@ private fun AmapEmulatorNavScreen(
     val navCarPose by navSource.carPose.collectAsStateWithLifecycle()
     val navMapOverlay by navSource.mapOverlay.collectAsStateWithLifecycle()
     val navInterval by navSource.navInterval.collectAsStateWithLifecycle()
+    val crossProbe by navSource.crossProbe.collectAsStateWithLifecycle()
     val sceneRevision by navSource.sceneRevision.collectAsStateWithLifecycle()
 
     val systemDark = isSystemInDarkTheme()
@@ -328,7 +334,8 @@ private fun AmapEmulatorNavScreen(
                         resetKey = sceneRevision,
                         navActive = true,
                         navFullView = nav.fullView,
-                        navCameraHeight = settings.navCameraHeight,
+                        navCameraHeight = emulatorCameraHeight,
+                        navDrivingTiltDeg = drivingTiltDeg.toFloat(),
                         navCarPose = navCarPose,
                         navMapOverlay = navMapOverlay,
                         darkMap = resolvedTheme.mapDark,
@@ -352,6 +359,9 @@ private fun AmapEmulatorNavScreen(
                         )
                         EmulatorLiveControlOverlay(
                             speedKmh = speedKmh,
+                            drivingTiltDeg = drivingTiltDeg,
+                            cameraHeightMode = emulatorCameraHeight,
+                            crossProbe = crossProbe,
                             paused = paused,
                             expanded = controlsExpanded,
                             onToggleExpand = { controlsExpanded = !controlsExpanded },
@@ -359,6 +369,16 @@ private fun AmapEmulatorNavScreen(
                                 val clamped = AmapEmulatorConfig.clampSpeed(nextSpeed)
                                 speedKmh = clamped
                                 navSource.setEmulatorSpeed(clamped)
+                            },
+                            onSelectTilt = { nextTilt ->
+                                val clamped = AmapEmulatorConfig.clampTilt(nextTilt)
+                                drivingTiltDeg = clamped
+                                NavTrace.log("AMAP_EMU", "tilt=$clamped camHeight=$emulatorCameraHeight")
+                            },
+                            onSelectCameraHeight = { nextHeight ->
+                                val normalized = NavCameraConfig.normalize(nextHeight)
+                                emulatorCameraHeight = normalized
+                                NavTrace.log("AMAP_EMU", "camHeight=$normalized tilt=$drivingTiltDeg")
                             },
                             onTogglePause = {
                                 val nextPaused = !paused
@@ -677,14 +697,25 @@ private fun EmulatorHubContent(
 @Composable
 private fun EmulatorLiveControlOverlay(
     speedKmh: Int,
+    drivingTiltDeg: Int,
+    cameraHeightMode: String,
+    crossProbe: AmapNavSource.CrossProbeSnapshot,
     paused: Boolean,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onSelectSpeed: (Int) -> Unit,
+    onSelectTilt: (Int) -> Unit,
+    onSelectCameraHeight: (String) -> Unit,
     onTogglePause: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalSlmColors.current
+    val crossHits = crossProbe.modelShowCount + crossProbe.realShowCount
+    val pillLabel = buildString {
+        append(if (paused) "模拟暂停" else "模拟 $speedKmh")
+        append(" · ${drivingTiltDeg}°")
+        if (crossHits > 0) append(" · 路口$crossHits")
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.End,
@@ -702,7 +733,7 @@ private fun EmulatorLiveControlOverlay(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (paused) "模拟暂停" else "模拟 $speedKmh",
+                text = pillLabel,
                 color = if (paused) colors.amber else colors.accent,
                 style = SlmTypeTokens.tabular.copy(
                     fontSize = 12.sp,
@@ -719,7 +750,7 @@ private fun EmulatorLiveControlOverlay(
                 modifier = Modifier
                     .slmFloatingCard(shape = SlmShapes.lg, strongBorder = true)
                     .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -756,6 +787,78 @@ private fun EmulatorLiveControlOverlay(
                         }
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AmapEmulatorConfig.TILT_PRESETS.forEach { tiltPreset ->
+                        val active = tiltPreset == drivingTiltDeg
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(SlmShapes.md)
+                                .background(if (active) colors.accentDim else colors.surface2)
+                                .border(
+                                    0.5.dp,
+                                    if (active) colors.accent else Color.Transparent,
+                                    SlmShapes.md,
+                                )
+                                .slmPressable(
+                                    onClickLabel = "设置俯仰角 ${tiltPreset}度",
+                                    onClick = { onSelectTilt(tiltPreset) },
+                                )
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "${tiltPreset}°",
+                                color = if (active) colors.accent else colors.text,
+                                style = SlmTypeTokens.tabular.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    NavCameraConfig.OPTIONS.forEach { opt ->
+                        val active = opt.id == cameraHeightMode
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(SlmShapes.md)
+                                .background(if (active) colors.accentDim else colors.surface2)
+                                .border(
+                                    0.5.dp,
+                                    if (active) colors.accent else Color.Transparent,
+                                    SlmShapes.md,
+                                )
+                                .slmPressable(
+                                    onClickLabel = "切换视角 ${opt.label}",
+                                    onClick = { onSelectCameraHeight(opt.id) },
+                                )
+                                .padding(horizontal = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = opt.label,
+                                color = if (active) colors.accent else colors.text,
+                                style = SlmTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = AmapEmulatorConfig.formatCrossProbeSummary(crossProbe),
+                    color = if (crossHits > 0) colors.accent else colors.muted,
+                    style = SlmTypography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
                 Box(
                     modifier = Modifier
                         .heightIn(min = 34.dp)

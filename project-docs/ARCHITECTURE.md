@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Vela AMap 真实技术架构
 
-> 基线：`1.3.4`（`versionCode 51`，2026-12-26 更新）。
+> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -73,7 +73,7 @@ AppGraph（单高德数据主链路）
 - **零 Offscreen 过渡**：`CruiseScreen` 的 `MapTransitionLayer` 以纯 GPU `translationX/Y` 移动 1:1 地图，配合 `MapFeatherCurtains`（背景色线性渐变遮罩，无全屏 `CompositingStrategy.Offscreen` FBO 拷贝）；Android 12+ 边缘模糊仅在主页静止态 `homeSettled` 淡入，且 `isMapEdgeReady` 恒返回 `true`，冷启动绝不阻塞在异步 `getMapScreenShot`。
 - **离布局常驻**：`CruiseLayer` 与 `MapChromeHost`（冷启动 `750ms` 空闲预热）在隐藏态均采用 `layout(0, 0) {}` + `clearAndSetSemantics {}` + `emptyFlow()`，并将 `visible`/`active` 透传至 `SpeedGauge`/`IntervalAvgCircle`/`TrafficLightCapsule` 停转后台无限动画与 250ms 倒计时循环（不清空行防收回首帧闪烁）；根部 `CruiseScreen` 仅订阅低频 `CruiseShellNavState(route, fullView)`，全量 1 Hz `NavUiState` 下沉至 `NavHud` 按需订阅，避免首次展开或收起出现 Frame-0 冷组合卡顿及隐藏态空转。
 - **事件驱动渲染模式**（`MapScreen.shouldUseContinuousMapRender` / `syncRenderMode`）：
-  - 仅在 `touchActive || cameraMoving`（交互/导航态）、`cameraAnimating`、`previewSettling`（预览瓦片加载）或 `styleSwitching`（两阶段样式切换）时切至 `RENDERMODE_CONTINUOUSLY` + `setRenderFps(120)`，解除高德默认 40 fps 手势 / 30 fps 滑行上限；
+  - 仅在 `touchActive || cameraMoving`（交互/导航态）、`cameraAnimating`、`previewSettling`（预览瓦片加载）、`styleSwitching`（两阶段样式切换）或 `navActive && drivingInterpolating`（导航行进 VSync 插值期）时切至 `RENDERMODE_CONTINUOUSLY` + `setRenderFps(120)`，解除高德默认 40 fps 手势 / 30 fps 滑行上限；
   - 静止后立刻切回 `RENDERMODE_WHEN_DIRTY` + `setRenderFps(-1)`，并补调 `aMap.runOnDrawFrame()` 唤醒刚下载完的远端瓦片。
 
 ### 3.2 底图样式解析与跨模式冻帧两阶段遮罩
@@ -92,11 +92,12 @@ AppGraph（单高德数据主链路）
 ### 3.3 自绘无头导航视觉与相机
 - **路况色带与已走置灰**：`AmapNavSource.extractRouteGeometry` 提取每段 `AMapNaviLink` 的坐标与 `trafficStatus`（5 档：未知蓝 / 畅通绿 / 缓行琥珀 / 拥堵红 / 严重深红），`MapScreen` 使用自绘朝上白箭头纹理 `navRouteStripBitmap`（`y = 0` 朝前）+ `PolylineOptions.setEraseTexture(true, navPassedRouteTexture)` + `setShownRange(passed, maxIdx)` 实时置灰已驶过路段。
 - **路口 3D 转向箭头**：`AmapNavRouteVisuals.extractTurnArrowPoints` 沿即将到来的转向点前后截取短折线（后 28m / 前 34m，500m 内显示），由 `AMap.addNavigateArrow` 绘制 3D 白色立面箭头。
-- **车标、指南针与 3D 建筑**：导航态显示 3D 方向车标（`toAmapMarkerRotateAngle` 逆时针转换）+ 正北平铺指南针环（`rotateAngle = 0f`），仅 3D 行车态（`navActive && !navFullView`）开启 `showBuildings(true)`。
-- **相机与总览滑行**：
+- **车标、指南针与 3D 建筑**：导航态显示屏幕朝向正圆 3D 方向车标（`.setFlat(false)` + `toAmapScreenMarkerAngle`）+ 正圆指南针环（在大倾角 `58°` 下不发生椭圆压缩，四向指北方位随相机实时旋转），仅 3D 行车态（`navActive && !navFullView`）开启 `showBuildings(true)`。
+- **相机、VSync 跟车插值与总览滑行**：
   - 进导航初始姿态取 `computeRouteBearingAt(points, 0f)`，静止（`< 3 km/h`）不被 GPS `0°` 或漂移带偏；
-  - 3D 行车态通过 `computeDrivingCameraTarget` 计算前瞻中心偏移（不再调用 `setPointToCenter`），使车标稳定位于屏幕下方约 70%；
-  - 「总览 ↔ 跟随 / 回正」由 `glideCameraTo` + `interpolateCameraGlide` 以 `520ms / 440ms` VSync 协程驱动，中心坐标按 `2^(-z)` 指数缩放耦合插值，消除高缩放直飞中途空白；单指拖图进入脱离态（`navDetached`），浮现「回正」按钮并配 `6s` 无操作自动回正。
+  - 3D 行车态默认倾角 **`58°`**（`DEFAULT_DRIVING_TILT_DEG = 58f`），通过 `computeDrivingCameraTarget` + `drivingLookaheadOffsetDp` + `drivingLookaheadScaleForTilt` 计算前瞻中心偏移（不再调用 `setPointToCenter`），使竖屏车标稳定落于距底约 **`21%–22%`**（罗盘环距底部 ETA 条保持约 `18–29dp` 净空，小屏/横屏自动收紧防压底）；
+  - 1 Hz 导航定位到达后，由单循环 `withFrameNanos` VSync 帧锁插值（`interpolateDrivingPose` + `resolveDrivingInterpDurationMs` 80ms 缓冲）在**同一显示帧内**同步推进相机 `moveCamera`、车标/罗盘位置与角度以及已走路线置灰 `setShownRange`，消除 1 Hz 顿挫与车标抖动，停车/暂停即回落 `WHEN_DIRTY`；并通过 `rememberUpdatedState` 保证运行中切换倾角或视角高度实时生效；
+  - 「总览 ↔ 跟随 / 回正」由 `glideCameraTo`（支持 `endPoseProvider` 动态跟踪移动车辆）+ `interpolateCameraGlide` 以 `520ms / 440ms` VSync 协程驱动，中心坐标按 `2^(-z)` 指数缩放耦合插值，消除高缩放直飞中途空白；单指拖图进入脱离态（`navDetached`），浮现「回正」按钮并配 `6s` 无操作自动回正。
 
 ### 3.4 搜索 V2 与路线预览双确认遮罩
 - **搜索链路**（`NavSearchScreen.kt`）：`GeocodeSearch` 仅定位就绪后异步反查当前城市一次（存 `cityRef` 不触发重搜闪烁）；打字联想 `450ms` 防抖 + `≥2` 字：有定位的通用分类词（`SearchRanking.isCategoryQuery` 为真，如「地铁站」「充电」「服务区」）直接走单次附近 `PoiSearchV2`（`SearchBound(center, 50km, true)` + `setDistanceSort(true)`，替换 Inputtips 不增加请求数且兼顾高速/郊区召回），其余词走单次 `Inputtips`；显式提交搜索（分类词同样优先附近范围）或 Inputtips 空结果回退走 `PoiSearchV2`（`ShowFields(CHILDREN | NAVI)`，支持最多 4 个子 POI 芯片与导航入口点 `poiNavi.enter`）；`SearchRanking` 对分类词剥离「附近/最近」前缀后按相关性档→地铁/公交模式匹配→子设施（地铁出入口/停车场，不误伤地库充电站）→距离排序，对具体地点前置地铁↔公交模式错配降权并做标点无关匹配与附属设施降权（含尾括号出入口）。

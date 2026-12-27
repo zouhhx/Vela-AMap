@@ -772,4 +772,28 @@ class AmapNavSourcePolicyTest {
         val parallelTrace = AmapNavSource.formatParallelRoadTrace(mainSideFlag = 1, elevatedFlag = 2, status = 1)
         assertEquals("mainSide=1 elevated=2 status=1", parallelTrace)
     }
+
+    @Test
+    fun `cross enlarged-view probe formatters stay redacted without coordinates or road names`() {
+        assertEquals("none", AmapNavSource.extractHeaderHex(null))
+        assertEquals("none", AmapNavSource.extractHeaderHex(byteArrayOf()))
+        assertEquals("504b0304", AmapNavSource.extractHeaderHex(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x7F)))
+        assertEquals("00ff", AmapNavSource.extractHeaderHex(byteArrayOf(0x00, 0xFF.toByte())))
+
+        assertEquals(
+            "show kind=model bytes=14320 hdr=504b0304 step=4 remainM=280",
+            AmapNavSource.formatModelCrossTrace(bytes = 14_320, headerHex = "504b0304", step = 4, remainM = 280),
+        )
+        assertEquals(
+            "show kind=real w=400 h=260 fmt=1 bmp=true step=5 remainM=190",
+            AmapNavSource.formatRealCrossTrace(
+                width = 400,
+                height = 260,
+                picFormat = 1,
+                hasBitmap = true,
+                step = 5,
+                remainM = 190,
+            ),
+        )
+    }
 }

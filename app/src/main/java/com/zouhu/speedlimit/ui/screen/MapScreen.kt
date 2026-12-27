@@ -182,9 +182,8 @@ private const val PREVIEW_TILE_PROBE_TIMEOUT_MS = 480L
 private const val PREVIEW_TILE_SETTLE_TIMEOUT_MS = 3_200L
 private const val PREVIEW_TILE_REQUIRED_CONFIRMATIONS = 2
 private const val NAV_DRAG_RECENTER_MS = 6_000L
-private const val NAV_DRIVING_TILT_DEG = 45f
+private const val NAV_DRIVING_TILT_DEG = AmapNavRouteVisuals.DEFAULT_DRIVING_TILT_DEG
 private const val NAV_AUTO_DEFAULT_ZOOM = 18.2f
-private const val NAV_CAMERA_ANIM_MS = 320L
 private const val NAV_OVERVIEW_GLIDE_MS = 520
 private const val NAV_RECENTER_GLIDE_MS = 440
 private val NavOverviewEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
@@ -257,9 +256,11 @@ internal fun shouldUseContinuousMapRender(
     navActive: Boolean,
     previewSettling: Boolean = false,
     styleSwitching: Boolean = false,
+    drivingInterpolating: Boolean = false,
 ): Boolean = cameraAnimating ||
     previewSettling ||
     styleSwitching ||
+    (navActive && drivingInterpolating) ||
     ((interactive || navActive) && (touchActive || cameraMoving))
 
 /**
@@ -308,6 +309,7 @@ fun MapLayer(
     navActive: Boolean = false,
     navFullView: Boolean = false,
     navCameraHeight: String = NavCameraConfig.MODE_AUTO,
+    navDrivingTiltDeg: Float = NAV_DRIVING_TILT_DEG,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
     navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     cameras: List<CameraInfo> = emptyList(),
@@ -423,6 +425,7 @@ fun MapLayer(
                 navActive = navActive,
                 navFullView = navFullView,
                 navCameraHeight = navCameraHeight,
+                navDrivingTiltDeg = navDrivingTiltDeg,
                 navCarPose = navCarPose,
                 navMapOverlay = navMapOverlay,
                 cameras = cameras,
@@ -582,6 +585,7 @@ private fun LiveAmapView(
     navActive: Boolean = false,
     navFullView: Boolean = false,
     navCameraHeight: String = NavCameraConfig.MODE_AUTO,
+    navDrivingTiltDeg: Float = NAV_DRIVING_TILT_DEG,
     navCarPose: AmapNavSource.NavCarPose = AmapNavSource.NavCarPose(),
     navMapOverlay: NavMapOverlayState = NavMapOverlayState(),
     cameras: List<CameraInfo> = emptyList(),
@@ -611,6 +615,8 @@ private fun LiveAmapView(
     val currentOnStyleCoverChange by rememberUpdatedState(onStyleCoverChange)
     val fullViewNow by rememberUpdatedState(navFullView)
     val navActiveNow by rememberUpdatedState(navActive)
+    val navCameraHeightNow by rememberUpdatedState(navCameraHeight)
+    val navDrivingTiltDegNow by rememberUpdatedState(navDrivingTiltDeg)
     val interactiveNow by rememberUpdatedState(interactive)
     val detailNow by rememberUpdatedState(detail)
     val landscapeNow by rememberUpdatedState(landscape)
@@ -689,6 +695,7 @@ private fun LiveAmapView(
     val previewSettling = remember { AtomicBoolean(false) }
     val styleSwitching = remember { AtomicBoolean(false) }
     val navCameraTransitioning = remember { AtomicBoolean(false) }
+    val drivingInterpolating = remember { AtomicBoolean(false) }
     val continuousRenderActive = remember { AtomicBoolean(false) }
     val revealedPreviewSession = remember { intArrayOf(-1) }
     val navDetachedFlag = remember { booleanArrayOf(false) }
@@ -698,7 +705,18 @@ private fun LiveAmapView(
     val lastAppliedNavActive = remember { booleanArrayOf(false) }
     val lastAppliedNavFullView = remember { booleanArrayOf(false) }
     val lastAppliedNavCamHeight = remember { arrayOf(navCameraHeight) }
+    val lastAppliedNavTilt = remember { floatArrayOf(navDrivingTiltDeg) }
+    val navVisualPose = remember { arrayOfNulls<AmapNavRouteVisuals.DrivingPoseSample>(1) }
+    val navInterpFrom = remember { arrayOfNulls<AmapNavRouteVisuals.DrivingPoseSample>(1) }
+    val navInterpTo = remember { arrayOfNulls<AmapNavRouteVisuals.DrivingPoseSample>(1) }
+    val navInterpStartNs = remember { longArrayOf(0L) }
+    val navInterpDurationNs = remember { longArrayOf(0L) }
+    val lastNavPoseTickMs = remember { longArrayOf(0L) }
+    val navPassedFrom = remember { floatArrayOf(-1f) }
+    val navPassedTo = remember { floatArrayOf(-1f) }
+    val lastCameraBearing = remember { floatArrayOf(0f) }
     val latestNavCarPose by rememberUpdatedState(navCarPose)
+    val latestNavMapOverlay by rememberUpdatedState(navMapOverlay)
     val latestLat by rememberUpdatedState(latitude)
     val latestLng by rememberUpdatedState(longitude)
     val latestRoute by rememberUpdatedState(route)
@@ -710,6 +728,7 @@ private fun LiveAmapView(
     val lastMarkerTarget = remember { arrayOfNulls<LatLng>(1) }
     val lastMarkerNavMode = remember { arrayOfNulls<Boolean>(1) }
     val lastMarkerAngle = remember { floatArrayOf(Float.NaN) }
+    val lastCompassAngle = remember { floatArrayOf(Float.NaN) }
     val lastCompassDark = remember { arrayOfNulls<Boolean>(1) }
     val lastRouteStyleKey = remember { arrayOf("") }
     val lastRoutePointsCount = remember { intArrayOf(0) }
@@ -718,6 +737,7 @@ private fun LiveAmapView(
     val lastTurnArrowDark = remember { arrayOfNulls<Boolean>(1) }
     val lastCameraSignature = remember { arrayOf("") }
     var autoNavRecenterTick by remember { mutableIntStateOf(0) }
+    var drivingLoopActive by remember { mutableStateOf(false) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
     val mapResumed = remember { AtomicBoolean(false) }
@@ -738,7 +758,7 @@ private fun LiveAmapView(
     }
 
     fun resolveNavZoom(): Float =
-        NavCameraConfig.fixedZoomFor(navCameraHeight) ?: NAV_AUTO_DEFAULT_ZOOM
+        NavCameraConfig.fixedZoomFor(navCameraHeightNow) ?: NAV_AUTO_DEFAULT_ZOOM
 
     fun syncRenderMode(aMap: AMap?) {
         if (aMap == null || !active[0]) return
@@ -750,6 +770,7 @@ private fun LiveAmapView(
             navActive = navActiveNow,
             previewSettling = previewSettling.get(),
             styleSwitching = styleSwitching.get(),
+            drivingInterpolating = drivingInterpolating.get(),
         )
         if (continuousRenderActive.compareAndSet(!wantContinuous, wantContinuous)) {
             runCatching {
@@ -781,6 +802,7 @@ private fun LiveAmapView(
         bearingDeg: Float,
     ): AmapNavRouteVisuals.CameraPose {
         val zoom = resolveNavZoom()
+        val effectiveTilt = navDrivingTiltDegNow.coerceIn(0f, 74f)
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
         val viewportHeightDp = if (mapSize.height > 0) {
             mapSize.height / density
@@ -794,14 +816,61 @@ private fun LiveAmapView(
             zoom = zoom,
             bearingDeg = normBearing,
             viewportHeightDp = viewportHeightDp,
+            tiltDeg = effectiveTilt,
         )
         return AmapNavRouteVisuals.CameraPose(
             lat = lookaheadTarget.lat,
             lng = lookaheadTarget.lng,
             zoom = zoom,
-            tilt = NAV_DRIVING_TILT_DEG,
+            tilt = effectiveTilt,
             bearing = normBearing,
         )
+    }
+
+    fun syncNavMarkerAngles(cameraBearing: Float) {
+        if (!navActiveNow || !cameraBearing.isFinite()) return
+        val carBearing = navVisualPose[0]?.bearing
+            ?: latestNavCarPose.takeIf { it.valid }?.bearing
+        if (carBearing != null && carBearing.isFinite()) {
+            val carAngle = AmapNavRouteVisuals.toAmapScreenMarkerAngle(carBearing, cameraBearing)
+            markerHolder[0]?.let { marker ->
+                if (!lastMarkerAngle[0].isFinite() || abs(carAngle - lastMarkerAngle[0]) >= 0.1f) {
+                    marker.rotateAngle = carAngle
+                    lastMarkerAngle[0] = carAngle
+                }
+            }
+        }
+        val compassAngle = AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, cameraBearing)
+        compassMarkerHolder[0]?.let { compass ->
+            if (!lastCompassAngle[0].isFinite() || abs(compassAngle - lastCompassAngle[0]) >= 0.1f) {
+                compass.rotateAngle = compassAngle
+                lastCompassAngle[0] = compassAngle
+            }
+        }
+    }
+
+    fun applyNavMarkers(
+        pose: AmapNavRouteVisuals.DrivingPoseSample,
+        cameraBearing: Float,
+    ) {
+        val pos = LatLng(pose.lat, pose.lng)
+        val carAngle = AmapNavRouteVisuals.toAmapScreenMarkerAngle(pose.bearing, cameraBearing)
+        val compassAngle = AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, cameraBearing)
+        markerHolder[0]?.let { marker ->
+            marker.position = pos
+            if (!lastMarkerAngle[0].isFinite() || abs(carAngle - lastMarkerAngle[0]) >= 0.1f) {
+                marker.rotateAngle = carAngle
+                lastMarkerAngle[0] = carAngle
+            }
+            lastMarkerTarget[0] = pos
+        }
+        compassMarkerHolder[0]?.let { compass ->
+            compass.position = pos
+            if (!lastCompassAngle[0].isFinite() || abs(compassAngle - lastCompassAngle[0]) >= 0.1f) {
+                compass.rotateAngle = compassAngle
+                lastCompassAngle[0] = compassAngle
+            }
+        }
     }
 
     /**
@@ -811,7 +880,7 @@ private fun LiveAmapView(
      */
     suspend fun glideCameraTo(
         aMap: AMap,
-        endPose: AmapNavRouteVisuals.CameraPose,
+        endPoseProvider: () -> AmapNavRouteVisuals.CameraPose,
         durationMs: Int,
         entering3d: Boolean,
         shouldContinue: () -> Boolean,
@@ -819,6 +888,7 @@ private fun LiveAmapView(
         val startCam = runCatching { aMap.cameraPosition }.getOrNull()
         val startTarget = startCam?.target
         if (reducedMotionNow || startCam == null || startTarget == null || durationMs <= 0) {
+            val endPose = endPoseProvider()
             runCatching {
                 aMap.stopAnimation()
                 aMap.moveCamera(
@@ -833,6 +903,8 @@ private fun LiveAmapView(
                 )
                 aMap.runOnDrawFrame()
             }
+            lastCameraBearing[0] = endPose.bearing
+            syncNavMarkerAngles(endPose.bearing)
             return
         }
         val startPose = AmapNavRouteVisuals.CameraPose(
@@ -858,9 +930,10 @@ private fun LiveAmapView(
                 if (!shouldContinue()) {
                     throw kotlinx.coroutines.CancellationException("camera glide yielded")
                 }
+                val liveEndPose = endPoseProvider()
                 val frame = AmapNavRouteVisuals.interpolateCameraGlide(
                     start = startPose,
-                    end = endPose,
+                    end = liveEndPose,
                     fraction = value,
                     entering3d = entering3d,
                 )
@@ -876,6 +949,8 @@ private fun LiveAmapView(
                         ),
                     )
                 }
+                lastCameraBearing[0] = frame.bearing
+                syncNavMarkerAngles(frame.bearing)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             if (!currentCoroutineContext().isActive) throw e
@@ -929,6 +1004,11 @@ private fun LiveAmapView(
             cameraAnimating.set(false)
             previewSettling.set(false)
             styleSwitching.set(false)
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            navVisualPose[0] = null
+            navInterpFrom[0] = null
+            navInterpTo[0] = null
             continuousRenderActive.set(false)
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
@@ -940,6 +1020,7 @@ private fun LiveAmapView(
                 lastMarkerAngle[0] = Float.NaN
                 compassMarkerHolder[0]?.remove()
                 compassMarkerHolder[0] = null
+                lastCompassAngle[0] = Float.NaN
                 lastCompassDark[0] = null
                 endMarkerHolder[0]?.remove()
                 endMarkerHolder[0] = null
@@ -1063,6 +1144,8 @@ private fun LiveAmapView(
                     cameraAnimating.set(false)
                     previewSettling.set(false)
                     styleSwitching.set(false)
+                    drivingInterpolating.set(false)
+                    drivingLoopActive = false
                     continuousRenderActive.set(false)
                     view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
@@ -1097,6 +1180,8 @@ private fun LiveAmapView(
             cameraAnimating.set(false)
             previewSettling.set(false)
             styleSwitching.set(false)
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
             continuousRenderActive.set(false)
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
@@ -1297,11 +1382,18 @@ private fun LiveAmapView(
     // Manual/Auto Recenter ("回正"), and camera height preference changes.
     // Deliberately NOT keyed on `navCarPose` so 1 Hz GPS ticks never fight Overview panning or
     // cancel an in-flight zoom/tilt transition mid-way.
-    LaunchedEffect(navActive, navFullView, navCameraHeight, navRecenterKey, autoNavRecenterTick, mapSize) {
+    LaunchedEffect(navActive, navFullView, navCameraHeight, navDrivingTiltDeg, navRecenterKey, autoNavRecenterTick, mapSize) {
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         if (!navActive) {
             navCameraTransitioning.set(false)
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            navVisualPose[0] = null
+            navInterpFrom[0] = null
+            navInterpTo[0] = null
+            lastNavPoseTickMs[0] = 0L
             setNavDetached(false)
+            syncRenderMode(aMap)
             lastAppliedNavActive[0] = false
             lastAppliedNavFullView[0] = false
             lastHandledNavRecenterKey[0] = navRecenterKey
@@ -1312,6 +1404,7 @@ private fun LiveAmapView(
         val enteringNav = !lastAppliedNavActive[0]
         val fullViewChanged = lastAppliedNavFullView[0] != navFullView
         val camHeightChanged = lastAppliedNavCamHeight[0] != navCameraHeight
+        val tiltChanged = abs(lastAppliedNavTilt[0] - navDrivingTiltDeg) > 0.1f
         val explicitRecenter = shouldConsumeNavRecenterTrigger(navRecenterKey, lastHandledNavRecenterKey[0])
         if (explicitRecenter) lastHandledNavRecenterKey[0] = navRecenterKey
         val autoRecenter = shouldConsumeNavRecenterTrigger(autoNavRecenterTick, lastHandledAutoRecenterTick[0])
@@ -1320,6 +1413,7 @@ private fun LiveAmapView(
         lastAppliedNavActive[0] = true
         lastAppliedNavFullView[0] = navFullView
         lastAppliedNavCamHeight[0] = navCameraHeight
+        lastAppliedNavTilt[0] = navDrivingTiltDeg
 
         if (navFullView) {
             dragGen[0]++
@@ -1343,7 +1437,7 @@ private fun LiveAmapView(
                 if (overviewPose != null) {
                     glideCameraTo(
                         aMap = aMap,
-                        endPose = overviewPose,
+                        endPoseProvider = { overviewPose },
                         durationMs = NAV_OVERVIEW_GLIDE_MS,
                         entering3d = false,
                         shouldContinue = { navActiveNow && fullViewNow && !touchActive.get() },
@@ -1362,28 +1456,30 @@ private fun LiveAmapView(
         }
 
         // Ignore pure viewport size jitters while user is manually browsing away in driving mode.
-        val shouldTransitionToCar = enteringNav || fullViewChanged || camHeightChanged || explicitRecenter || autoRecenter
+        val shouldTransitionToCar = enteringNav || fullViewChanged || camHeightChanged || tiltChanged || explicitRecenter || autoRecenter
         if (!shouldTransitionToCar && navDetachedFlag[0]) return@LaunchedEffect
 
         dragGen[0]++
         setNavDetached(false)
         navCameraTransitioning.set(true)
         try {
+            val visualPose = navVisualPose[0]
             val pose = latestNavCarPose
-            val carLatLng = if (pose.valid) {
-                LatLng(pose.lat, pose.lng)
-            } else {
-                mapTargetGcj02(latestLat, latestLng)
+            val carLatLng = when {
+                visualPose != null -> LatLng(visualPose.lat, visualPose.lng)
+                pose.valid -> LatLng(pose.lat, pose.lng)
+                else -> mapTargetGcj02(latestLat, latestLng)
                     ?: latestRoute.firstOrNull()?.let { LatLng(it.lat, it.lng) }
             }
             if (carLatLng != null) {
                 val routeStartBearing = AmapNavRouteVisuals.computeRouteBearingAt(latestRoute, 0f)
                 val bearing = when {
+                    visualPose != null -> visualPose.bearing
                     pose.valid && pose.bearing.isFinite() -> AmapNavRouteVisuals.normalizeBearing(pose.bearing)
                     routeStartBearing != null -> routeStartBearing
                     else -> 0f
                 }
-                val endPose = resolveDrivingCameraPose(
+                val fallbackEndPose = resolveDrivingCameraPose(
                     carLat = carLatLng.latitude,
                     carLng = carLatLng.longitude,
                     bearingDeg = bearing,
@@ -1395,7 +1491,18 @@ private fun LiveAmapView(
                 }
                 glideCameraTo(
                     aMap = aMap,
-                    endPose = endPose,
+                    endPoseProvider = {
+                        val liveVisual = navVisualPose[0]
+                        if (liveVisual != null) {
+                            resolveDrivingCameraPose(
+                                carLat = liveVisual.lat,
+                                carLng = liveVisual.lng,
+                                bearingDeg = liveVisual.bearing,
+                            )
+                        } else {
+                            fallbackEndPose
+                        }
+                    },
                     durationMs = durationMs,
                     entering3d = true,
                     shouldContinue = { navActiveNow && !fullViewNow && !navDetachedFlag[0] && !touchActive.get() },
@@ -1407,30 +1514,193 @@ private fun LiveAmapView(
         currentOnFinishExitFullView()
     }
 
-    // Continuous 1 Hz 3D driving follow while locked onto the car (never interrupts Overview,
-    // manual browsing, or an explicit Overview/Recenter glide).
+    // Retarget continuous VSync interpolation whenever a new 1 Hz road-matched car pose arrives.
+    // Replaces the legacy 0 ms marker jump + 320 ms ease-in-out animateCamera chase that caused
+    // 1 Hz stop-and-go camera stutter and marker jitter in both real GPS and emulator navigation.
     LaunchedEffect(navActive, navCarPose) {
-        if (!navActive || fullViewNow || navDetachedFlag[0] || navCameraTransitioning.get() || touchActive.get()) {
+        val aMap = mapHolder[0]?.map
+        if (!navActive) {
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            navVisualPose[0] = null
+            navInterpFrom[0] = null
+            navInterpTo[0] = null
+            lastNavPoseTickMs[0] = 0L
+            syncRenderMode(aMap)
             return@LaunchedEffect
         }
         if (!navCarPose.valid) return@LaunchedEffect
-        val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
-        val endPose = resolveDrivingCameraPose(
-            carLat = navCarPose.lat,
-            carLng = navCarPose.lng,
-            bearingDeg = navCarPose.bearing,
+        val targetPose = AmapNavRouteVisuals.DrivingPoseSample(
+            lat = navCarPose.lat,
+            lng = navCarPose.lng,
+            bearing = AmapNavRouteVisuals.normalizeBearing(navCarPose.bearing),
         )
-        val camPos = CameraPosition(
-            LatLng(endPose.lat, endPose.lng),
-            endPose.zoom,
-            endPose.tilt,
-            endPose.bearing,
-        )
-        animateCameraSmooth(
-            aMap = aMap,
-            update = CameraUpdateFactory.newCameraPosition(camPos),
-            durationMs = NAV_CAMERA_ANIM_MS,
-        )
+        val nowMs = SystemClock.elapsedRealtime()
+        val prevTickMs = lastNavPoseTickMs[0]
+        val intervalMs = if (prevTickMs > 0L) nowMs - prevTickMs else 0L
+        lastNavPoseTickMs[0] = nowMs
+
+        val curVisual = navVisualPose[0]
+        val overlayPassed = latestNavMapOverlay.passedVertexIndex
+        val distM = if (curVisual != null) {
+            BaiduMappers.haversine(curVisual.lat, curVisual.lng, targetPose.lat, targetPose.lng)
+        } else {
+            Double.NaN
+        }
+        val bearingDelta = if (curVisual != null) {
+            abs(AmapNavRouteVisuals.shortestBearingDelta(curVisual.bearing, targetPose.bearing))
+        } else {
+            Float.NaN
+        }
+        val durationMs = if (curVisual == null || reducedMotionNow) {
+            0L
+        } else {
+            AmapNavRouteVisuals.resolveDrivingInterpDurationMs(intervalMs, distM)
+        }
+
+        if (curVisual != null && distM.isFinite() && distM < 0.05 && bearingDelta.isFinite() && bearingDelta < 0.25f) {
+            navVisualPose[0] = targetPose
+            navInterpFrom[0] = targetPose
+            navInterpTo[0] = targetPose
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            syncRenderMode(aMap)
+            return@LaunchedEffect
+        }
+
+        if (durationMs <= 0L) {
+            navVisualPose[0] = targetPose
+            navInterpFrom[0] = targetPose
+            navInterpTo[0] = targetPose
+            navPassedFrom[0] = overlayPassed
+            navPassedTo[0] = overlayPassed
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            if (aMap != null && !fullViewNow && !navDetachedFlag[0] && !navCameraTransitioning.get() && !touchActive.get()) {
+                val endPose = resolveDrivingCameraPose(targetPose.lat, targetPose.lng, targetPose.bearing)
+                runCatching {
+                    aMap.stopAnimation()
+                    aMap.moveCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition(
+                                LatLng(endPose.lat, endPose.lng),
+                                endPose.zoom,
+                                endPose.tilt,
+                                endPose.bearing,
+                            ),
+                        ),
+                    )
+                }
+                lastCameraBearing[0] = endPose.bearing
+                applyNavMarkers(targetPose, endPose.bearing)
+            } else {
+                applyNavMarkers(targetPose, lastCameraBearing[0])
+            }
+            routeHolder[0]?.let { poly ->
+                val count = lastRoutePointsCount[0]
+                if (count >= 2) {
+                    val maxIdx = (count - 1).toFloat()
+                    val clamped = overlayPassed.coerceIn(0f, maxIdx)
+                    runCatching { poly.setShownRange(clamped, maxIdx) }
+                    lastPassedApplied[0] = clamped
+                }
+            }
+            syncRenderMode(aMap)
+            return@LaunchedEffect
+        }
+
+        navInterpFrom[0] = curVisual
+        navInterpTo[0] = targetPose
+        navPassedFrom[0] = if (lastPassedApplied[0] >= 0f) lastPassedApplied[0] else overlayPassed
+        navPassedTo[0] = overlayPassed
+        navInterpStartNs[0] = System.nanoTime()
+        navInterpDurationNs[0] = durationMs * 1_000_000L
+        if (drivingInterpolating.compareAndSet(false, true)) {
+            syncRenderMode(aMap)
+        }
+        if (!drivingLoopActive) {
+            drivingLoopActive = true
+        }
+    }
+
+    // VSync-locked driving frame loop: advances car puck, compass ring, passed-route erasing, and
+    // 3D follow camera in the exact same display frame so camera and car never drift or jitter.
+    LaunchedEffect(navActive, paused, drivingLoopActive) {
+        if (!navActive || paused || !drivingLoopActive) return@LaunchedEffect
+        val aMap = mapHolder[0]?.map ?: run {
+            drivingInterpolating.set(false)
+            drivingLoopActive = false
+            return@LaunchedEffect
+        }
+        try {
+            while (currentCoroutineContext().isActive && navActiveNow && !pausedNow && drivingLoopActive) {
+                val frameNs = withFrameNanos { it }
+                val from = navInterpFrom[0]
+                val to = navInterpTo[0]
+                val durationNs = navInterpDurationNs[0]
+                if (from == null || to == null || durationNs <= 0L) {
+                    drivingInterpolating.set(false)
+                    drivingLoopActive = false
+                    syncRenderMode(aMap)
+                    break
+                }
+                val elapsedNs = (frameNs - navInterpStartNs[0]).coerceAtLeast(0L)
+                val fraction = (elapsedNs.toDouble() / durationNs.toDouble()).toFloat().coerceIn(0f, 1f)
+                val framePose = AmapNavRouteVisuals.interpolateDrivingPose(from, to, fraction)
+                navVisualPose[0] = framePose
+
+                val poly = routeHolder[0]
+                val count = lastRoutePointsCount[0]
+                if (poly != null && count >= 2) {
+                    val maxIdx = (count - 1).toFloat()
+                    val fromP = navPassedFrom[0]
+                    val toP = navPassedTo[0]
+                    if (fromP >= 0f && toP >= 0f) {
+                        val passedNow = (fromP + (toP - fromP) * fraction).coerceIn(0f, maxIdx)
+                        if (abs(passedNow - lastPassedApplied[0]) >= 0.005f) {
+                            runCatching { poly.setShownRange(passedNow, maxIdx) }
+                            lastPassedApplied[0] = passedNow
+                        }
+                    }
+                }
+
+                if (!fullViewNow && !navDetachedFlag[0] && !navCameraTransitioning.get() && !touchActive.get()) {
+                    val camPose = resolveDrivingCameraPose(
+                        carLat = framePose.lat,
+                        carLng = framePose.lng,
+                        bearingDeg = framePose.bearing,
+                    )
+                    runCatching {
+                        aMap.moveCamera(
+                            CameraUpdateFactory.newCameraPosition(
+                                CameraPosition(
+                                    LatLng(camPose.lat, camPose.lng),
+                                    camPose.zoom,
+                                    camPose.tilt,
+                                    camPose.bearing,
+                                ),
+                            ),
+                        )
+                    }
+                    lastCameraBearing[0] = camPose.bearing
+                    applyNavMarkers(framePose, camPose.bearing)
+                } else {
+                    applyNavMarkers(framePose, lastCameraBearing[0])
+                }
+
+                if (fraction >= 1f) {
+                    drivingInterpolating.set(false)
+                    drivingLoopActive = false
+                    syncRenderMode(aMap)
+                    break
+                }
+            }
+        } finally {
+            if (!navActiveNow || pausedNow || !drivingLoopActive) {
+                drivingInterpolating.set(false)
+                syncRenderMode(aMap)
+            }
+        }
     }
 
     // Live traffic layer: never toggle mid-expand/collapse spring to avoid Frame-0 GL stalls.
@@ -1554,15 +1824,16 @@ private fun LiveAmapView(
         }
         val target = mapTargetGcj02(latitude, longitude) ?: runCatching { aMap.cameraPosition?.target }.getOrNull()
         if (target != null) {
+            val flatPose = AmapNavRouteVisuals.CameraPose(
+                lat = target.latitude,
+                lng = target.longitude,
+                zoom = MAP_DEFAULT_ZOOM,
+                tilt = 0f,
+                bearing = 0f,
+            )
             glideCameraTo(
                 aMap = aMap,
-                endPose = AmapNavRouteVisuals.CameraPose(
-                    lat = target.latitude,
-                    lng = target.longitude,
-                    zoom = MAP_DEFAULT_ZOOM,
-                    tilt = 0f,
-                    bearing = 0f,
-                ),
+                endPoseProvider = { flatPose },
                 durationMs = 380,
                 entering3d = false,
                 shouldContinue = { !navActiveNow && !touchActive.get() },
@@ -1635,6 +1906,12 @@ private fun LiveAmapView(
                 }
                 setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
                     override fun onCameraChange(position: CameraPosition?) {
+                        if (position != null) {
+                            lastCameraBearing[0] = position.bearing
+                            if (navActiveNow && (touchActive.get() || navDetachedFlag[0] || fullViewNow || !drivingInterpolating.get())) {
+                                syncNavMarkerAngles(position.bearing)
+                            }
+                        }
                         // Invalidate once on motion start instead of spamming main-thread
                         // snapshot cancellations on every frame of a camera animation.
                         if (cameraMoving.compareAndSet(false, true)) {
@@ -1644,6 +1921,12 @@ private fun LiveAmapView(
                     }
 
                     override fun onCameraChangeFinish(position: CameraPosition?) {
+                        if (position != null) {
+                            lastCameraBearing[0] = position.bearing
+                            if (navActiveNow && !drivingInterpolating.get()) {
+                                syncNavMarkerAngles(position.bearing)
+                            }
+                        }
                         cameraMoving.set(false)
                         syncRenderMode(this@apply)
                         if (firstFrameNow.get() && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
@@ -1769,6 +2052,8 @@ private fun LiveAmapView(
                     routeHolder[0] = aMap.addPolyline(opts)
                     lastRoutePointsCount[0] = routePts.size
                     lastPassedApplied[0] = passed
+                    navPassedFrom[0] = passed
+                    navPassedTo[0] = passed
                     val endPt = routePts.last()
                     if (endMarker == null) {
                         endMarkerHolder[0] = aMap.addMarker(
@@ -1787,10 +2072,12 @@ private fun LiveAmapView(
                     routeHolder[0] = null
                     lastRoutePointsCount[0] = 0
                     lastPassedApplied[0] = -1f
+                    navPassedFrom[0] = -1f
+                    navPassedTo[0] = -1f
                     endMarker?.remove()
                     endMarkerHolder[0] = null
                 }
-            } else if (navActive && poly != null && lastRoutePointsCount[0] >= 2) {
+            } else if (navActive && !drivingInterpolating.get() && poly != null && lastRoutePointsCount[0] >= 2) {
                 val maxIdx = (lastRoutePointsCount[0] - 1).toFloat()
                 val passed = navMapOverlay.passedVertexIndex.coerceIn(0f, maxIdx)
                 if (abs(passed - lastPassedApplied[0]) >= 0.02f) {
@@ -1891,15 +2178,31 @@ private fun LiveAmapView(
                 }
             }
 
-            // Car position marker (3D arrow puck + true-North compass ring in nav, blue dot in browse).
-            val target = if (navActive && navCarPose.valid) {
-                LatLng(navCarPose.lat, navCarPose.lng)
+            // Car position marker (screen-facing circular puck + compass ring in nav so steeper
+            // 3D tilts like 58° never squash the disc into an oval; flat blue dot in browse).
+            val activeVisualPose = if (navActive) navVisualPose[0] else null
+            val target = when {
+                activeVisualPose != null -> LatLng(activeVisualPose.lat, activeVisualPose.lng)
+                navActive && navCarPose.valid -> LatLng(navCarPose.lat, navCarPose.lng)
+                else -> mapTargetGcj02(latitude, longitude)
+            }
+            val activeCarBearing = when {
+                activeVisualPose != null -> activeVisualPose.bearing
+                navActive && navCarPose.valid -> navCarPose.bearing
+                else -> 0f
+            }
+            val camBearingNow = if (drivingInterpolating.get()) {
+                lastCameraBearing[0]
             } else {
-                mapTargetGcj02(latitude, longitude)
+                val liveBearing = runCatching { aMap.cameraPosition?.bearing }.getOrNull()
+                    ?.takeIf { it.isFinite() }
+                    ?: lastCameraBearing[0]
+                lastCameraBearing[0] = liveBearing
+                liveBearing
             }
             val marker = markerHolder[0]
             val compassMarker = compassMarkerHolder[0]
-            if ((!hasPosition && !navCarPose.valid) || target == null) {
+            if ((!hasPosition && !navCarPose.valid && activeVisualPose == null) || target == null) {
                 marker?.remove()
                 markerHolder[0] = null
                 lastMarkerTarget[0] = null
@@ -1907,12 +2210,14 @@ private fun LiveAmapView(
                 lastMarkerAngle[0] = Float.NaN
                 compassMarker?.remove()
                 compassMarkerHolder[0] = null
+                lastCompassAngle[0] = Float.NaN
                 lastCompassDark[0] = null
                 return@AndroidView
             }
 
             // True-North compass ring surrounds the car puck during 3D driving view.
             val showCompass = navActive && !navFullView
+            val desiredCompassAngle = AmapNavRouteVisuals.toAmapScreenMarkerAngle(0f, camBearingNow)
             if (showCompass) {
                 if (compassMarker == null) {
                     compassMarkerHolder[0] = aMap.addMarker(
@@ -1920,14 +2225,21 @@ private fun LiveAmapView(
                             .position(target)
                             .icon(navCompassIcon)
                             .anchor(0.5f, 0.5f)
-                            .rotateAngle(0f)
+                            .rotateAngle(desiredCompassAngle)
                             .zIndex(13f)
-                            .setFlat(true),
+                            .setFlat(false),
                     )
+                    lastCompassAngle[0] = desiredCompassAngle
                     lastCompassDark[0] = darkMap
                 } else {
-                    if (lastMarkerTarget[0] != target) {
+                    if (!drivingInterpolating.get() && lastMarkerTarget[0] != target) {
                         compassMarker.position = target
+                    }
+                    if (!drivingInterpolating.get() &&
+                        (!lastCompassAngle[0].isFinite() || abs(desiredCompassAngle - lastCompassAngle[0]) >= 0.2f)
+                    ) {
+                        compassMarker.rotateAngle = desiredCompassAngle
+                        lastCompassAngle[0] = desiredCompassAngle
                     }
                     if (lastCompassDark[0] != darkMap) {
                         compassMarker.setIcon(navCompassIcon)
@@ -1937,16 +2249,18 @@ private fun LiveAmapView(
             } else if (compassMarker != null) {
                 compassMarker.remove()
                 compassMarkerHolder[0] = null
+                lastCompassAngle[0] = Float.NaN
                 lastCompassDark[0] = null
             }
 
-            val desiredAngle = if (navActive && navCarPose.valid) {
-                AmapNavRouteVisuals.toAmapMarkerRotateAngle(navCarPose.bearing)
+            val desiredAngle = if (navActive && (activeVisualPose != null || navCarPose.valid)) {
+                AmapNavRouteVisuals.toAmapScreenMarkerAngle(activeCarBearing, camBearingNow)
             } else {
                 0f
             }
             val desiredIcon = if (navActive) navCarPuckIcon else markerIcon
             val desiredZ = if (navActive) 14f else 10f
+            val desiredFlat = !navActive
             if (marker == null) {
                 markerHolder[0] = aMap.addMarker(
                     MarkerOptions()
@@ -1955,23 +2269,26 @@ private fun LiveAmapView(
                         .anchor(0.5f, 0.5f)
                         .rotateAngle(desiredAngle)
                         .zIndex(desiredZ)
-                        .setFlat(true),
+                        .setFlat(desiredFlat),
                 )
                 lastMarkerTarget[0] = target
                 lastMarkerNavMode[0] = navActive
                 lastMarkerAngle[0] = desiredAngle
             } else {
                 if (lastMarkerNavMode[0] != navActive) {
+                    marker.setFlat(desiredFlat)
                     marker.setIcon(desiredIcon)
                     marker.zIndex = desiredZ
                     lastMarkerNavMode[0] = navActive
                     marker.rotateAngle = desiredAngle
                     lastMarkerAngle[0] = desiredAngle
-                } else if (!lastMarkerAngle[0].isFinite() || abs(desiredAngle - lastMarkerAngle[0]) >= 0.4f) {
+                } else if (!drivingInterpolating.get() &&
+                    (!lastMarkerAngle[0].isFinite() || abs(desiredAngle - lastMarkerAngle[0]) >= 0.2f)
+                ) {
                     marker.rotateAngle = desiredAngle
                     lastMarkerAngle[0] = desiredAngle
                 }
-                if (lastMarkerTarget[0] != target) {
+                if (!drivingInterpolating.get() && lastMarkerTarget[0] != target) {
                     marker.position = target
                     lastMarkerTarget[0] = target
                 }

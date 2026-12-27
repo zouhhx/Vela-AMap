@@ -60,6 +60,27 @@ internal object AmapNavRouteVisuals {
     private const val TURN_ARROW_FORWARD_M = 34.0
     private const val TURN_ARROW_MAX_APPROACH_M = 500
     private const val TURN_ARROW_MIN_LENGTH_M = 8.0
+    const val DEFAULT_DRIVING_TILT_DEG = 58f
+    private const val MIN_DRIVING_TILT_DEG = 0f
+    private const val MAX_LOOKAHEAD_TILT_DEG = 68f
+    private const val BASE_45_DEG_LOOKAHEAD_GAIN = 0.32
+    private const val SEC_45_MINUS_1 = 0.41421356237309515
+    private const val DRIVING_LOOKAHEAD_HEIGHT_FRAC = 0.29f
+    private const val DRIVING_LOOKAHEAD_BOTTOM_RESERVE_DP = 185f
+    private const val DRIVING_LOOKAHEAD_MIN_DP = 48f
+    private const val DRIVING_LOOKAHEAD_MAX_DP = 275f
+
+    private const val DEFAULT_DRIVING_INTERP_MS = 1_080L
+    private const val MIN_DRIVING_INTERP_MS = 720L
+    private const val MAX_DRIVING_INTERP_MS = 1_250L
+    private const val DRIVING_INTERP_CUSHION_MS = 80L
+    private const val DRIVING_INTERP_MAX_STEP_M = 180.0
+
+    data class DrivingPoseSample(
+        val lat: Double,
+        val lng: Double,
+        val bearing: Float,
+    )
 
     fun normalizeTrafficStatus(status: Int): Int = when (status) {
         TRAFFIC_SMOOTH,
@@ -78,6 +99,51 @@ internal object AmapNavRouteVisuals {
         if (!bearingDeg.isFinite()) return 0f
         val normalized = ((bearingDeg % 360f) + 360f) % 360f
         return (360f - normalized) % 360f
+    }
+
+    /**
+     * Converts a world compass bearing into screen-space CCW degrees for an AMap billboard marker
+     * (`setFlat(false)`), matching AMap SDK `MovingPointOverlay`'s `(360 - world + camera) mod 360`
+     * convention so car puck and compass ring stay circular at steep 3D camera tilts (`58°–62°`).
+     */
+    fun toAmapScreenMarkerAngle(worldBearingDeg: Float, cameraBearingDeg: Float): Float {
+        if (!worldBearingDeg.isFinite() || !cameraBearingDeg.isFinite()) return 0f
+        return toAmapMarkerRotateAngle(worldBearingDeg - cameraBearingDeg)
+    }
+
+    /** Linearly interpolates position and shortest-arc compass heading between two 1 Hz samples. */
+    fun interpolateDrivingPose(
+        from: DrivingPoseSample,
+        to: DrivingPoseSample,
+        fraction: Float,
+    ): DrivingPoseSample {
+        val t = fraction.coerceIn(0f, 1f)
+        val lat = from.lat + (to.lat - from.lat) * t.toDouble()
+        val lng = from.lng + (to.lng - from.lng) * t.toDouble()
+        val delta = shortestBearingDelta(from.bearing, to.bearing)
+        val bearing = normalizeBearing(from.bearing + delta * t)
+        return DrivingPoseSample(lat = lat, lng = lng, bearing = bearing)
+    }
+
+    /**
+     * Resolves the continuous VSync interpolation window for a new navigation pose tick.
+     * Returns `0L` to snap immediately on invalid distances or reroute/teleport jumps (> 180 m);
+     * otherwise adds a small 80 ms cushion over the measured tick interval so consecutive 1 Hz
+     * updates glide seamlessly without end-of-second flat pauses.
+     */
+    fun resolveDrivingInterpDurationMs(
+        intervalMs: Long,
+        distanceM: Double,
+        defaultDurationMs: Long = DEFAULT_DRIVING_INTERP_MS,
+    ): Long {
+        if (!distanceM.isFinite() || distanceM < 0.0 || distanceM > DRIVING_INTERP_MAX_STEP_M) {
+            return 0L
+        }
+        if (intervalMs <= 0L) return defaultDurationMs
+        return (intervalMs + DRIVING_INTERP_CUSHION_MS).coerceIn(
+            MIN_DRIVING_INTERP_MS,
+            MAX_DRIVING_INTERP_MS,
+        )
     }
 
     fun normalizeBearing(bearingDeg: Float): Float {
@@ -198,9 +264,38 @@ internal object AmapNavRouteVisuals {
     )
 
     /**
+     * Scales driving lookahead distance by camera tilt so the car puck remains anchored near the
+     * lower-fifth band across steeper 3D pitches (default `58°`, up to `68°`), while keeping the
+     * exact `1.32` baseline at `45°` and `1.0` at flat `0°`.
+     */
+    fun drivingLookaheadScaleForTilt(tiltDeg: Float): Double {
+        val effective = if (tiltDeg.isFinite()) tiltDeg else DEFAULT_DRIVING_TILT_DEG
+        val clamped = effective.coerceIn(MIN_DRIVING_TILT_DEG, MAX_LOOKAHEAD_TILT_DEG).toDouble()
+        val cosTilt = cos(Math.toRadians(clamped)).coerceAtLeast(0.25)
+        val secMinusOne = (1.0 / cosTilt) - 1.0
+        return 1.0 + BASE_45_DEG_LOOKAHEAD_GAIN * (secMinusOne / SEC_45_MINUS_1)
+    }
+
+    /**
+     * Computes the downward lookahead offset in dp so the car puck sits ~21%–22% above the bottom
+     * edge (~78%–79% from top, leaving ~20 dp above the ETA strip for the circular compass ring)
+     * on standard portrait phones while capping safely on compact and landscape screens.
+     */
+    fun drivingLookaheadOffsetDp(viewportHeightDp: Float): Float {
+        val h = if (viewportHeightDp.isFinite()) {
+            viewportHeightDp.coerceIn(320f, 1200f)
+        } else {
+            800f
+        }
+        val target = h * DRIVING_LOOKAHEAD_HEIGHT_FRAC
+        val safeMax = (h * 0.5f - DRIVING_LOOKAHEAD_BOTTOM_RESERVE_DP).coerceAtLeast(DRIVING_LOOKAHEAD_MIN_DP)
+        return minOf(target, safeMax).coerceIn(DRIVING_LOOKAHEAD_MIN_DP, DRIVING_LOOKAHEAD_MAX_DP)
+    }
+
+    /**
      * Offsets the centered 3D driving camera ahead of [carLat]/[carLng] along [bearingDeg] so the
-     * car puck naturally sits in the lower-third band (~70% screen height) without ever mutating
-     * AMap's native `setPointToCenter` projection anchor (which caused 22% teleport jumps).
+     * car puck sits cleanly above the bottom ETA strip (~21%–22% from bottom on portrait phones)
+     * without ever mutating AMap's native `setPointToCenter` projection anchor.
      */
     fun computeDrivingCameraTarget(
         carLat: Double,
@@ -208,15 +303,15 @@ internal object AmapNavRouteVisuals {
         zoom: Float,
         bearingDeg: Float,
         viewportHeightDp: Float,
+        tiltDeg: Float = DEFAULT_DRIVING_TILT_DEG,
     ): NavPoint {
         if (!carLat.isFinite() || !carLng.isFinite() || !zoom.isFinite()) {
             return NavPoint(carLat, carLng)
         }
-        val offsetDp = (viewportHeightDp.coerceIn(320f, 1200f) * 0.21f).coerceIn(85f, 180f)
+        val offsetDp = drivingLookaheadOffsetDp(viewportHeightDp)
         val cosLat = cos(Math.toRadians(carLat.coerceIn(-85.0, 85.0))).coerceAtLeast(0.1)
         val metersPerDp = (40_075_016.686 * cosLat) / (256.0 * 2.0.pow(zoom.toDouble()))
-        // Account for 45-degree 3D tilt ground foreshortening so car sits comfortably at ~70% Y.
-        val lookaheadM = offsetDp * metersPerDp * 1.32
+        val lookaheadM = offsetDp * metersPerDp * drivingLookaheadScaleForTilt(tiltDeg)
         val rad = Math.toRadians(normalizeBearing(bearingDeg).toDouble())
         val dNorthM = lookaheadM * cos(rad)
         val dEastM = lookaheadM * sin(rad)
