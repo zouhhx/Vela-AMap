@@ -30,4 +30,35 @@
 |---|---|---|---|
 | **AQ-05** | 仓库内历史未使用的百度数据/Provider 源码及 `app/build.gradle` 旧 `buildConfigField` 清理 | ⏸ 低优先 | `data/map/baidu/*`（除 `CoordUtil` 与 `BaiduMappers.haversine`）与 `provider/baidu/*` 当前已不进入运行时主链路，也不引入任何百度 SDK；为保休眠源码编译，`app/build.gradle` 暂保留对应 `buildConfigField`。保留暂不影响 APK 体积与性能，可在正式版路线稳定后再批量清理。 |
 | **AQ-06** | 高德正式版与百度正式版未来定位关系 | ⏸ 长期观察 | 待有车实测高德 `AimlessMode` 巡航电子眼 + 无头导航实路表现后，再决定 `Vela-AMap` 是长期作为独立分支与 `Velora-Baidu` 并行，还是逐步成为主力路线。 |
-| **AQ-08** | 阶段 B 可选演进：实景路口放大图（`showCross` `500×320` Bitmap）浮卡接入 | ⏸ 待拍板 | 2026-12-28 模拟导航 `[AMAP_CROSS]` 探针已实锤个人免费 Key 可稳定接收 `showCross`（`500×320` 现成实景图）与 `showModeCross`（`3KB` 3D 矢量流）回调；后续若用户决定推进阶段 B，可优先以零风险 Compose `Image` 浮卡接入 `500×320` 实景路口放大图（复杂路口自动弹出、过路口 `hideCross` 自动收起、支持点击手动收起）。 |
+| **AQ-08** | 阶段 B 可选演进：实景路口放大图（`showCross` `500×320` Bitmap）浮卡接入 | ⏸ 待拍板 | 2026-12-28 模拟导航 `[AMAP_CROSS]` 探针已实锤个人免费 Key 可稳定接收 `showCross`（`500×320` 现成实景图）与 `showModeCross`（`3KB` 3D 矢量流）回调；详细设计规格与边界见下文 **§4 阶段 B 设计规格预案**，待用户明确指示后再启动开发。 |
+
+---
+
+## 4. 阶段 B 设计规格预案（实景路口放大图浮卡，对应 `AQ-08`）
+
+> **定位**：阶段 A（`v1.3.5`）已完成 `58°` 3D 视角、车标距底 `21%–22%`、正圆车标/罗盘、VSync 丝滑插值及 `[AMAP_CROSS]` 探针验证；**阶段 B 尚未写任何 UI/状态保存代码**，仅在此沉淀清晰规格，供后续用户拍板“进入阶段 B”时直接落地。
+
+### 4.1 目标与范围边界
+- **目标**：在复杂立交、高架分叉、高速匝道、隧道口前几百米，将高德 SDK 免费下发的现成实景路口放大图自动展示在导航界面上方，弥补标准公开 SD 底图无 3D 车道级绘制的局限。
+- **纳入范围**：仅接入 `AMapNaviListener.showCross(AMapNaviCross)` 与 `hideCross()`（阶段 A 已于 2026-12-28 模拟导航真机实锤个人免费 Key 稳定下发 **`500×320` 像素现成 `Bitmap`**）。
+- **明确不做（禁止捆绑）**：
+  - **不接入** `showModeCross(AMapModelCross)` 的 `3KB` 二进制 3D 矢量流（`picBuf1` 非常规图片，需额外挂高德原生渲染组件，与单 `TextureMapView` 冲突风险高）；
+  - **不重建** `TextureMapView`，**不挂回** `AMapNaviView`，不影响现有 120 FPS 渲染门控、三类限速独立展示与无超速提示音铁律。
+
+### 4.2 数据流与生命周期（`AmapNavSource.kt`）
+- 新增只读状态流（例如 `NavCrossImage(id: Long, bitmap: Bitmap)`，`StateFlow<NavCrossImage?>`）：
+  - `showCross(cross)`：仅在 `guideActive == true` 且 `cross?.bitmap` 非空、未回收、宽高 `> 0` 时，拷贝安全副本（避免高德 SDK 后续复用或回收原位图，同时遵循 `AMAP-GAP-02` 不手动 `recycle()` SDK 位图）并以递增 `id` 发布；
+  - **必须自动清空的时机**：`hideCross()`、偏航重算（`onReCalculateRouteForYaw`）、到达终点（`onArriveDestination` / `onEndEmulatorNavi`）、退出/重启导航（`stop()` / `startGuide()`）；
+  - 保留现有零坐标 `[AMAP_CROSS]` 脱敏诊断日志与 `crossProbe` 计数（Debug 模拟器与正式导航共用同一套 `AmapNavSource` → `NavHud` 链路）。
+
+### 4.3 界面排布、显隐门控与交互（`NavHud.kt`）
+- **位置与尺寸**：紧贴顶部一体化引导卡（`UnifiedNavGuideCard`）下方，遵循 `DESIGN_SYSTEM.md`（`SlmShapes.lg` `20dp` 外圆角、`slmFloatingCard` 边框/阴影、不堆砌解释文字）；按 `500:320` 比例定高并设安全最大高度上限，确保即便顶部引导卡三层全开（`161dp`）时，浮卡底边与屏幕距底 `21%–22%` 处的车标/罗盘环之间仍留有充足前方道路视野、绝不遮挡车标。
+- **自动显隐门控**：
+  - 进入总览（`nav.fullView == true`）、偏航横幅（`nav.reroute`）、到达横幅（`nav.arrived`）或横屏高度不足时自动隐藏；
+  - 退场动画须遵循 `SlmMotion` + `rememberReducedMotion()`，且像 `CE-017` 一样缓存最后一张非空图片（`renderedCrossImage`）避免收起瞬间闪空塌陷。
+- **手动临时收起**：点击浮卡（或右上轻量关闭角标）可手动关闭**当前路口**（按 `id` 标记 `dismissedCrossId`）；过路口触发 `hideCross()` 后自动复位，下一个新路口触发 `showCross` 时正常重新弹出。
+
+### 4.4 验证与交付路径
+1. 补齐纯函数单测：显隐门控（总览/偏航/到达/横屏/手动关闭与下一路口复位）、浮卡高度与车标防重叠边界、`AmapNavSource` 生命周期清空；
+2. 跑通 `testDebugUnitTest`、`testReleaseUnitTest`、`assembleDebug` 与 16 KB 对齐；
+3. 先产出 Debug 预览包在 `AmapEmulatorNavActivity`（模拟导航已证实可稳定触发 `showCross`）真机验收视觉比例、点击收起与过路口自动隐藏时机，经用户满意后再更新热文档并决定是否提交/发版。
