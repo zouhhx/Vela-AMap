@@ -276,6 +276,17 @@ object SearchRanking {
         }
     }
 
+    /**
+     * Bucket-2 (`query.contains(name)`) guard against ultra-short generic brand names (e.g. "盒马")
+     * leapfrogging upstream aliased/renamed matches when the user typed a longer specific query
+     * (e.g. "盒马nb招商花园里" -> "超盒算NB(昆山招商花园里店)") (CE-021).
+     */
+    internal fun isSubstantialQuerySubmatch(compactName: String, compactQuery: String): Boolean =
+        compactName.length >= 3 &&
+            compactQuery.length >= 2 &&
+            compactName.length * 2 >= compactQuery.length &&
+            compactQuery.contains(compactName)
+
     private fun specificBucket(place: SearchPlace, query: String): Int {
         val n = compact(place.name)
         val q = compact(query)
@@ -288,7 +299,7 @@ object SearchRanking {
         return when {
             !auxiliary && n == q -> 0
             !auxiliary && n.contains(q) -> 1
-            !auxiliary && q.length >= 2 && q.contains(n) -> 2
+            !auxiliary && isSubstantialQuerySubmatch(n, q) -> 2
             !auxiliary -> 3
             else -> 4
         }

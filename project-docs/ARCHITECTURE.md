@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Vela AMap 真实技术架构
 
-> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
+> 基线：`1.3.6`（`versionCode 53`，2026-12-29 更新）。
 > 本文只描述**当前源码实际存在**的结构、数据流与渲染机制；所有 SDK 坑点与红线见 `DECISIONS_AND_BOUNDARIES.md`。
 
 ---
@@ -47,13 +47,13 @@ AppGraph（单高德数据主链路）
 | `data/map/amap/` | 高德 SDK 初始化、互斥协调与底图样式 | `AmapSdk`、`AmapNaviCoordinator`、`AmapMapStyle` |
 | `provider/amap/` | 高德自由巡航电子狗与纯函数映射 | `AmapCruiseProvider`、`AmapMappers` |
 | `data/nav/` | 高德无头导航引擎与自绘几何/相机计算 | `AmapNavSource`、`AmapNavRouteVisuals`、`NavCameraConfig`、`NavTrace`、`GuideStartGate` |
-| `ui/screen/` | 主页、地图渲染与设置页 | `CruiseScreen`、`MapScreen`、`SettingsActivity`、`SettingsScreen` |
+| `ui/screen/` | 主页、地图渲染与设置页 | `CruiseScreen`、`MapScreen`、`BrowseCarMarkerSmoother`、`SettingsActivity`、`SettingsScreen` |
 | `ui/nav/` | 搜索 V2、路线预览与导航 HUD | `NavSearchScreen`、`NavHud`、`NavStartGate`、`NavStartWindow` |
 | `ui/component/` | 极简仪表与自绘控件 | `SpeedGauge`、`LimitSign`、`LaneGuide`、`CameraCapsule`、`IntervalAvgCircle`、`SevereEdgeGlow`、`Slm{Switch,Segmented,Dialog,Toast,TopBar}` |
 | `ui/theme/` | 设计 Token、动效与昼夜策略 | `ThemePolicy`、`Theme`、`Color`、`Motion`、`Type`、`Shape`、`Space` |
 | `data/location/` | 多源定位与三级可用性 | `LocationRepository`、`MultiSourceLocationSource`、`LocationQuality` |
 | `data/search/` | 搜索模型、历史与排序 | `SearchHistoryStore`、`SearchRanking` |
-| `data/tts/` | MiMo TTS 直连与双来源播报调度 | `TtsPlayer`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig`、`NativeTtsDispatcher` |
+| `data/tts/` | MiMo TTS 直连、离线系统 TTS 兜底与双来源播报调度 | `TtsPlayer`、`TtsPlaybackPolicy`、`LocalTtsFallback`、`TtsHttpTimingListener`、`CompactTtsDispatcher`、`NativeTtsDispatcher`、`NavSpeaker`、`NavVoiceText`、`VoiceConfig` |
 | `data/settings/` | 持久化设置、加密凭据与脱敏 | `SettingsRepository`、`SecretStore`、`AppSigningInfo`、`SecretRedaction` |
 | `domain/engine/` | 限速/超速/区间/导航提醒纯逻辑 | `OverspeedDetector`、`NavAlertResolver`、`IntervalEngine`、`SpeedFilter`、`DistanceFormat` |
 | `feature/accel/` | 零百加速与离线 WAV 语音 | `AccelViewModel`、`AccelScreen`、`AccelMilestoneTracker`、`AccelVoiceCuePlayer`、`AccelAssistSensor` |

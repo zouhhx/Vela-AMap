@@ -188,6 +188,7 @@ private const val NAV_OVERVIEW_GLIDE_MS = 520
 private const val NAV_RECENTER_GLIDE_MS = 440
 private val NavOverviewEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
 private const val AMAP_BOOST_RENDER_FPS = 120
+private const val AMAP_HOME_MARKER_RENDER_FPS = 60
 private const val AMAP_ADAPTIVE_RENDER_FPS = -1
 private const val TOUCH_BOOST_IDLE_MS = 180L
 private const val STYLE_MODE_SWITCH_SETTLE_MS = 180L
@@ -257,11 +258,41 @@ internal fun shouldUseContinuousMapRender(
     previewSettling: Boolean = false,
     styleSwitching: Boolean = false,
     drivingInterpolating: Boolean = false,
+    browseMarkerInterpolating: Boolean = false,
 ): Boolean = cameraAnimating ||
     previewSettling ||
     styleSwitching ||
     (navActive && drivingInterpolating) ||
+    (!navActive && browseMarkerInterpolating) ||
     ((interactive || navActive) && (touchActive || cameraMoving))
+
+/**
+ * Selects the continuous-render FPS cap: full 120 fps for gestures, camera animations, expanded
+ * browse, and active navigation; 60 fps when ONLY the home corner mini-map blue dot is gliding
+ * between GPS ticks so power draw stays low while keeping the dot smooth (CE-019).
+ */
+internal fun resolveContinuousRenderFps(
+    touchActive: Boolean,
+    cameraMoving: Boolean,
+    cameraAnimating: Boolean,
+    interactive: Boolean,
+    navActive: Boolean,
+    previewSettling: Boolean = false,
+    styleSwitching: Boolean = false,
+    drivingInterpolating: Boolean = false,
+    browseMarkerInterpolating: Boolean = false,
+): Int {
+    val homeDotOnly = !interactive &&
+        !navActive &&
+        browseMarkerInterpolating &&
+        !touchActive &&
+        !cameraMoving &&
+        !cameraAnimating &&
+        !previewSettling &&
+        !styleSwitching &&
+        !drivingInterpolating
+    return if (homeDotOnly) AMAP_HOME_MARKER_RENDER_FPS else AMAP_BOOST_RENDER_FPS
+}
 
 /**
  * The home corner mini-map already blends seamlessly into the background via zero-latency
@@ -696,7 +727,10 @@ private fun LiveAmapView(
     val styleSwitching = remember { AtomicBoolean(false) }
     val navCameraTransitioning = remember { AtomicBoolean(false) }
     val drivingInterpolating = remember { AtomicBoolean(false) }
+    val browseMarkerInterpolating = remember { AtomicBoolean(false) }
+    val browseSmoother = remember { BrowseCarMarkerSmoother() }
     val continuousRenderActive = remember { AtomicBoolean(false) }
+    val appliedContinuousFps = remember { intArrayOf(AMAP_ADAPTIVE_RENDER_FPS) }
     val revealedPreviewSession = remember { intArrayOf(-1) }
     val navDetachedFlag = remember { booleanArrayOf(false) }
     val dragGen = remember { intArrayOf(0) }
@@ -738,6 +772,7 @@ private fun LiveAmapView(
     val lastCameraSignature = remember { arrayOf("") }
     var autoNavRecenterTick by remember { mutableIntStateOf(0) }
     var drivingLoopActive by remember { mutableStateOf(false) }
+    var browseLoopActive by remember { mutableStateOf(false) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val active = remember { booleanArrayOf(true) }
     val mapResumed = remember { AtomicBoolean(false) }
@@ -762,28 +797,54 @@ private fun LiveAmapView(
 
     fun syncRenderMode(aMap: AMap?) {
         if (aMap == null || !active[0]) return
+        val touch = touchActive.get()
+        val camMoving = cameraMoving.get()
+        val camAnim = cameraAnimating.get()
+        val prevSettle = previewSettling.get()
+        val styleSwitch = styleSwitching.get()
+        val driveInterp = drivingInterpolating.get()
+        val browseInterp = browseMarkerInterpolating.get()
         val wantContinuous = shouldUseContinuousMapRender(
-            touchActive = touchActive.get(),
-            cameraMoving = cameraMoving.get(),
-            cameraAnimating = cameraAnimating.get(),
+            touchActive = touch,
+            cameraMoving = camMoving,
+            cameraAnimating = camAnim,
             interactive = interactiveNow,
             navActive = navActiveNow,
-            previewSettling = previewSettling.get(),
-            styleSwitching = styleSwitching.get(),
-            drivingInterpolating = drivingInterpolating.get(),
+            previewSettling = prevSettle,
+            styleSwitching = styleSwitch,
+            drivingInterpolating = driveInterp,
+            browseMarkerInterpolating = browseInterp,
         )
-        if (continuousRenderActive.compareAndSet(!wantContinuous, wantContinuous)) {
-            runCatching {
-                if (wantContinuous) {
-                    aMap.setRenderFps(AMAP_BOOST_RENDER_FPS)
-                    aMap.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY)
-                } else {
-                    aMap.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
-                    aMap.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
-                    // Kick GLMapRender's WHEN_DIRTY tick counter so tiles arriving right after
-                    // an animation or gesture settle paint without requiring another touch.
-                    aMap.runOnDrawFrame()
+        if (wantContinuous) {
+            val targetFps = resolveContinuousRenderFps(
+                touchActive = touch,
+                cameraMoving = camMoving,
+                cameraAnimating = camAnim,
+                interactive = interactiveNow,
+                navActive = navActiveNow,
+                previewSettling = prevSettle,
+                styleSwitching = styleSwitch,
+                drivingInterpolating = driveInterp,
+                browseMarkerInterpolating = browseInterp,
+            )
+            val enteredContinuous = continuousRenderActive.compareAndSet(false, true)
+            if (enteredContinuous || appliedContinuousFps[0] != targetFps) {
+                runCatching {
+                    aMap.setRenderFps(targetFps)
+                    appliedContinuousFps[0] = targetFps
+                    if (enteredContinuous) {
+                        aMap.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY)
+                    }
                 }
+            }
+        } else if (continuousRenderActive.compareAndSet(true, false)) {
+            appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
+            runCatching {
+                aMap.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
+                aMap.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                // Kick GLMapRender's WHEN_DIRTY tick counter so tiles arriving right after
+                // an animation or gesture settle paint without requiring another touch.
+                aMap.runOnDrawFrame()
             }
         }
     }
@@ -1006,10 +1067,14 @@ private fun LiveAmapView(
             styleSwitching.set(false)
             drivingInterpolating.set(false)
             drivingLoopActive = false
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            browseSmoother.reset()
             navVisualPose[0] = null
             navInterpFrom[0] = null
             navInterpTo[0] = null
             continuousRenderActive.set(false)
+            appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                 view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
@@ -1134,6 +1199,7 @@ private fun LiveAmapView(
                     if (!pausedNow && mapResumed.compareAndSet(false, true)) {
                         // AMap's native onResume() resets renderMode to WHEN_DIRTY; keep our flag synced.
                         continuousRenderActive.set(false)
+                        appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                         view.onResume()
                         syncRenderMode(view.map)
                     }
@@ -1146,7 +1212,11 @@ private fun LiveAmapView(
                     styleSwitching.set(false)
                     drivingInterpolating.set(false)
                     drivingLoopActive = false
+                    browseMarkerInterpolating.set(false)
+                    browseLoopActive = false
+                    browseSmoother.reset()
                     continuousRenderActive.set(false)
+                    appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                     view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
                     if (mapResumed.compareAndSet(true, false)) {
@@ -1182,7 +1252,11 @@ private fun LiveAmapView(
             styleSwitching.set(false)
             drivingInterpolating.set(false)
             drivingLoopActive = false
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            browseSmoother.reset()
             continuousRenderActive.set(false)
+            appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                 view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
@@ -1194,6 +1268,7 @@ private fun LiveAmapView(
             runCatching {
                 if (mapResumed.compareAndSet(false, true)) {
                     continuousRenderActive.set(false)
+                    appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                     view.onResume()
                     syncRenderMode(view.map)
                 }
@@ -1703,6 +1778,88 @@ private fun LiveAmapView(
         }
     }
 
+    // Display-only browse/cruise blue-dot smoother (CE-019): glides the marker smoothly across
+    // 1–2 s GPS cadence without feeding interpolated coordinates back into any real data or camera.
+    LaunchedEffect(navActive, preview, paused, hasPosition, latitude, longitude, reducedMotionNow) {
+        val aMap = mapHolder[0]?.map
+        if (navActive || preview || paused || !hasPosition) {
+            browseSmoother.reset()
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            syncRenderMode(aMap)
+            return@LaunchedEffect
+        }
+        val target = mapTargetGcj02(latitude, longitude) ?: run {
+            browseSmoother.reset()
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            syncRenderMode(aMap)
+            return@LaunchedEffect
+        }
+        val shouldAnimate = browseSmoother.submit(
+            lat = target.latitude,
+            lng = target.longitude,
+            nowMs = SystemClock.elapsedRealtime(),
+            allowSmooth = !reducedMotionNow,
+        )
+        if (shouldAnimate) {
+            if (browseMarkerInterpolating.compareAndSet(false, true)) {
+                syncRenderMode(aMap)
+            }
+            if (!browseLoopActive) {
+                browseLoopActive = true
+            }
+        } else {
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            markerHolder[0]?.let { marker ->
+                if (!navActiveNow && lastMarkerTarget[0] != target) {
+                    marker.position = target
+                    lastMarkerTarget[0] = target
+                    runCatching { aMap?.runOnDrawFrame() }
+                }
+            }
+            syncRenderMode(aMap)
+        }
+    }
+
+    // VSync frame loop for the display-only browse blue dot; stops and returns to WHEN_DIRTY
+    // immediately once the dot reaches the latest GPS sample.
+    LaunchedEffect(navActive, preview, paused, browseLoopActive) {
+        if (navActive || preview || paused || !browseLoopActive) return@LaunchedEffect
+        val aMap = mapHolder[0]?.map ?: run {
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            return@LaunchedEffect
+        }
+        try {
+            while (currentCoroutineContext().isActive && !navActiveNow && !previewNow && !pausedNow && browseLoopActive) {
+                withFrameNanos { }
+                val pt = browseSmoother.sampleAt(SystemClock.elapsedRealtime())
+                if (pt != null) {
+                    val pos = LatLng(pt.lat, pt.lng)
+                    markerHolder[0]?.let { marker ->
+                        if (lastMarkerTarget[0] != pos) {
+                            marker.position = pos
+                            lastMarkerTarget[0] = pos
+                        }
+                    }
+                }
+                if (!browseSmoother.isAnimating) {
+                    browseMarkerInterpolating.set(false)
+                    browseLoopActive = false
+                    syncRenderMode(aMap)
+                    break
+                }
+            }
+        } finally {
+            if (navActiveNow || previewNow || pausedNow || !browseLoopActive) {
+                browseMarkerInterpolating.set(false)
+                syncRenderMode(aMap)
+            }
+        }
+    }
+
     // Live traffic layer: never toggle mid-expand/collapse spring to avoid Frame-0 GL stalls.
     LaunchedEffect(trafficEnabled, interactive, homeSettled, navActive, preview, firstFrame) {
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
@@ -2181,9 +2338,11 @@ private fun LiveAmapView(
             // Car position marker (screen-facing circular puck + compass ring in nav so steeper
             // 3D tilts like 58° never squash the disc into an oval; flat blue dot in browse).
             val activeVisualPose = if (navActive) navVisualPose[0] else null
+            val activeBrowsePoint = if (!navActive && !preview) browseSmoother.current else null
             val target = when {
                 activeVisualPose != null -> LatLng(activeVisualPose.lat, activeVisualPose.lng)
                 navActive && navCarPose.valid -> LatLng(navCarPose.lat, navCarPose.lng)
+                activeBrowsePoint != null -> LatLng(activeBrowsePoint.lat, activeBrowsePoint.lng)
                 else -> mapTargetGcj02(latitude, longitude)
             }
             val activeCarBearing = when {
@@ -2288,7 +2447,12 @@ private fun LiveAmapView(
                     marker.rotateAngle = desiredAngle
                     lastMarkerAngle[0] = desiredAngle
                 }
-                if (!drivingInterpolating.get() && lastMarkerTarget[0] != target) {
+                val markerInterpolatingNow = if (navActive) {
+                    drivingInterpolating.get()
+                } else {
+                    browseMarkerInterpolating.get()
+                }
+                if (!markerInterpolatingNow && lastMarkerTarget[0] != target) {
                     marker.position = target
                     lastMarkerTarget[0] = target
                 }

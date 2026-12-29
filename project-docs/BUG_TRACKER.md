@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
+> 基线：`1.3.6`（`versionCode 53`，2026-12-29 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -50,7 +50,7 @@
 |---|---|---|---|
 | **AMAP-CRUISE-01** | 自由巡航电子狗（`startAimlessMode(3)`）实车表现（含 `v1.3.3` 双枚举空间隔离与区间起终点接近提示） | 🟡 单测通过 / 实车【未验证】 | 2026-12-25 实车已首次确认 `onUpdateAimlessModeElecCameraInfo` 回调链路触发（非测速子类型 `13/14/17` 正常过滤）；仍待实车经过真实测速眼（`SubCameraExtType = 7`）与区间起终点（`25 / 26`）验证坐标打点、距离递减、`limitSpeed` 数值、过点空数组清除与 `STALE_CAMERA_MS = 18s` 过点过期、以及仅依电子眼自身限速触发的标红与全屏四边红光闪烁。 |
 | **AMAP-NAV-04** | 真实道路导航引导、路段限速、电子眼、区间测速与偏航重算（含 `v1.3.3` 单通道重算与脱敏偏航埋点） | 🟡 单测通过 / 实车【未验证】 | 真实道路（尤其城市快速路/高速主线）`onNaviInfoUpdate`、`AMapNaviDriveListener.onUpdateNaviSpeedLimitSection`（云端限速路段静态牌）、`updateCameraInfo`（固定/流动测速与原始 `[AMAP_CAM]` 日志样本）、`updateIntervalCameraInfo`（区间进出状态与均速圆盘）、故意偏航/主辅路高架平行路下的 `[AMAP_MATCH]` / `[AMAP_PARALLEL]` / `[AMAP_NOTIFY]` 与单通道 `AMAP_ROUTE calcType` 重算表现、实车 GPS 下 3D 车标跟车平滑度与 3D 建筑流畅度。 |
-| **AMAP-TTS-01** | MiMo TTS 实车与锁屏/后台连续播报（含 `CE-014` / `CE-015` 修复） | 🟡 单测通过 / 实车与锁屏【未验证】 | 实车环境、锁屏（含三星强管控机型配合电池“不受限制”）与车载蓝牙连接下的四档实距报数、不截断路名、生僻地名读音、音乐 ducking 焦点归还、导航态 `PARTIAL_WAKE_LOCK` 连续保活与到达自动退出表现。 |
+| **AMAP-TTS-01** | MiMo TTS 实车与锁屏/后台连续播报（含 `CE-014` / `CE-015` / `CE-022` 修复） | 🟡 单测通过 / 实车与锁屏【未验证】 | 实车环境、锁屏（含三星强管控机型配合电池“不受限制”）与车载蓝牙连接下的四档实距报数、不截断路名、生僻地名读音、弱网 `4.5s` 总超时与离线系统 `TextToSpeech` 自动兜底、音乐 ducking 焦点归还、导航态 `PARTIAL_WAKE_LOCK` 连续保活与到达自动退出表现。 |
 | **AMAP-ACCEL-01** | 零百加速实车验证（继承自 v3.1.1） | 🟡 模拟验收 / 实车【未验证】 | 实车 1 Hz 0–100 精度、`12 km/h` 松油门/动能回收终点容差、实车振动误触率与蓝牙播报。 |
 
 ---
@@ -69,3 +69,4 @@
 | **AMAP-FIX-08** | M22 代码复核修复：分类词 5 km 硬半径高速/郊区搜空、`SearchRanking` 错配降权死代码/地铁分类出入口/尾括号漏匹配、到达 4 秒硬计时掐断 MiMo TTS 与回调线程竞态 | 🟡 `a236f45`（`v1.1.1`）【双端单测 + Release 构建确认，真机待复测】`NEARBY_CATEGORY_RADIUS_M` 放宽至 50 km（保持 `setDistanceSort(true)`，0 额外配额）；`specificBucket` 前置 `isTransitModeMismatch`、地铁分类排序降权编号出入口且不误伤地库充电站、`NUMBERED_EXIT_SUFFIX` 同步匹配去尾括号后的名称；`AmapNavSource` 到达回调收口主线程 + 代数令牌，精简态走 `speakAndWait` 播完留 1.5s 缓冲（最短 4s / 上限 10s），原生播报态在播放中顺延至播完或上限。 |
 | **AMAP-FIX-09** | 导航顶部一体化引导卡纵向过高遮挡前方路网与车道退场闪空（`CE-017`） | ✅ `v1.3.4`（M28）【双端单测 + Debug/Release 校验 + 真机确认，2026-12-26 用户装包确认满意】原样移植百度 `2a0b40d` 扁平紧凑方案至 `NavHud.kt`：转向层改单行横向恒定 `56dp`（`resolveNavTurnRowMetrics` 两档自适应，距离/单位基线对齐不可省略，路名单行省略）、车道托盘 `56dp`（单格 `46dp` 不变）、测速/区间提醒条 `48dp`（三层全开 `161dp`）、外圆角 `SlmShapes.lg`（`20dp`）及三层 `AnimatedVisibility` 退场缓存（`renderedTurn`/`renderedLanes`/`renderedBanner`），高德业务数据源与警示逻辑零改动。 |
 | **AMAP-FIX-10** | 导航默认 `58°` 立体视角、车标距底约 `21%–22%` 落点、大倾角车标椭圆变形、1 Hz 跟车顿挫抖动与切换倾角回弹 | ✅ `v1.3.5`（M29）【字节码 + 双端单测 + Debug/Release 校验 + 模拟导航真机确认，2026-12-28 用户验收满意】正式默认倾角升至 `58°` + `drivingLookaheadOffsetDp` 落点下移至距底约 `21%–22%`（附小屏/横屏保护）；导航车标与罗盘改屏幕朝向 `.setFlat(false)` + `toAmapScreenMarkerAngle` 保持 100% 正圆；单循环 `withFrameNanos` VSync 帧锁插值替代 `320ms animateCamera` 消除 1 Hz 顿挫与车标抖动；为 `navDrivingTiltDeg`/`navCameraHeight` 补 `rememberUpdatedState` 与 `endPoseProvider` 修复切换后弹回；并新增脱敏 `[AMAP_CROSS]` 路口图探针实锤个人 Key 收到 `500×320` 实景图与 `3KB` 3D 路口数据。 |
+| **AMAP-FIX-11** | 在线 MiMo TTS 长尾无总超时/缺离线兜底（`CE-022`）、搜索结果未回顶（`CE-020`）、Bucket 2 短子串误抢（`CE-021`）与巡航/浏览态蓝点 1–2s 跳动（`CE-019`） | 🟡 `v1.3.6`（M30）【双端单测 + Debug/Release 校验确认，真机/实车待复测】`TtsPlaybackPolicy` 配 `callTimeout=4.5s`、`≤1.5s` 非超时单次快重试、`>6s` 过期丢弃、`LocalTtsFallback` 离线系统 `TextToSpeech` 并行预热兜底（共享导航音频焦点、`AndroidManifest.xml` `<queries>` `TTS_SERVICE`、`CruiseScreen` `tts.release()`）与 `TtsHttpTimingListener` 脱敏分阶段耗时日志；`NavSearchScreen` 提升 `rememberLazyListState()` 在发布/清空同步 `requestScrollToItem(0)`；`SearchRanking.specificBucket` 增加 `isSubstantialQuerySubmatch` 占比门控；`BrowseCarMarkerSmoother` + `MapScreen` `withFrameNanos` 落地浏览态蓝点纯显示层线性补间（首页小地图仅补间时限 `60 fps`、到点回落 `WHEN_DIRTY`、零回流）。 |

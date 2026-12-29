@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import com.zouhu.speedlimit.BuildConfig
@@ -13,6 +14,7 @@ import com.zouhu.speedlimit.data.nav.NavTrace
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -139,16 +141,24 @@ internal object MimoTtsPrompt {
     }
 }
 
-/** Pure JVM retry policy for transient network IOExceptions during MiMo TTS synthesis (CE-015). */
+/** Pure JVM retry policy for transient network IOExceptions during MiMo TTS synthesis (CE-015 / CE-022). */
 internal object TtsRetryPolicy {
-    const val MAX_IO_RETRIES = 1
-    const val IO_RETRY_DELAY_MS = 250L
+    const val MAX_IO_RETRIES = TtsPlaybackPolicy.MAX_IO_RETRIES
+    const val IO_RETRY_DELAY_MS = TtsPlaybackPolicy.IO_RETRY_DELAY_MS
 
     fun shouldRetryIo(
         attempt: Int,
         isCancelled: Boolean,
         generationMatches: Boolean,
-    ): Boolean = attempt < MAX_IO_RETRIES && !isCancelled && generationMatches
+        elapsedMs: Long = 0L,
+        isTimeout: Boolean = false,
+    ): Boolean = TtsPlaybackPolicy.shouldRetryIo(
+        attempt = attempt,
+        elapsedMs = elapsedMs,
+        isTimeout = isTimeout,
+        isCancelled = isCancelled,
+        generationMatches = generationMatches,
+    )
 }
 
 /** Pure JVM cache hygiene helper for temporary TTS WAV files. */
@@ -174,10 +184,9 @@ internal object TtsCacheCleaner {
 }
 
 /**
- * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway).
- * The key is supplied by the settings repository (encrypted local storage) and
- * falls back to the build-time value for a local checkout. An empty key simply
- * disables speech; it never triggers a request.
+ * Navigation voice: phone talks directly to Xiaomi MiMo TTS (no gateway), with a bounded
+ * 4.5 s call timeout, post-synthesis staleness guard, per-stage OkHttp timing telemetry, and
+ * automatic offline Android `TextToSpeech` fallback on timeout / failure / blank API key (CE-022).
  */
 class TtsPlayer(
     private val context: Context,
@@ -185,14 +194,18 @@ class TtsPlayer(
     private val voiceProvider: () -> String = { VoiceConfig.MIMO_VOICE_DEFAULT },
 ) : NavSpeaker {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(TtsPlaybackPolicy.CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .connectTimeout(TtsPlaybackPolicy.CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(TtsPlaybackPolicy.READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(TtsPlaybackPolicy.WRITE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .eventListenerFactory { call ->
+            TtsHttpTimingListener(call.request().tag(TtsHttpTimingTag::class.java))
+        }
         .build()
     private val playerLock = Any()
     private var player: MediaPlayer? = null
     private var activeFile: File? = null
-    private var focusOwner: MediaPlayer? = null
+    private var focusOwner: Any? = null
     private val fileSeq = AtomicLong(0L)
     private val cacheCleaned = AtomicBoolean(false)
     @Volatile
@@ -211,6 +224,12 @@ class TtsPlayer(
     )
         .setAudioAttributes(navAudioAttributes)
         .build()
+    private val localFallback = LocalTtsFallback(
+        context = context.applicationContext,
+        navAudioAttributes = navAudioAttributes,
+        onAcquireAudioFocus = { owner -> acquireNavAudioFocus(owner) },
+        onAbandonAudioFocus = { owner -> abandonNavAudioFocusIfOwner(owner) },
+    )
 
     private val callLock = Any()
 
@@ -255,7 +274,7 @@ class TtsPlayer(
         }
     }
 
-    private fun acquireNavAudioFocus(owner: MediaPlayer) {
+    private fun acquireNavAudioFocus(owner: Any) {
         val shouldRequest = synchronized(playerLock) {
             val wasEmpty = focusOwner == null
             focusOwner = owner
@@ -266,7 +285,7 @@ class TtsPlayer(
         }
     }
 
-    private fun abandonNavAudioFocusIfOwner(owner: MediaPlayer?) {
+    private fun abandonNavAudioFocusIfOwner(owner: Any?) {
         val shouldAbandon = synchronized(playerLock) {
             when {
                 owner == null -> {
@@ -293,6 +312,9 @@ class TtsPlayer(
         dedupeLastText: Boolean,
     ): Boolean {
         val gen = generation
+        val spokenText = MimoTtsPrompt.normalizeSpokenText(text)
+        if (spokenText.isBlank() || spokenText.length > 500) return false
+        val startMs = SystemClock.elapsedRealtime()
         val bytes = withContext(Dispatchers.IO) {
             if (cacheCleaned.compareAndSet(false, true)) {
                 val keep = synchronized(playerLock) { activeFile }
@@ -303,18 +325,27 @@ class TtsPlayer(
             while (true) {
                 if (gen != generation || !isActive) break
                 try {
-                    result = directWav(text, gen, styleHints)
+                    result = directWav(spokenText, gen, styleHints)
                     break
                 } catch (e: IOException) {
+                    val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                    val isTimeout = TtsPlaybackPolicy.isTimeoutException(e)
                     val cancelled = !isActive || gen != generation
-                    if (TtsRetryPolicy.shouldRetryIo(attempt, cancelled, gen == generation)) {
+                    if (TtsRetryPolicy.shouldRetryIo(
+                            attempt = attempt,
+                            isCancelled = cancelled,
+                            generationMatches = gen == generation,
+                            elapsedMs = elapsedMs,
+                            isTimeout = isTimeout,
+                        )
+                    ) {
                         attempt++
-                        NavTrace.log("TTS", "retry IOException attempt=$attempt: ${e.javaClass.simpleName}")
+                        NavTrace.log("TTS", "retry IOException attempt=$attempt elapsed=${elapsedMs}ms: ${e.javaClass.simpleName}")
                         delay(TtsRetryPolicy.IO_RETRY_DELAY_MS)
                         continue
                     }
                     Log.w(TAG, "tts failed: ${e.javaClass.simpleName}")
-                    NavTrace.log("TTS", "request failed=${e.javaClass.simpleName}: ${e.message}")
+                    NavTrace.log("TTS", "request failed=${e.javaClass.simpleName} timeout=$isTimeout elapsed=${elapsedMs}ms")
                     break
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
@@ -324,90 +355,130 @@ class TtsPlayer(
                 }
             }
             result
-        } ?: return false
-        // A navigation may have ended while the request was blocked in execute().
-        if (gen != generation) return false
-        val seq = fileSeq.incrementAndGet()
-        val file = File(context.cacheDir, TtsCacheCleaner.fileName(gen, seq))
-        val prepared = withContext(Dispatchers.IO) {
-            val written = runCatching {
-                file.writeBytes(bytes)
-                true
-            }.onFailure {
-                Log.w(TAG, "tts cache write failed: ${it.javaClass.simpleName}")
-            }.getOrDefault(false)
-            if (!written || gen != generation) {
-                runCatching { file.delete() }
-                return@withContext null
+        }
+        // A navigation may have ended or been preempted while the request was blocked in execute().
+        if (gen != generation || !currentCoroutineContext().isActive) return false
+
+        val synthElapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+        if (bytes != null) {
+            if (TtsPlaybackPolicy.isStaleAfterSynthesis(synthElapsedMs)) {
+                NavTrace.log("TTS", "drop stale after synthesis elapsed=${synthElapsedMs}ms")
+                return false
             }
-            prepareMediaPlayerOffMain(file, gen)
-        } ?: return false
-        var handedOff = false
-        return try {
-            if (gen != generation) return false
-            withContext(Dispatchers.Main) {
-                if (gen != generation) return@withContext false
-                if (!awaitCompletion) {
-                    handedOff = true
-                    val played = startPreparedPlayer(prepared, file, gen, onFinished = null)
-                    if (played && dedupeLastText) lastText = text
-                    return@withContext played
+            val seq = fileSeq.incrementAndGet()
+            val file = File(context.cacheDir, TtsCacheCleaner.fileName(gen, seq))
+            val prepared = withContext(Dispatchers.IO) {
+                val written = runCatching {
+                    file.writeBytes(bytes)
+                    true
+                }.onFailure {
+                    Log.w(TAG, "tts cache write failed: ${it.javaClass.simpleName}")
+                }.getOrDefault(false)
+                if (!written || gen != generation) {
+                    runCatching { file.delete() }
+                    return@withContext null
                 }
-                suspendCancellableCoroutine { cont ->
-                    val prev = synchronized(playerLock) {
-                        activeCompletion.also { activeCompletion = cont }
+                prepareMediaPlayerOffMain(file, gen)
+            }
+            if (prepared != null) {
+                val prePlayElapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+                if (gen != generation || TtsPlaybackPolicy.isStaleAfterSynthesis(prePlayElapsedMs)) {
+                    releasePrepared(prepared, file)
+                    if (gen == generation) {
+                        NavTrace.log("TTS", "drop stale after prepare elapsed=${prePlayElapsedMs}ms")
                     }
-                    if (prev != null && prev.isActive) prev.resume(false)
-                    handedOff = true
-                    val started = startPreparedPlayer(prepared, file, gen) { ok ->
-                        val target = synchronized(playerLock) {
-                            if (activeCompletion === cont) {
-                                activeCompletion = null
-                                cont
-                            } else null
+                    return false
+                }
+                var handedOff = false
+                return try {
+                    if (gen != generation) return false
+                    withContext(Dispatchers.Main) {
+                        if (gen != generation) return@withContext false
+                        // Stop any overlapping local fallback utterance before MediaPlayer starts.
+                        localFallback.stop()
+                        if (!awaitCompletion) {
+                            handedOff = true
+                            val played = startPreparedPlayer(prepared, file, gen, onFinished = null)
+                            if (played && dedupeLastText) lastText = text
+                            return@withContext played
                         }
-                        if (target != null && target.isActive) target.resume(ok)
-                    }
-                    if (!started) {
-                        val target = synchronized(playerLock) {
-                            if (activeCompletion === cont) {
-                                activeCompletion = null
-                                cont
-                            } else null
-                        }
-                        if (target != null && target.isActive) target.resume(false)
-                    } else {
-                        if (dedupeLastText) lastText = text
-                        cont.invokeOnCancellation {
-                            val (mpToRelease, fileToDelete) = synchronized(playerLock) {
-                                if (activeCompletion === cont) activeCompletion = null
-                                if (player === prepared) {
-                                    val mp = player.also { player = null }
-                                    val f = activeFile.also { activeFile = null }
-                                    mp to f
-                                } else {
-                                    null to null
+                        suspendCancellableCoroutine { cont ->
+                            val prev = synchronized(playerLock) {
+                                activeCompletion.also { activeCompletion = cont }
+                            }
+                            if (prev != null && prev.isActive) prev.resume(false)
+                            handedOff = true
+                            val started = startPreparedPlayer(prepared, file, gen) { ok ->
+                                val target = synchronized(playerLock) {
+                                    if (activeCompletion === cont) {
+                                        activeCompletion = null
+                                        cont
+                                    } else null
+                                }
+                                if (target != null && target.isActive) target.resume(ok)
+                            }
+                            if (!started) {
+                                val target = synchronized(playerLock) {
+                                    if (activeCompletion === cont) {
+                                        activeCompletion = null
+                                        cont
+                                    } else null
+                                }
+                                if (target != null && target.isActive) target.resume(false)
+                            } else {
+                                if (dedupeLastText) lastText = text
+                                cont.invokeOnCancellation {
+                                    val (mpToRelease, fileToDelete) = synchronized(playerLock) {
+                                        if (activeCompletion === cont) activeCompletion = null
+                                        if (player === prepared) {
+                                            val mp = player.also { player = null }
+                                            val f = activeFile.also { activeFile = null }
+                                            mp to f
+                                        } else {
+                                            null to null
+                                        }
+                                    }
+                                    runCatching { mpToRelease?.stop() }
+                                    runCatching { mpToRelease?.release() }
+                                    runCatching { (fileToDelete ?: file).delete() }
+                                    abandonNavAudioFocusIfOwner(prepared)
                                 }
                             }
-                            runCatching { mpToRelease?.stop() }
-                            runCatching { mpToRelease?.release() }
-                            runCatching { (fileToDelete ?: file).delete() }
-                            abandonNavAudioFocusIfOwner(prepared)
                         }
+                    }
+                } finally {
+                    if (!handedOff) {
+                        releasePrepared(prepared, file)
+                        abandonNavAudioFocusIfOwner(prepared)
+                    } else if (awaitCompletion) {
+                        // Guarantee audio focus is always abandoned when speakAndWait finishes or is
+                        // cancelled via preemption (CancellationException), without stealing focus from
+                        // a newer MediaPlayer that already replaced `prepared`.
+                        abandonNavAudioFocusIfOwner(prepared)
                     }
                 }
             }
-        } finally {
-            if (!handedOff) {
-                releasePrepared(prepared, file)
-                abandonNavAudioFocusIfOwner(prepared)
-            } else if (awaitCompletion) {
-                // Guarantee audio focus is always abandoned when speakAndWait finishes or is
-                // cancelled via preemption (CancellationException), without stealing focus from
-                // a newer MediaPlayer that already replaced `prepared`.
-                abandonNavAudioFocusIfOwner(prepared)
-            }
         }
+
+        val fallbackElapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+        if (!TtsPlaybackPolicy.shouldFallbackToLocal(
+                onlineSucceeded = false,
+                isCancelled = !currentCoroutineContext().isActive,
+                generationMatches = gen == generation,
+                elapsedMs = fallbackElapsedMs,
+            )
+        ) {
+            if (gen == generation && currentCoroutineContext().isActive) {
+                NavTrace.log("TTS", "drop stale skip fallback elapsed=${fallbackElapsedMs}ms")
+            }
+            return false
+        }
+        NavTrace.log("TTS", "fallback local elapsed=${fallbackElapsedMs}ms")
+        val localOk = localFallback.speak(spokenText, awaitCompletion = awaitCompletion)
+        if (localOk && dedupeLastText && gen == generation) {
+            lastText = text
+        }
+        return localOk
     }
 
     /**
@@ -529,6 +600,7 @@ class TtsPlayer(
             activeCall.also { activeCall = null }
         }
         runCatching { call?.cancel() }
+        localFallback.stop()
         val (mpToRelease, fileToDelete, contToCancel) = synchronized(playerLock) {
             val mp = player.also { player = null }
             val f = activeFile.also { activeFile = null }
@@ -545,9 +617,8 @@ class TtsPlayer(
         }
     }
 
-    private fun directWav(text: String, gen: Int, styleHints: List<String>): ByteArray? {
+    private fun directWav(spokenText: String, gen: Int, styleHints: List<String>): ByteArray? {
         val key = apiKeyProvider().trim()
-        val spokenText = MimoTtsPrompt.normalizeSpokenText(text)
         if (key.isBlank() || spokenText.isBlank() || spokenText.length > 500) return null
         val stylePrompt = MimoTtsPrompt.buildStyleInstruction(spokenText, styleHints)
         val voice = VoiceConfig.normalizeMimoVoice(voiceProvider())
@@ -563,9 +634,11 @@ class TtsPlayer(
             .put("audio", JSONObject().put("format", "wav").put("voice", voice))
             .toString()
             .toRequestBody(JSON)
+        val timingTag = TtsHttpTimingTag()
         val request = Request.Builder()
             .url(ENDPOINT)
             .header("Authorization", "Bearer $key")
+            .tag(TtsHttpTimingTag::class.java, timingTag)
             .post(body)
             .build()
         val call = client.newCall(request)
@@ -573,14 +646,18 @@ class TtsPlayer(
             if (gen != generation) return null
             activeCall = call
         }
+        var responseStatus: Int? = null
+        var errorName: String? = null
         try {
             return call.execute().use { response ->
+                val status = response.code
+                responseStatus = status
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "tts upstream status=${response.code}")
-                    NavTrace.log("TTS", "upstream status=${response.code}")
+                    Log.w(TAG, "tts upstream status=$status")
                     return null
                 }
-                val json = JSONObject(response.body?.string() ?: return null)
+                val rawBody = response.body?.string() ?: return null
+                val json = JSONObject(rawBody)
                 val base64 = json.optJSONArray("choices")
                     ?.optJSONObject(0)
                     ?.optJSONObject("message")
@@ -592,9 +669,11 @@ class TtsPlayer(
                     .takeIf { it.isNotEmpty() && it.size <= 2_000_000 }
             }
         } catch (e: IOException) {
+            errorName = e.javaClass.simpleName
             if (call.isCanceled() || gen != generation) return null
             throw e
         } finally {
+            NavTrace.log("TTS", timingTag.metrics.formatTrace(status = responseStatus, errorName = errorName))
             synchronized(callLock) {
                 if (activeCall === call) activeCall = null
             }
@@ -603,6 +682,7 @@ class TtsPlayer(
 
     fun release() {
         stop()
+        localFallback.release()
     }
 
     private companion object {

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -280,6 +281,7 @@ fun NavSearchScreen(
     val searchHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     val detailHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var recent by remember { mutableStateOf(history.load()) }
+    val resultsListState = rememberLazyListState()
 
     val navState by source.state.collectAsStateWithLifecycle()
     val navMapOverlay by source.mapOverlay.collectAsStateWithLifecycle()
@@ -392,6 +394,9 @@ fun NavSearchScreen(
     fun publish(seq: Int, places: List<SearchPlace>, quotaError: Boolean = false) {
         if (disposed.get() || seq != searchSeq) return
         results = places
+        // Reset scroll anchor to item 0 so prepended closer matches are never hidden above the
+        // viewport by LazyColumn's stable-key anchor preservation (CE-020).
+        resultsListState.requestScrollToItem(0)
         searchPhase = when {
             quotaError -> SearchPhase.QUOTA_OR_KEY_ERROR
             places.isEmpty() -> SearchPhase.EMPTY
@@ -684,6 +689,7 @@ fun NavSearchScreen(
             searchSeq += 1
             searchHandler.removeCallbacksAndMessages(null)
             results = emptyList()
+            resultsListState.requestScrollToItem(0)
             searchPhase = SearchPhase.IDLE
             return@LaunchedEffect
         }
@@ -875,7 +881,10 @@ fun NavSearchScreen(
                         }
                     }
                 } else {
-                    LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp)) {
+                    LazyColumn(
+                        state = resultsListState,
+                        modifier = Modifier.fillMaxSize().padding(top = 10.dp),
+                    ) {
                         items(results, key = { "s:" + searchPlaceKey(it) }) { place ->
                             PlaceRow(
                                 place = place,

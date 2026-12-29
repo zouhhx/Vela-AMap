@@ -1,8 +1,8 @@
 # HANDOFF.md — Vela AMap 开发交接基线
 
-> 版本：`1.3.5`（`versionCode 52`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
-> 最后更新：**2026-12-28**
-> 代码基线：`main`（Tag `v1.3.5`，在 `v1.3.4` `00d523d` 基础上完成 M29 无头导航 3D 视角与跟车丝滑度升级：正式默认倾角升至 `58°` 并配倾角自适应前视缩放、车标落点下移至距底约 `21%–22%` 释放前方道路视野（带小屏/横屏防压底保护）、导航车标与指南针环改为屏幕朝向正圆 `.setFlat(false)` 消除 `58°` 椭圆压扁、以 VSync 帧锁插值替换 1 Hz `320ms animateCamera` 消除顿挫与车标抖动、修复长生命周期 VSync 循环捕获过期倾角/视角高度参数问题，并新增脱敏 `[AMAP_CROSS]` 路口图探针与 Debug 模拟 `45°/58°/62°` 倾角对照；以上均经用户装包在真机模拟导航验证满意；GitHub Release `v1.3.5` 托管 `Vela-AMap-v1.3.5-public.apk`，历史 `v1.0.0` ～ `v1.3.4` 永久保留）
+> 版本：`1.3.6`（`versionCode 53`，`applicationId = com.zouhu.speedlimit.amap`，应用名 `Vela AMap`）
+> 最后更新：**2026-12-29**
+> 代码基线：`main`（Tag `v1.3.6`，在 `v1.3.5` `0598c7c` 与 `fc91772` 基础上完成 M30 跨端核验四项加固修复：`CE-022` 在线 MiMo TTS `4.5s` 总超时 / `≤1.5s` 非超时单次快重试 / 合成后 `>6s` 过期丢弃 / 离线系统 `TextToSpeech` 并行预热兜底（共享导航音频焦点、`AndroidManifest.xml` `<queries>` `TTS_SERVICE`、`CruiseScreen` `onDispose` `release()`）与脱敏 OkHttp 分阶段耗时观测；`CE-020` 搜索结果 `LazyColumn` 追加关键词/清空自动回顶；`CE-021` `SearchRanking` Bucket 2 短子串占比门控；`CE-019` 巡航/浏览态蓝点纯显示层 `withFrameNanos` 线性补间（首页小地图限 `60fps` 节电、到点即时回落 `WHEN_DIRTY`、零回流数据与相机）；GitHub Release `v1.3.6` 托管 `Vela-AMap-v1.3.6-public.apk`，历史 `v1.0.0` ～ `v1.3.5` 永久保留）
 > 依赖基线：`com.amap.api:navi-3dmap-location-search:11.3.100_3dmap11.3.100_loc11.3.101_sea9.8.1`
 
 ---
@@ -18,9 +18,9 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 
 | 项 | 值 |
 |---|---|
-| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.5`（正式版 `1.3.5 / 52`，含 M29 导航默认 `58°` 倾角、车标距底约 `21%–22%` 落点、车标/罗盘正圆抗畸变、VSync 帧锁行进插值与脱敏 `[AMAP_CROSS]` 探针）；GitHub Release `v1.3.5` 托管 `Vela-AMap-v1.3.5-public.apk`，历史 `v1.0.0`、`v1.0.1`、`v1.1.0`、`v1.1.1`、`v1.2.0`、`v1.3.0`、`v1.3.1`、`v1.3.2`、`v1.3.3`、`v1.3.4` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
+| 仓库与分支 | 独立公开 Git 仓库（`origin = https://github.com/zouhhx/Vela-AMap.git`）；`main` 同步至 Tag `v1.3.6`（正式版 `1.3.6 / 53`，含 M30 `CE-019`–`CE-022` 四项修复：MiMo TTS `4.5s` 总超时/过期丢弃/离线系统 TTS 兜底/分阶段耗时观测、搜索回顶、Bucket 2 短子串门控与浏览态蓝点显示层平滑）；GitHub Release `v1.3.6` 托管 `Vela-AMap-v1.3.6-public.apk`，历史 `v1.0.0` ～ `v1.3.5` Release 与 Tag 永久保留；`v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 保留） |
 | 跨端工作区隔离 | 工作区三端平级（`Velora-Baidu/`、`Velora-Web/`、`Velora-AMap/` + 根目录 `README.md`）；**严禁触碰** `Velora-Baidu/`、`Velora-Web/` 与工作区根 `README.md`（跨端白名单 `CROSS_END_REGISTRY.md` 除外，且仅改 AMap 列） |
-| JVM 单测 | `testDebugUnitTest`：**437 / 435 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**426 / 424 passed / 2 skipped / 0 failures** |
+| JVM 单测 | `testDebugUnitTest`：**448 / 446 passed / 2 skipped / 0 failures**；`testReleaseUnitTest`：**437 / 435 passed / 2 skipped / 0 failures** |
 | 发行包与密钥策略 | 源码仓严守零密钥（`local.properties` 永不入库，`build.gradle` 已彻底切断旧百度凭据读取）；由 `.\tools\release-apk.ps1` 构建正式 `release` 包（`debuggable=false` + 16 KB 校验，保留内置高德/MiMo Key 开箱即用，设置页可覆盖）；**`D-13` 不可变版本发布制已执行**（自 `v1.0.0` 起历史 Release 永久保留，每版递增 `versionCode`（`+1`）+ 独立 Tag `v<versionName>` + 独立 GitHub Release，严禁再覆盖旧 Release；`v1.0.0-beta` Release 已由用户删除，Tag 保留）；**`D-14` 正式版定调 + 语义化版本**（Bug 修复 PATCH / 向后兼容小功能 MINOR / 不兼容 MAJOR）；签名继续沿用既有 keystore（同一 SHA-1），版本迭代无需更换或补录 SHA-1 |
 | 16 KB 页对齐 | `python tools\check_16kb_alignment.py` 实测 **9/9 个 `arm64-v8a/*.so` 全部 16 KB 对齐（exit 0）** |
 | 最近真机验收 | 2026-12-28（用户确认）：M29 导航默认 `58°` 倾角、车标距底约 `21%–22%` 落点、正圆车标/罗盘抗畸变、VSync 帧锁行进插值与模拟导航连续进出/`45°↔58°` 切换稳定保持均经真机模拟导航验收满意，且实测确认个人 Key 可稳定收到 `showCross`（`500×320` 实景路口图）与 `showModeCross`（`3KB` 3D 路口数据）回调；2026-12-26（用户确认）：M28 导航顶部一体化紧凑引导卡扁平化与三层退场防闪塌（`CE-017`）装包真机确认满意；2026-12-20（用户确认）：M14 复合车道 `frontLane` 单分支高亮（`CE-002`）真机实测通过；2026-12-18（用户反馈）：搜索排序/分类附近召回（`AMAP-SEARCH-01`）与到达播报语料修正（`AMAP-NAV-05`）真机确认通过；2026-12-17（`b051ad1`）：M13 路线预览页手势/切线/过路费/横滑真机通过；2026-12-13（Xiaomi M2012K11AC / Android 13 / 120 Hz）：路线预览 4/4 冷缓存长途 `complete=true`；夜间退导航 4/4 `twoPhase` 无闪现；此前 `68dbdc1` / `30b6e5e` 已真机验证 120 FPS 展开/拖动与夜间导航 `MAP_TYPE_NAVI_NIGHT` 视觉 |
@@ -68,9 +68,9 @@ Vela AMap（原 `Velora AMap`）已完成从百度到**全高德 `11.3.100`** �
 ## 5. 关键代码入口
 
 - **SDK / 样式 / 互斥协调**：`data/map/amap/AmapSdk.kt`（`AmapSdk`、`AmapNaviCoordinator`）、`data/map/amap/AmapMapStyle.kt`。
-- **主页与地图核心**：`ui/screen/CruiseScreen.kt`、`ui/screen/MapScreen.kt`（`MapLayer`、`LiveAmapView`、`MapChrome`、`shouldUseContinuousMapRender`、`awaitPreviewTilesReady`）。
-- **无头导航与视觉**：`data/nav/AmapNavSource.kt`（`compactVoiceCueFlow`、`resolveNaviStartPlan`）、`data/nav/NavWakeLockGuard.kt`、`data/nav/AmapNavRouteVisuals.kt`、`data/tts/CompactTtsDispatcher.kt`、`data/tts/TtsPlayer.kt`、`ui/nav/NavSearchScreen.kt`（`resolvePreviewRevealState`）、`ui/nav/NavHud.kt`、`domain/engine/NavAlertResolver.kt`。
+- **主页与地图核心**：`ui/screen/CruiseScreen.kt`、`ui/screen/MapScreen.kt`（`MapLayer`、`LiveAmapView`、`MapChrome`、`shouldUseContinuousMapRender`、`resolveContinuousRenderFps`、`awaitPreviewTilesReady`）、`ui/screen/BrowseCarMarkerSmoother.kt`。
+- **无头导航与视觉**：`data/nav/AmapNavSource.kt`（`compactVoiceCueFlow`、`resolveNaviStartPlan`）、`data/nav/NavWakeLockGuard.kt`、`data/nav/AmapNavRouteVisuals.kt`、`data/tts/CompactTtsDispatcher.kt`、`data/tts/TtsPlayer.kt`、`data/tts/TtsPlaybackPolicy.kt`、`data/tts/LocalTtsFallback.kt`、`data/tts/TtsHttpTimingListener.kt`、`ui/nav/NavSearchScreen.kt`（`resolvePreviewRevealState`）、`ui/nav/NavHud.kt`、`domain/engine/NavAlertResolver.kt`。
 - **巡航电子狗与映射**：`provider/amap/AmapCruiseProvider.kt`、`provider/amap/AmapMappers.kt`、`di/AppGraph.kt`。
 - **设置、凭据与主题**：`ui/screen/SettingsScreen.kt`、`SettingsActivity.kt`、`data/settings/SettingsRepository.kt`、`SecretStore.kt`、`ui/theme/ThemePolicy.kt`、`ui/theme/Motion.kt`。
 - **Release & Debug 诊断与 Debug 调试工具**：`app/src/main/.../diag/`（`AmapDiagActivity`、`DiagFileProvider`、`AmapDiagLogger`）；`app/src/debug/.../diag/`（`AmapEmulatorNavActivity`、`NavAlertDemoActivity`、`CruiseDemoActivity`，全部 `exported="false"`）。
-- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`data/nav/AmapNavSourcePolicyTest.kt`、`ui/nav/NavHudFormatTest.kt`、`provider/amap/AmapMappersTest.kt`、`ui/nav/NavSearchQuotaPolicyTest.kt`、`diag/AmapDiagLoggerTest.kt`、`app/src/testDebug/.../diag/AmapEmulatorConfigTest.kt`。
+- **核心单测**：`app/src/test/.../ui/screen/MapExpandPolicyTest.kt`、`ui/screen/BrowseCarMarkerSmootherTest.kt`、`data/nav/AmapNavRouteVisualsTest.kt`、`data/nav/AmapNavSourcePolicyTest.kt`、`data/tts/TtsPlaybackPolicyTest.kt`、`ui/nav/NavHudFormatTest.kt`、`provider/amap/AmapMappersTest.kt`、`ui/nav/NavSearchQuotaPolicyTest.kt`、`diag/AmapDiagLoggerTest.kt`、`app/src/testDebug/.../diag/AmapEmulatorConfigTest.kt`。

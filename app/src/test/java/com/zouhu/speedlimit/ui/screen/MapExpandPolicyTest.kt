@@ -352,6 +352,78 @@ class MapExpandPolicyTest {
                 drivingInterpolating = true,
             ),
         )
+        // Browse/cruise blue-dot interpolation (CE-019): boost ON only outside navigation
+        assertTrue(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        assertFalse(
+            shouldUseContinuousMapRender(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = true,
+                browseMarkerInterpolating = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `resolveContinuousRenderFps caps home-only dot glide to 60 fps and keeps 120 fps for gestures and nav`() {
+        // Home mini-map dot glide only -> 60 fps power-friendly cap
+        assertEquals(
+            60,
+            resolveContinuousRenderFps(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        // Expanded browse map dot glide -> full 120 fps
+        assertEquals(
+            120,
+            resolveContinuousRenderFps(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = true,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        // Active touch / camera animation / navigation -> full 120 fps
+        assertEquals(
+            120,
+            resolveContinuousRenderFps(
+                touchActive = true,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        assertEquals(
+            120,
+            resolveContinuousRenderFps(
+                touchActive = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = true,
+                drivingInterpolating = true,
+            ),
+        )
     }
 
     @Test

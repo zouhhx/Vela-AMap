@@ -1,6 +1,6 @@
 # DECISIONS_AND_BOUNDARIES.md — Vela AMap 决策、红线与 SDK 坑点库
 
-> 基线：`1.3.5`（`versionCode 52`，2026-12-28 更新）。
+> 基线：`1.3.6`（`versionCode 53`，2026-12-29 更新）。
 > 本文是 Vela AMap **唯一生效的架构决策、工程纪律与高德 SDK `11.3.100` 实证坑点真源**。
 > 前期选型调研已冷归档至 `archive/AMAP_SDK_RESEARCH.md`；待验证与限制见 `BUG_TRACKER.md`；未决问题见 `OPEN_QUESTIONS.md`。
 
@@ -34,7 +34,7 @@
 | **D-08** | 无头导航相机与跟车模型 | 移除 `setPointToCenter`（消除总览↔跟随 22% 锚点硬跳），默认采用 **`58°` 3D 倾角** + 倾角自适应前瞻中心偏移（`computeDrivingCameraTarget` + `drivingLookaheadOffsetDp`，竖屏车标稳定落于距底约 **`21%–22%`** 释放前方视野、小屏/横屏自动防压底）；车标与罗盘改屏幕朝向正圆（`.setFlat(false)`）消除大倾角压扁；以 VSync 帧锁插值（`withFrameNanos` + 80ms 1 Hz 缓冲）同帧推进相机/车标/已走置灰替代 `320ms animateCamera`；`520ms` 指数缩放耦合（`2^(-z)`）总览滑行与动态跟踪 `endPoseProvider`；进导航静止（`< 3 km/h`）锁定规划路线切线方向 | ✅ 已真机确认（模拟导航，2026-12-28；实车【未验证】） |
 | **D-09** | 路线预览加载门控 | 遵循百度版纯净体验：算路与首次目标视野瓦片未就绪前，顶部提示「规划路线中…」、中间显示 `colors.mapBg` 圆角中性遮罩、底部按钮禁用；底层直跳 `moveCamera(bounds)`（零中间层级废瓦片）+ 短暂连续渲染 + 连续 2 次 `onMapScreenShot(..., status == 1)` 确认（3.2s 超时兜底 + 尾批脉冲），就绪后一次性淡入并**彻底卸载遮罩**（`rememberUpdatedState` + `shouldShowPreviewCover`，禁止在无 key `remember { derivedStateOf }` 中捕获普通局部变量），释放预览地图手势与选路卡片点击 | ✅ 已真机验收（室内） |
 | **D-10** | 限速对象三分与无超速提示音 | 继承正式版 v3.1.1：道路限速、前方电子眼限速、区间限速严格独立、未知即隐藏；自由巡航无常态道路限速（`AimlessMode` 不下发）；导航态通过 `AMapNaviDriveListener.onUpdateNaviSpeedLimitSection(int)` 独立接收当前道路/路段限速（`>0` 仅展示左下角静态提示牌、`<=0` 隐藏，绝不填充电子眼/区间限速，实车【未验证】）；标红与 `SevereEdgeGlow` 唯一依据活跃测速电子眼（800m）或区间测速自身限速；**显式 SDK 例外**：高德导航 `AMapNaviCameraInfo.getAverageSpeed()` 不提供速度覆盖率字段，区间均速可见门槛为 `avg > 0`（不适用百度/Web 本地自算的 70% 覆盖率规则）；全端无超速提示音 | ✅ 已落地（实车【未验证】） |
-| **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次请求；有定位时的通用分类词（如「地铁站」「充电」「加油站」「服务区」等）改用单次附近 `PoiSearchV2`（`SearchBound` 50 km + `setDistanceSort(true)`，替换 Inputtips 而非叠加，不增加每轮请求数且兼顾高速/郊区召回），其余具体地点/地标词仍用 `Inputtips`；**Inputtips 弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；`SearchRanking` 同步百度端 `Q-30` 门词排序修复，并做标点无关匹配、公交站/出入口（含尾括号）/停车场等附属设施降权、地铁分类出入口降权（不误伤地库充电站）与地铁↔公交模式错配前置降权 | ✅ 已落地 |
+| **D-11** | 搜索配额保护 | 针对高德个人搜索 5,000 次/月紧缺配额：打字联想采用 `450ms` 防抖 + `≥2` 字才触发单次请求；有定位时的通用分类词（如「地铁站」「充电」「加油站」「服务区」等）改用单次附近 `PoiSearchV2`（`SearchBound` 50 km + `setDistanceSort(true)`，替换 Inputtips 而非叠加，不增加每轮请求数且兼顾高速/郊区召回），其余具体地点/地标词仍用 `Inputtips`；**Inputtips 弱网超时或 SDK 报错绝不触发 `PoiSearchV2` 回退**（仅 `rCode == 1000` 且确实 0 结果时回退一次，且迟到有效结果仍回写不浪费），配额耗尽时提示在设置页填入自有 Key；`SearchRanking` 同步百度端 `Q-30` 门词排序与 `CE-021` Bucket 2 短子串占比门控（`isSubstantialQuerySubmatch`），并做标点无关匹配、公交站/出入口（含尾括号）/停车场等附属设施降权、地铁分类出入口降权（不误伤地库充电站）与地铁↔公交模式错配前置降权；`NavSearchScreen` 发布新结果与清空查询同步回顶（`CE-020`） | ✅ 已落地 |
 | **D-12** | Release 诊断与 Debug 工具分层 | 开发者选项（7 连点版本号）在 Release 与 Debug 均开放：Release 仅暴露 `exported="false"` 的统一 Compose `诊断与日志`（`AmapDiagActivity` + `DiagFileProvider`，限容轮转且不落盘/不导出原始经纬度）；Debug 额外提供 `高德真实模拟导航` 与双演示页，且 `app/src/debug/AndroidManifest.xml` 全量 `exported="false"` | ✅ 已落地 |
 | **D-13** | 不可变版本发布制（一版一 Tag 一 Release） | 废止 `--clobber` 覆盖旧 Release 附件的做法：历史 `v1.0.0-beta` Release 已由用户删除（Tag `c47d7be` 仍保留，不再恢复）；自 `v1.0.0`（`versionCode 42`）起每次公开发版必须递增 `app/build.gradle` 的 `versionCode`（`+1`）与 `versionName`，对发版提交打独立 Tag `v<versionName>` 并新建独立 GitHub Release（最新正式版设为 `Latest`），只写相对上一版的增量 Release Notes + `Full Changelog` 对比链接 + SHA-256；自 `v1.0.0` 起的历史 Release 与 APK 永久保留不覆盖 | ✅ 已落地（`v1.0.0 / 42` 起执行） |
 | **D-14** | 正式版定调与语义化版本 | 自 `v1.0.0`（`versionCode 42`）起高德版统一定调为**正式版**（不再使用 Beta / 实验版称谓）；后续迭代遵循语义化版本（SemVer）：Bug 修复递增 PATCH（`1.0.1`）、向后兼容的小功能迭代递增 MINOR（`1.1.0`）、不兼容变更新增 MAJOR（`2.0.0`），每次发版 `versionCode` 仍固定 `+1`；签名继续沿用既有 keystore（同一 SHA-1），无需因版本迭代更换签名或补录 SHA-1 | ✅ 已拍板 |
@@ -76,8 +76,9 @@
 - `GLMapEngine.isEngineRenderComplete` 通过 `onMapScreenShot(bitmap, status)` 的 `status == 1` 暴露；但在冷缓存跨省长途（如 340–630 km）刚 `moveCamera` 后，引擎可能在基础瓦片与路网/城市标注批次之间短暂闪出一次 `status == 1`。
 - **规则**：预览掀开前必须要求**连续 2 次 `status == 1` 确认**（间隔 `220ms`）并配 `3.2s` 硬超时兜底；若超时退出则补 3 次温和 `runOnDrawFrame()` 脉冲。
 
-### 3.8 精简语音防 1 Hz 距离 tick 取消与防密集追报打断（【代码 + 单测确认】）
+### 3.8 精简语音防 1 Hz 距离 tick 取消、在线超时过期丢弃与离线系统 TTS 兜底（【代码 + 单测确认】）
 - `AmapNavSource.attachVoice` 必须经 `compactVoiceCueFlow` 先按 `cue?.key` 去重（`distinctUntilChangedBy`），再交给 `CompactTtsDispatcher` 走 `speakAndWait` 播完当前句 + 单待播槽 + 同转向冷却 + 过期丢弃（仅到达/偏航或 `≤100 m` 不同转向允许抢占），且无论到达播报成功、失败还是取消都必须可靠触发 `onArrivalSpeechSettled()`；同时 `AmapNavSource` 在导航激活态持续持有有限时长 `PARTIAL_WAKE_LOCK` 直至 `stop()` 退出（到达态绝不提前释放，巡航态绝不持锁）。
+- `TtsPlayer` 强制配置 OkHttp `callTimeout = 4.5s`（`TtsPlaybackPolicy`），仅对 `≤ 1.5s` 非超时瞬断做单次快重试，合成/失败总耗时 `> 6s` 静默丢弃避免过路口补播；超时/失败/空 Key 在有效期内自动切 `LocalTtsFallback` 离线系统 `TextToSpeech`（并行预热、与 `MediaPlayer` 共享导航 `AudioAttributes` + `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` 令牌归还、`AndroidManifest.xml` 声明 Android 11+ `<queries>` `TTS_SERVICE`、`CruiseScreen` `onDispose` 调 `tts.release()`），被 `stop()` 抢占或取消时绝不触发离线兜底；`TtsHttpTimingListener` 记录脱敏分阶段耗时。
 
 ### 3.9 自由巡航 `AimlessMode` 与无头导航底层能力边界（【字节码 + `.so` ARM64 反汇编 + 实车日志确认】）
 - **巡航车道硬边界证据闭环**：`libAMapSDK_NAVI_v11_3_100.so` 内虽存在 `dice::naviservice::CruiseModuleLaneExt`（读取 `GDROADCRUISEATTR` 生成内部事件 `LBSNaviCruiseLaneInfoEvent` 仅供封闭 C++ Eyrie `AMapNaviView` 组件 `CruiseEventNotifyinfoComponent` 渲染），且 Java `SinkGuideObserver.a(LaneInfo)` 残留 `NaviType.CRUISE (3)` 旧分支，但 **C++ `NaviCruiseScene::bindObserver`（`0x1ab38dc`）仅向 JNI `AMapNaviCoreObserver` 桥接 4 类 `cruise` 消息（设施、电子眼、巡航统计、巡航拥堵），根本未订阅/转发 `LBSNaviCruiseLaneInfoEvent` 至 `onShowNaviLaneInfo`**；高德公开 Search SDK `9.8.1` 与 Web Service HTTP（逆地理 `/v3/geocode/regeo`、抓路 `/v4/grasproad/driving`、驾车规划 `/v3` & `/v5`）亦均无车道拓扑字段。禁止在 UI 或 Demo 中伪造巡航车道。

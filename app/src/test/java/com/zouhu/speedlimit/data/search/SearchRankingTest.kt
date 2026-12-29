@@ -286,4 +286,21 @@ class SearchRankingTest {
             SearchRanking.rank("充电", chargerCandidates, emptyList()).first().name,
         )
     }
+
+    @Test
+    fun `short generic brand names do not leapfrog upstream aliased matches in bucket 2 (CE-021)`() {
+        assertFalse(SearchRanking.isSubstantialQuerySubmatch(compactName = "盒马", compactQuery = "盒马nb招商花园里"))
+        assertFalse(SearchRanking.isSubstantialQuerySubmatch(compactName = "盒马nb", compactQuery = "盒马nb招商花园里"))
+        assertTrue(SearchRanking.isSubstantialQuerySubmatch(compactName = "招商花园里", compactQuery = "盒马nb招商花园里"))
+        assertTrue(SearchRanking.isSubstantialQuerySubmatch(compactName = "羊山公园", compactQuery = "羊山公园地铁站"))
+
+        // Upstream returns the renamed target store first alongside faraway generic "盒马" / "盒马NB" stores.
+        val upstream = listOf(
+            place("超盒算NB(昆山招商花园里店)", 2_400, uid = "target"),
+            place("盒马", 18_000, uid = "generic_short"),
+            place("盒马NB", 15_000, uid = "generic_brand"),
+        )
+        val ranked = SearchRanking.rank("盒马NB招商花园里", upstream, emptyList())
+        assertEquals("超盒算NB(昆山招商花园里店)", ranked.first().name)
+    }
 }
