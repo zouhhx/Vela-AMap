@@ -1,6 +1,6 @@
 # IMPLEMENTATION_STATUS.md — Vela AMap 里程碑实施记录
 
-> 版本基线：`1.3.6`（`versionCode 53`，2026-12-29 更新）。
+> 版本基线：`1.3.7`（`versionCode 54`，2027-01-01 更新）。
 > 纪律：**代码修改不等于问题解决；单测全绿不等于真机验收；室内冒烟不等于实车可用。**
 > 后续每次里程碑提交按「背景 / 实际改动 / 验证状态（严格区分证据等级）」三段式在文末追加。
 
@@ -40,7 +40,8 @@
 | M27 | `75aeec4`（Tag `v1.3.3`） | 2026-12-25 | 发布 `1.3.3 / 50` 实车深查修复版：基于 2026-12-25 实车日志与高德 SDK `11.3.100` 字节码/`.so` 反汇编独立复核，修复巡航 `AimlessFacilitySource` 双回调枚举空间碰撞并支持区间起终点 `25/26` 接近胶囊、修复导航 `SinkRouteObserver` 算路成功/失败双回调重复解析并在重算时对齐引擎 `naviPath`、补齐零坐标限流绑路/平行路/通知观测日志（`[AMAP_MATCH]/[AMAP_PARALLEL]/[AMAP_NOTIFY]`）并校准全量能力边界文档 | 【字节码 + `.so` 反汇编 + 双端单测 + Release 校验确认】（实车深度路测【未验证】） |
 | M28 | `00d523d`（Tag `v1.3.4`） | 2026-12-26 | 发布 `1.3.4 / 51` 正式修复版：原样移植百度 `2a0b40d` 定稿的 `CE-017` 导航顶部一体化引导卡扁平紧凑化方案（转向层单行横向恒定 `56dp` + `REGULAR`/`COMPACT` 两档自适应、车道托盘 `56dp`、测速提醒条 `48dp`、三层全开 `161dp`、外圆角 `20dp` 与三层退场内容缓存防闪塌），保留高德全量业务数据源与警示逻辑，补齐高德提醒组合单测并经用户真机装包确认满意 | 【双端单测 + Release 校验 + 真机确认（2026-12-26 用户确认）】 |
 | M29 | `0598c7c`（Tag `v1.3.5`） | 2026-12-28 | 发布 `1.3.5 / 52` 正式版：基于高德 SDK `11.3.100` 近景 3D 车道能力深查（实锤标准 SD 底图无公开 3D 车道级绘制），落地阶段 A 导航视角与丝滑度全面升级——正式默认倾角升至 `58°` + 车标落点下移至距底约 `21%–22%`（附小屏/横屏防压底保护）、导航车标与罗盘改屏幕朝向 `.setFlat(false)` 正圆抗畸变、以 VSync 帧锁插值替换 1 Hz `320ms animateCamera` 消除顿挫与车标抖动、修复长生命周期 VSync 循环捕获过期倾角/视角高度参数问题，并新增脱敏 `[AMAP_CROSS]` 路口图探针（真机证实个人 Key 可稳定接收 `500×320` 实景图与 `3KB` 3D 路口数据） | 【字节码 + 双端单测 + Release 校验 + 模拟导航真机确认（2026-12-28 用户确认）】 |
-| M30 | Tag `v1.3.6` | 2026-12-29 | 发布 `1.3.6 / 53` 正式修复版（跨端核验 `CE-019`–`CE-024`，确认 `CE-023`/`CE-024` 本端不适用，全量修复适用 4 项）：`CE-022` 在线 MiMo TTS `4.5s` 总超时 / `≤1.5s` 非超时单次快重试 / 合成后 `>6s` 过期丢弃 / 离线系统 `TextToSpeech` 并行预热兜底与共享导航音频焦点 / `AndroidManifest.xml` `<queries>` `TTS_SERVICE` / `CruiseScreen` `tts.release()` / 脱敏 OkHttp 分阶段耗时观测；`CE-020` 搜索结果 `LazyColumn` 发布与清空自动回顶；`CE-021` `SearchRanking` Bucket 2 短子串占比门控；`CE-019` 巡航/浏览态蓝点纯显示层 `withFrameNanos` 线性补间（首页小地图限 `60fps` 节电、到点回落 `WHEN_DIRTY`、零回流数据与相机） | 【双端单测 + Release 校验确认】（真机/实车【未验证】） |
+| M30 | `fc184ee`（Tag `v1.3.6`） | 2026-12-29 | 发布 `1.3.6 / 53` 正式修复版（跨端核验 `CE-019`–`CE-024`，确认 `CE-023`/`CE-024` 本端不适用，全量修复适用 4 项）：`CE-022` 在线 MiMo TTS `4.5s` 总超时 / `≤1.5s` 非超时单次快重试 / 合成后 `>6s` 过期丢弃 / 离线系统 `TextToSpeech` 并行预热兜底与共享导航音频焦点 / `AndroidManifest.xml` `<queries>` `TTS_SERVICE` / `CruiseScreen` `tts.release()` / 脱敏 OkHttp 分阶段耗时观测；`CE-020` 搜索结果 `LazyColumn` 发布与清空自动回顶；`CE-021` `SearchRanking` Bucket 2 短子串占比门控；`CE-019` 巡航/浏览态蓝点纯显示层 `withFrameNanos` 线性补间（首页小地图限 `60fps` 节电、到点回落 `WHEN_DIRTY`、零回流数据与相机） | 【双端单测 + Release 校验确认】（真机/实车【未验证】） |
+| M31 | `a1aeb7e`（Tag `v1.3.7`） | 2027-01-01 | 发布 `1.3.7 / 54` 正式修复版（独立核查并修复 `CE-025`）：新增纯显示层 `BrowseMapCameraFollower` 接入 `MapScreen` 与 `CE-019` 共用 `withFrameNanos` 帧循环，消除巡航小地图与展开大地图 `20 m+` 周期性硬回中跳动；行驶或室外 `accuracyM <= 25 m` 零死区锁中、静止低精度保留室内防抖、`420 ms` 三次缓出残余收敛、展开态单指拖图脱离/双指缩放旋转保留与回中/收起/退导航恢复、首页小地图稳锁 `60 fps` 且 `MapEdgeBlur` 跟车期抑制重复回读并在停稳/收起/切页/切后台恢复；严格保持导航态、预览态与数据层零改动 | 【双端单测 + Release 校验确认】（真机与实车【未验证】） |
 
 ---
 
@@ -327,3 +328,14 @@
   - 【单测确认】`testDebugUnitTest` **448 / 446 passed / 2 skipped / 0 failures**；`testReleaseUnitTest` **437 / 435 passed / 2 skipped / 0 failures**；
   - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1`（`debuggable=false`、SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`、Manifest 边界通过）全部通过；
   - 【未验证】真机与实车表现（离线系统 TTS 兜底听感、搜索追加关键词回顶与短子串排序、巡航/浏览态蓝点平滑观感与功耗）。
+
+### 2.27 M31：`1.3.7` 正式修复版发布（独立核查并修复 `CE-025` 巡航/浏览态背景地图平滑跟随，代码 `a1aeb7e` / Tag `v1.3.7`，2027-01-01）
+- **背景**：对照 `CROSS_END_REGISTRY.md` `CE-025` 对高德端独立源码核查，确认 `MapScreen.kt` 巡航/浏览态在 `CE-019` 车标平滑后仍沿用 `maxOf(20.0, accuracyM * 0.8)` 死区与原生 `450 ms` `animateCamera(newLatLng)` 硬拉回中，叠加首页未提频与展开大地图无浏览拖离机制，造成小地图与展开大地图均出现周期性跳动。
+- **实际改动**：
+  - **新增纯显示层相机跟随状态机**（`ui/screen/BrowseMapCameraFollower.kt`）：行驶中（由 `CruiseScreen.kt` `MapTarget` 透传粗粒度 `isMoving = showSpeed && speedKmh >= 3`）或室外良好定位（`0 < accuracyM <= 25 m`）下零死区；仅静止且低精度/未知精度保留 `max(20 m, 0.8 * accuracyM)` 室内防抖；残余偏移采用 `420 ms` 三次缓出相对偏移衰减叠加于实时车标显示坐标，超距（`> 200 m`）或减弱动态直接归位，不按单帧位移误判高速掉帧；插值与收敛坐标严格停留在 `ui/screen/`，绝不回流限速、电子眼、区间测速或路线数据判断；
+  - **共享 VSync 循环、手势仲裁与高德专属帧率/快照门控**（`ui/screen/MapScreen.kt`）：移除旧 `20 m+` 死区 `animateCamera` 逻辑，与 `CE-019` `BrowseCarMarkerSmoother` 共用同一个 `withFrameNanos` 循环同帧更新蓝点与 `aMap.moveCamera(CameraUpdateFactory.newLatLng(...))`（保留用户缩放与旋转）；补齐展开浏览态单指拖图脱离、双指捏合/旋转暂停与手势惯性结算恢复，并与 `recenterKey`/收起小地图 `detail`/退导航 `resetKey` 显式相机动画严格让权协同；`resolveContinuousRenderFps` 保证首页小地图程序化跟车稳锁 `60 fps`（不因 `cameraMoving = true` 震荡至 `120 fps`），收敛/隐藏/切后台即时回落 `RENDERMODE_WHEN_DIRTY` + `runOnDrawFrame()`；新增 `shouldScheduleHomeEdgeSnapshot` 在跟车期抑制 `MapEdgeBlur` 重复 GL 回读，并在停稳、展开收起、切页与切后台返回后干净恢复无旧边缘重影；导航态、预览态、阶段 B 与数据层零改动；
+  - **单测、版本与发布同步**：新增 `BrowseMapCameraFollowerTest`（7 项）并扩展 `MapExpandPolicyTest`（17 项，含首页 60 fps 锁定与 `shouldScheduleHomeEdgeSnapshot` 门控）；`app/build.gradle` 升至 `1.3.7 / 54`（代码提交 `a1aeb7e`）；通过 `.\tools\release-apk.ps1` 构建并校验 `Vela-AMap-v1.3.7-public.apk`（`debuggable=false`，`142,753,053` 字节 / `136.14 MiB`，SHA-256 `4ECC8A0F37479FDFA351C24FEE7569D3CE55736EDF78BB5880066267741F1BB6`，SHA-1 `bb2723230a06555df9512fd4f2fe0726cc9fd15e`），按 `D-13`/`D-14` 打独立 Tag `v1.3.7` 并新建独立 GitHub Release `v1.3.7`（Latest），历史 `v1.0.0` ～ `v1.3.6` 永久保留。
+- **验证状态**：
+  - 【单测确认】`testDebugUnitTest` **456 total / 454 passed / 2 skipped / 0 failures / 0 errors**；`testReleaseUnitTest` **445 total / 443 passed / 2 skipped / 0 failures / 0 errors**；
+  - 【构建与校验确认】`assembleDebug`、`check_16kb_alignment.py`（Debug & Release 均 9/9 OK）与 `tools/release-apk.ps1`（`debuggable=false`、无 `ProbeActivity`/Debug 组件、SHA-1 一致）全部通过；
+  - 【未验证】`CE-025` 真机与实车表现（小地图与展开大地图行驶跟车丝滑度、展开态拖图脱离/双指缩放旋转保留与回中/收起/退导航恢复、室内防抖及 Android 12+ `MapEdgeBlur` 边缘恢复观感）。

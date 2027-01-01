@@ -1,6 +1,6 @@
 # BUG_TRACKER.md — 现行已知限制、高德 SDK 硬边界与待验证项
 
-> 基线：`1.3.6`（`versionCode 53`，2026-12-29 更新）。
+> 基线：`1.3.7`（`versionCode 54`，2027-01-01 更新）。
 > 状态口径：✅ 已验证（必注明验证方式：单测 / 室内真机 / 模拟导航 / 实车）；🟡 代码与单测完成、待室内复测或**真实道路实车验证**；⛔ SDK / 配额硬边界（不可按 Bug 处理）；❌ 未修/已知缺口；⏸ 暂缓。
 
 ---
@@ -70,3 +70,4 @@
 | **AMAP-FIX-09** | 导航顶部一体化引导卡纵向过高遮挡前方路网与车道退场闪空（`CE-017`） | ✅ `v1.3.4`（M28）【双端单测 + Debug/Release 校验 + 真机确认，2026-12-26 用户装包确认满意】原样移植百度 `2a0b40d` 扁平紧凑方案至 `NavHud.kt`：转向层改单行横向恒定 `56dp`（`resolveNavTurnRowMetrics` 两档自适应，距离/单位基线对齐不可省略，路名单行省略）、车道托盘 `56dp`（单格 `46dp` 不变）、测速/区间提醒条 `48dp`（三层全开 `161dp`）、外圆角 `SlmShapes.lg`（`20dp`）及三层 `AnimatedVisibility` 退场缓存（`renderedTurn`/`renderedLanes`/`renderedBanner`），高德业务数据源与警示逻辑零改动。 |
 | **AMAP-FIX-10** | 导航默认 `58°` 立体视角、车标距底约 `21%–22%` 落点、大倾角车标椭圆变形、1 Hz 跟车顿挫抖动与切换倾角回弹 | ✅ `v1.3.5`（M29）【字节码 + 双端单测 + Debug/Release 校验 + 模拟导航真机确认，2026-12-28 用户验收满意】正式默认倾角升至 `58°` + `drivingLookaheadOffsetDp` 落点下移至距底约 `21%–22%`（附小屏/横屏保护）；导航车标与罗盘改屏幕朝向 `.setFlat(false)` + `toAmapScreenMarkerAngle` 保持 100% 正圆；单循环 `withFrameNanos` VSync 帧锁插值替代 `320ms animateCamera` 消除 1 Hz 顿挫与车标抖动；为 `navDrivingTiltDeg`/`navCameraHeight` 补 `rememberUpdatedState` 与 `endPoseProvider` 修复切换后弹回；并新增脱敏 `[AMAP_CROSS]` 路口图探针实锤个人 Key 收到 `500×320` 实景图与 `3KB` 3D 路口数据。 |
 | **AMAP-FIX-11** | 在线 MiMo TTS 长尾无总超时/缺离线兜底（`CE-022`）、搜索结果未回顶（`CE-020`）、Bucket 2 短子串误抢（`CE-021`）与巡航/浏览态蓝点 1–2s 跳动（`CE-019`） | 🟡 `v1.3.6`（M30）【双端单测 + Debug/Release 校验确认，真机/实车待复测】`TtsPlaybackPolicy` 配 `callTimeout=4.5s`、`≤1.5s` 非超时单次快重试、`>6s` 过期丢弃、`LocalTtsFallback` 离线系统 `TextToSpeech` 并行预热兜底（共享导航音频焦点、`AndroidManifest.xml` `<queries>` `TTS_SERVICE`、`CruiseScreen` `tts.release()`）与 `TtsHttpTimingListener` 脱敏分阶段耗时日志；`NavSearchScreen` 提升 `rememberLazyListState()` 在发布/清空同步 `requestScrollToItem(0)`；`SearchRanking.specificBucket` 增加 `isSubstantialQuerySubmatch` 占比门控；`BrowseCarMarkerSmoother` + `MapScreen` `withFrameNanos` 落地浏览态蓝点纯显示层线性补间（首页小地图仅补间时限 `60 fps`、到点回落 `WHEN_DIRTY`、零回流）。 |
+| **AMAP-FIX-12** | 巡航/浏览态车标平滑后背景地图仍按 `20 m+` 死区周期性硬回中跳动（`CE-025`） | 🟡 `v1.3.7`（M31，`a1aeb7e`）【双端单测 + Debug/Release 校验确认，真机与实车【未验证】】新增纯显示层状态机 `BrowseMapCameraFollower` 接入 `MapScreen` 与 `CE-019` 共用同一 `withFrameNanos` 循环：行驶中或室外良好定位（`accuracyM <= 25 m`）零死区同帧锁中、仅静止低精度保留室内防抖、`420 ms` 三次缓出相对偏移衰减平滑收敛（不按单帧位移误判高速掉帧）、展开浏览态单指拖图脱离/双指缩放旋转暂停并保留缩放与旋转、回中/收起/退导航自动恢复且显式动画期让权；首页小地图锁 `60 fps`（不被程序化 `moveCamera` 震荡至 `120 fps`），收敛/隐藏/切后台即时回落 `WHEN_DIRTY` + `runOnDrawFrame()`；`shouldScheduleHomeEdgeSnapshot` 在跟车期抑制 `MapEdgeBlur` 重复 GL 回读并在停稳/展开收起/切页/切后台干净恢复。 |
