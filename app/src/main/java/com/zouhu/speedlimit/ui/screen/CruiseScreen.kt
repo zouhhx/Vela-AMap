@@ -847,6 +847,8 @@ private data class MapTarget(
     /** Position good enough to follow continuously (avoids chasing a jittering network fix). */
     val follow: Boolean,
     val accuracyM: Float,
+    /** Coarse moving flag for browse camera zero-deadband gating (avoids 1 km/h recompositions). */
+    val isMoving: Boolean,
     val cameras: List<CameraInfo>,
 )
 
@@ -911,11 +913,31 @@ private fun MapLayerHost(
 ) {
     val initialTarget = remember(viewModel) {
         val s = viewModel.state.value
-        MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM, s.cameras)
+        MapTarget(
+            ak = s.mapAk,
+            latitude = s.latitude,
+            longitude = s.longitude,
+            hasPosition = s.hasPosition,
+            follow = s.showCruiseData,
+            accuracyM = s.locationAccuracyM,
+            isMoving = s.showSpeed && s.speedKmh >= BrowseMapCameraFollower.MOVING_SPEED_THRESHOLD_KMH,
+            cameras = s.cameras,
+        )
     }
     val targetFlow = remember(viewModel) {
         viewModel.state
-            .map { s -> MapTarget(s.mapAk, s.latitude, s.longitude, s.hasPosition, s.showCruiseData, s.locationAccuracyM, s.cameras) }
+            .map { s ->
+                MapTarget(
+                    ak = s.mapAk,
+                    latitude = s.latitude,
+                    longitude = s.longitude,
+                    hasPosition = s.hasPosition,
+                    follow = s.showCruiseData,
+                    accuracyM = s.locationAccuracyM,
+                    isMoving = s.showSpeed && s.speedKmh >= BrowseMapCameraFollower.MOVING_SPEED_THRESHOLD_KMH,
+                    cameras = s.cameras,
+                )
+            }
             .distinctUntilChanged()
     }
     val target by targetFlow.collectAsStateWithLifecycle(initialValue = initialTarget)
@@ -926,6 +948,7 @@ private fun MapLayerHost(
         hasPosition = target.hasPosition,
         follow = target.follow,
         accuracyM = target.accuracyM,
+        isMoving = target.isMoving,
         showStatic = showStatic,
         loadStatic = loadStatic,
         homeScale = 1f,

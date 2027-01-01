@@ -389,7 +389,32 @@ class MapExpandPolicyTest {
                 browseMarkerInterpolating = true,
             ),
         )
-        // Expanded browse map dot glide -> full 120 fps
+        // Home mini-map dot + lockstep browse camera glide -> stays capped at 60 fps even when
+        // programmatic moveCamera flips cameraMoving=true (CE-025).
+        assertEquals(
+            60,
+            resolveContinuousRenderFps(
+                touchActive = false,
+                cameraMoving = true,
+                cameraAnimating = false,
+                interactive = false,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        // Explicit collapse restore animation on home mini-map -> full 120 fps
+        assertEquals(
+            120,
+            resolveContinuousRenderFps(
+                touchActive = false,
+                cameraMoving = true,
+                cameraAnimating = true,
+                interactive = false,
+                navActive = false,
+                browseMarkerInterpolating = true,
+            ),
+        )
+        // Expanded browse map dot + camera glide -> full 120 fps
         assertEquals(
             120,
             resolveContinuousRenderFps(
@@ -422,6 +447,103 @@ class MapExpandPolicyTest {
                 interactive = false,
                 navActive = true,
                 drivingInterpolating = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `shouldScheduleHomeEdgeSnapshot suppresses mid-drive readbacks and restores cleanly when settled`() {
+        // Settled idle home mini-map -> allow snapshot
+        assertTrue(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                paused = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                browseCameraFollowing = false,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
+            ),
+        )
+        // Active browse camera following on home mini-map -> suppress GL readback
+        assertFalse(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                paused = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                browseCameraFollowing = true,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
+            ),
+        )
+        // Paused (search/page switch/background), expanded, animating, or camera still moving -> suppress
+        assertFalse(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                paused = true,
+                cameraMoving = false,
+                cameraAnimating = false,
+                browseCameraFollowing = false,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
+            ),
+        )
+        assertFalse(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = true,
+                homeSettled = false,
+                navActive = false,
+                preview = false,
+                paused = false,
+                cameraMoving = false,
+                cameraAnimating = false,
+                browseCameraFollowing = false,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
+            ),
+        )
+        assertFalse(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                paused = false,
+                cameraMoving = true,
+                cameraAnimating = false,
+                browseCameraFollowing = false,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
+            ),
+        )
+        assertFalse(
+            shouldScheduleHomeEdgeSnapshot(
+                active = true,
+                detail = false,
+                homeSettled = true,
+                navActive = false,
+                preview = false,
+                paused = false,
+                cameraMoving = false,
+                cameraAnimating = true,
+                browseCameraFollowing = false,
+                firstFrame = true,
+                hasPositionOrRevealed = true,
             ),
         )
     }

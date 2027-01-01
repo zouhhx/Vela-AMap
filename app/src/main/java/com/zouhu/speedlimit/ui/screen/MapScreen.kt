@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.TextureView
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -191,6 +192,7 @@ private const val AMAP_BOOST_RENDER_FPS = 120
 private const val AMAP_HOME_MARKER_RENDER_FPS = 60
 private const val AMAP_ADAPTIVE_RENDER_FPS = -1
 private const val TOUCH_BOOST_IDLE_MS = 180L
+private const val BROWSE_GESTURE_SETTLE_FALLBACK_MS = 280L
 private const val STYLE_MODE_SWITCH_SETTLE_MS = 180L
 private const val STYLE_CUSTOM_PAINT_SETTLE_MS = 70L
 private const val HOME_CAMERA_ZOOM_EPS = 0.08f
@@ -268,8 +270,9 @@ internal fun shouldUseContinuousMapRender(
 
 /**
  * Selects the continuous-render FPS cap: full 120 fps for gestures, camera animations, expanded
- * browse, and active navigation; 60 fps when ONLY the home corner mini-map blue dot is gliding
- * between GPS ticks so power draw stays low while keeping the dot smooth (CE-019).
+ * browse, and active navigation; 60 fps when ONLY the home corner mini-map blue dot and/or its
+ * lockstep browse camera follow (CE-019 / CE-025) are gliding between GPS ticks so programmatic
+ * `moveCamera` callbacks (`cameraMoving = true`) never oscillate the home mini-map to 120 fps.
  */
 internal fun resolveContinuousRenderFps(
     touchActive: Boolean,
@@ -282,17 +285,46 @@ internal fun resolveContinuousRenderFps(
     drivingInterpolating: Boolean = false,
     browseMarkerInterpolating: Boolean = false,
 ): Int {
-    val homeDotOnly = !interactive &&
+    val homeBrowseOnly = !interactive &&
         !navActive &&
         browseMarkerInterpolating &&
         !touchActive &&
-        !cameraMoving &&
         !cameraAnimating &&
         !previewSettling &&
         !styleSwitching &&
         !drivingInterpolating
-    return if (homeDotOnly) AMAP_HOME_MARKER_RENDER_FPS else AMAP_BOOST_RENDER_FPS
+    return if (homeBrowseOnly) AMAP_HOME_MARKER_RENDER_FPS else AMAP_BOOST_RENDER_FPS
 }
+
+/**
+ * Pure gating policy for scheduling/committing Android 12+ `MapEdgeBlur` corner snapshots.
+ * Suppresses repeated GL `getMapScreenShot` readbacks while the home mini-map browse camera is
+ * actively moving, while guaranteeing clean restoration once settled, collapsed, resumed, or
+ * returned from another page/background.
+ */
+internal fun shouldScheduleHomeEdgeSnapshot(
+    active: Boolean,
+    detail: Boolean,
+    homeSettled: Boolean,
+    navActive: Boolean,
+    preview: Boolean,
+    paused: Boolean,
+    cameraMoving: Boolean,
+    cameraAnimating: Boolean,
+    browseCameraFollowing: Boolean,
+    firstFrame: Boolean,
+    hasPositionOrRevealed: Boolean,
+): Boolean = active &&
+    !detail &&
+    homeSettled &&
+    !navActive &&
+    !preview &&
+    !paused &&
+    !cameraMoving &&
+    !cameraAnimating &&
+    !browseCameraFollowing &&
+    firstFrame &&
+    hasPositionOrRevealed
 
 /**
  * The home corner mini-map already blends seamlessly into the background via zero-latency
@@ -331,6 +363,7 @@ fun MapLayer(
     homeSettled: Boolean = !loadStatic && !showStatic,
     follow: Boolean = false,
     accuracyM: Float = 0f,
+    isMoving: Boolean = false,
     route: List<NavPoint> = emptyList(),
     fitRoute: Boolean = false,
     preview: Boolean = false,
@@ -418,6 +451,7 @@ fun MapLayer(
                 hasPosition = hasPosition,
                 follow = follow,
                 accuracyM = accuracyM,
+                isMoving = isMoving,
                 interactive = showStatic,
                 detail = loadStatic,
                 landscape = landscape,
@@ -596,6 +630,7 @@ private fun LiveAmapView(
     hasPosition: Boolean,
     follow: Boolean,
     accuracyM: Float,
+    isMoving: Boolean = false,
     interactive: Boolean,
     detail: Boolean,
     landscape: Boolean,
@@ -710,7 +745,6 @@ private fun LiveAmapView(
     val cameraMarkers = remember { mutableListOf<Marker>() }
     val routeHolder = remember { arrayOfNulls<Polyline>(1) }
     val turnArrowHolder = remember { arrayOfNulls<NavigateArrow>(1) }
-    val lastFollowed = remember { arrayOfNulls<LatLng>(1) }
     val previewRouteWidth = remember { (9f * context.resources.displayMetrics.density).coerceAtLeast(8f) }
     val navRouteWidth = remember { (16f * context.resources.displayMetrics.density).coerceAtLeast(14f) }
     val pendingSnapshot = remember { arrayOfNulls<Runnable>(1) }
@@ -729,6 +763,17 @@ private fun LiveAmapView(
     val drivingInterpolating = remember { AtomicBoolean(false) }
     val browseMarkerInterpolating = remember { AtomicBoolean(false) }
     val browseSmoother = remember { BrowseCarMarkerSmoother() }
+    val browseCameraFollower = remember { BrowseMapCameraFollower() }
+    val lastSubmittedBrowseTarget = remember { arrayOfNulls<BrowseMarkerPoint>(1) }
+    val lastBrowseCameraTarget = remember { arrayOfNulls<LatLng>(1) }
+    val browseTouchDownX = remember { floatArrayOf(0f) }
+    val browseTouchDownY = remember { floatArrayOf(0f) }
+    val browseTouchMultiPointer = remember { booleanArrayOf(false) }
+    val browseTouchPanned = remember { booleanArrayOf(false) }
+    val browseTouchSlopPx = remember(context) {
+        ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
+    }
+    val browseSettleGen = remember { AtomicInteger(0) }
     val continuousRenderActive = remember { AtomicBoolean(false) }
     val appliedContinuousFps = remember { intArrayOf(AMAP_ADAPTIVE_RENDER_FPS) }
     val revealedPreviewSession = remember { intArrayOf(-1) }
@@ -1070,6 +1115,10 @@ private fun LiveAmapView(
             browseMarkerInterpolating.set(false)
             browseLoopActive = false
             browseSmoother.reset()
+            browseCameraFollower.reset()
+            lastSubmittedBrowseTarget[0] = null
+            lastBrowseCameraTarget[0] = null
+            browseSettleGen.incrementAndGet()
             navVisualPose[0] = null
             navInterpFrom[0] = null
             navInterpTo[0] = null
@@ -1133,12 +1182,19 @@ private fun LiveAmapView(
             val height = (cropped.height / 4).coerceAtLeast(1)
             val scaled = runCatching { cropped.scale(width, height) }.getOrNull()
             withContext(Dispatchers.Main) {
-                if (active[0] &&
-                    !detailNow &&
-                    homeSettledNow &&
-                    !navActiveNow &&
-                    !previewNow &&
-                    !cameraMoving.get() &&
+                if (shouldScheduleHomeEdgeSnapshot(
+                        active = active[0],
+                        detail = detailNow,
+                        homeSettled = homeSettledNow,
+                        navActive = navActiveNow,
+                        preview = previewNow,
+                        paused = pausedNow,
+                        cameraMoving = cameraMoving.get(),
+                        cameraAnimating = cameraAnimating.get(),
+                        browseCameraFollowing = browseMarkerInterpolating.get() && browseCameraFollower.canDriveCamera,
+                        firstFrame = firstFrameNow.get(),
+                        hasPositionOrRevealed = hasPositionNow.get() || revealStarted,
+                    ) &&
                     captureLandscape == landscapeNow &&
                     generation == snapshotGeneration.get() &&
                     scaled != null
@@ -1159,19 +1215,37 @@ private fun LiveAmapView(
     val scheduleSnapshot: (TextureMapView, Long) -> Unit = { view, delayMs ->
         pendingSnapshot[0]?.let { view.removeCallbacks(it) }
         pendingSnapshot[0] = null
-        if (!detailNow && homeSettledNow && !navActiveNow && !previewNow) {
+        if (shouldScheduleHomeEdgeSnapshot(
+                active = active[0],
+                detail = detailNow,
+                homeSettled = homeSettledNow,
+                navActive = navActiveNow,
+                preview = previewNow,
+                paused = pausedNow,
+                cameraMoving = cameraMoving.get(),
+                cameraAnimating = cameraAnimating.get(),
+                browseCameraFollowing = browseMarkerInterpolating.get() && browseCameraFollower.canDriveCamera,
+                firstFrame = firstFrameNow.get(),
+                hasPositionOrRevealed = hasPositionNow.get() || revealStarted,
+            )
+        ) {
             val generation = snapshotGeneration.incrementAndGet()
             val captureLandscape = landscapeNow
             val runnable = Runnable {
                 pendingSnapshot[0] = null
-                if (active[0] &&
-                    !detailNow &&
-                    homeSettledNow &&
-                    !navActiveNow &&
-                    !previewNow &&
-                    !cameraMoving.get() &&
-                    firstFrameNow.get() &&
-                    (hasPositionNow.get() || revealStarted)
+                if (shouldScheduleHomeEdgeSnapshot(
+                        active = active[0],
+                        detail = detailNow,
+                        homeSettled = homeSettledNow,
+                        navActive = navActiveNow,
+                        preview = previewNow,
+                        paused = pausedNow,
+                        cameraMoving = cameraMoving.get(),
+                        cameraAnimating = cameraAnimating.get(),
+                        browseCameraFollowing = browseMarkerInterpolating.get() && browseCameraFollower.canDriveCamera,
+                        firstFrame = firstFrameNow.get(),
+                        hasPositionOrRevealed = hasPositionNow.get() || revealStarted,
+                    )
                 ) {
                     runCatching {
                         view.map?.getMapScreenShot(object : AMap.OnMapScreenShotListener {
@@ -1191,6 +1265,76 @@ private fun LiveAmapView(
         }
     }
 
+    fun currentCameraTarget(aMap: AMap?): BrowseMarkerPoint? {
+        val target = runCatching { aMap?.cameraPosition?.target }.getOrNull() ?: return null
+        if (!target.latitude.isFinite() || !target.longitude.isFinite()) return null
+        return BrowseMarkerPoint(target.latitude, target.longitude)
+    }
+
+    fun currentBrowseDisplayPoint(): BrowseMarkerPoint? =
+        browseSmoother.current
+            ?: mapTargetGcj02(latestLat, latestLng)?.let { BrowseMarkerPoint(it.latitude, it.longitude) }
+
+    fun applyBrowseCameraCenter(
+        aMap: AMap?,
+        center: BrowseMarkerPoint,
+        kickDrawFrame: Boolean,
+    ) {
+        if (aMap == null || !active[0]) return
+        val pos = LatLng(center.lat, center.lng)
+        val prev = lastBrowseCameraTarget[0]
+        if (prev != null && abs(prev.latitude - pos.latitude) < 1e-7 && abs(prev.longitude - pos.longitude) < 1e-7) {
+            return
+        }
+        if (!detailNow && (snapshotValidNow || pendingSnapshot[0] != null)) {
+            invalidateSnapshot(mapHolder[0])
+        }
+        lastBrowseCameraTarget[0] = pos
+        runCatching {
+            aMap.moveCamera(CameraUpdateFactory.newLatLng(pos))
+            if (kickDrawFrame) {
+                aMap.runOnDrawFrame()
+            }
+        }
+    }
+
+    fun handleBrowseCameraAction(aMap: AMap?, action: BrowseCameraAction) {
+        val needLoop = browseSmoother.isAnimating || browseCameraFollower.isConverging
+        when (action) {
+            is BrowseCameraAction.Snap -> {
+                applyBrowseCameraCenter(aMap, action.target, kickDrawFrame = !needLoop)
+            }
+            BrowseCameraAction.Converge -> Unit
+            BrowseCameraAction.Follow -> {
+                if (!needLoop) {
+                    val displayPt = currentBrowseDisplayPoint()
+                    if (displayPt != null) {
+                        browseCameraFollower.sampleAt(SystemClock.elapsedRealtime(), displayPt)?.let { camPt ->
+                            applyBrowseCameraCenter(aMap, camPt, kickDrawFrame = true)
+                        }
+                    }
+                }
+            }
+            BrowseCameraAction.None -> Unit
+        }
+        if (needLoop) {
+            if (browseMarkerInterpolating.compareAndSet(false, true)) {
+                syncRenderMode(aMap)
+            }
+            if (!browseLoopActive) {
+                browseLoopActive = true
+            }
+        } else {
+            browseMarkerInterpolating.set(false)
+            browseLoopActive = false
+            syncRenderMode(aMap)
+            val view = mapHolder[0]
+            if (view != null && !snapshotValidNow) {
+                scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
+            }
+        }
+    }
+
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             val view = mapHolder[0] ?: return@LifecycleEventObserver
@@ -1202,6 +1346,10 @@ private fun LiveAmapView(
                         appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                         view.onResume()
                         syncRenderMode(view.map)
+                        view.map?.runOnDrawFrame()
+                        if (!snapshotValidNow) {
+                            scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
+                        }
                     }
                 }
                 Lifecycle.Event.ON_STOP -> runCatching {
@@ -1215,10 +1363,16 @@ private fun LiveAmapView(
                     browseMarkerInterpolating.set(false)
                     browseLoopActive = false
                     browseSmoother.reset()
+                    browseCameraFollower.onPaused()
+                    lastSubmittedBrowseTarget[0] = null
+                    lastBrowseCameraTarget[0] = null
+                    browseSettleGen.incrementAndGet()
+                    invalidateSnapshot(view)
                     continuousRenderActive.set(false)
                     appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                     view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                     view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                    view.map?.runOnDrawFrame()
                     if (mapResumed.compareAndSet(true, false)) {
                         view.onPause()
                     }
@@ -1255,11 +1409,17 @@ private fun LiveAmapView(
             browseMarkerInterpolating.set(false)
             browseLoopActive = false
             browseSmoother.reset()
+            browseCameraFollower.onPaused()
+            lastSubmittedBrowseTarget[0] = null
+            lastBrowseCameraTarget[0] = null
+            browseSettleGen.incrementAndGet()
+            invalidateSnapshot(view)
             continuousRenderActive.set(false)
             appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
             runCatching {
                 view.map?.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY)
                 view.map?.setRenderFps(AMAP_ADAPTIVE_RENDER_FPS)
+                view.map?.runOnDrawFrame()
                 if (mapResumed.compareAndSet(true, false)) {
                     view.onPause()
                 }
@@ -1271,6 +1431,10 @@ private fun LiveAmapView(
                     appliedContinuousFps[0] = AMAP_ADAPTIVE_RENDER_FPS
                     view.onResume()
                     syncRenderMode(view.map)
+                    view.map?.runOnDrawFrame()
+                    if (!snapshotValidNow) {
+                        scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
+                    }
                 }
             }
         }
@@ -1308,23 +1472,32 @@ private fun LiveAmapView(
         val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
         aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(target, MAP_DEFAULT_ZOOM))
         runCatching { aMap.runOnDrawFrame() }
+        browseCameraFollower.syncCameraCenter(BrowseMarkerPoint(target.latitude, target.longitude))
+        lastBrowseCameraTarget[0] = target
         initialCameraSet = true
     }
 
     // Unified-zoom expand/collapse camera policy:
     // - Expanding keeps the exact camera pose (0 GL zoom/LOD work, full display-rate GPU reveal).
     // - Collapsing skips camera animation entirely when the user did not pan/zoom/rotate away;
-    //   only restores smoothly (with temporary 60 fps boost) when the user moved the map.
+    //   only restores smoothly (with temporary 120 fps boost) when the user moved the map.
     LaunchedEffect(detail) {
         if (!detailTransitionInitialized) {
             detailTransitionInitialized = true
             return@LaunchedEffect
         }
-        if (detail || fitRoute || preview || navActive || !initialCameraSet) {
+        val view = mapHolder[0] ?: return@LaunchedEffect
+        if (detail) {
+            // Invalidate home edge snapshot on expand so collapsing back always captures a fresh
+            // border with zero stale pre-expand edge ghosting.
+            invalidateSnapshot(view)
             return@LaunchedEffect
         }
-        val view = mapHolder[0] ?: return@LaunchedEffect
+        if (fitRoute || preview || navActive || !initialCameraSet) {
+            return@LaunchedEffect
+        }
         val aMap = view.map ?: return@LaunchedEffect
+        browseSettleGen.incrementAndGet()
         val target = mapTargetGcj02(latitude, longitude)
         val cur = aMap.cameraPosition
         val needsRestore = cur == null || shouldRestoreHomeCamera(
@@ -1336,21 +1509,42 @@ private fun LiveAmapView(
             targetLat = target?.latitude,
             targetLng = target?.longitude,
         )
-        if (!needsRestore) return@LaunchedEffect
+        if (!needsRestore) {
+            val action = browseCameraFollower.reattach(
+                actualCamera = currentCameraTarget(aMap),
+                markerPos = currentBrowseDisplayPoint(),
+                nowMs = SystemClock.elapsedRealtime(),
+                allowSmooth = !reducedMotionNow,
+            )
+            handleBrowseCameraAction(aMap, action)
+            return@LaunchedEffect
+        }
         invalidateSnapshot(view)
+        browseCameraFollower.onExternalAnimationStarted(reattachFollow = true)
+        lastBrowseCameraTarget[0] = null
         val update = if (target != null) {
             CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f))
         } else {
             CameraUpdateFactory.zoomTo(MAP_DEFAULT_ZOOM)
         }
-        animateCameraSmooth(aMap, update, MAP_CAMERA_RESTORE_MS)
+        animateCameraSmooth(aMap, update, MAP_CAMERA_RESTORE_MS, stopFirst = true) {
+            val action = browseCameraFollower.onExternalAnimationFinished(
+                actualCamera = currentCameraTarget(aMap),
+                markerPos = currentBrowseDisplayPoint(),
+                nowMs = SystemClock.elapsedRealtime(),
+                allowSmooth = !reducedMotionNow,
+            )
+            handleBrowseCameraAction(aMap, action)
+        }
     }
 
-    // Refresh home corner edge-blur snapshot once collapse has fully settled (never mid-flight).
-    LaunchedEffect(homeSettled, firstFrame) {
-        if (!homeSettled || !firstFrame || detailNow || navActiveNow || previewNow) return@LaunchedEffect
+    // Refresh home corner edge-blur snapshot once collapse/follow/resume has fully settled.
+    LaunchedEffect(homeSettled, firstFrame, paused, browseLoopActive) {
+        if (!homeSettled || !firstFrame || paused || browseLoopActive || detailNow || navActiveNow || previewNow) {
+            return@LaunchedEffect
+        }
         val view = mapHolder[0] ?: return@LaunchedEffect
-        if (!snapshotValidNow && !cameraMoving.get()) {
+        if (!snapshotValidNow) {
             scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
         }
     }
@@ -1366,21 +1560,6 @@ private fun LiveAmapView(
         if (firstFrameNow.get() && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
             scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
         }
-    }
-
-    // Continuous browse/home position follow with accuracy deadband.
-    LaunchedEffect(hasPosition, follow, latitude, longitude, fitRoute, preview, navActive) {
-        if (!hasPosition || !follow || fitRoute || preview || navActive) return@LaunchedEffect
-        val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
-        val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
-        val last = lastFollowed[0]
-        if (last != null) {
-            val moved = BaiduMappers.haversine(last.latitude, last.longitude, target.latitude, target.longitude)
-            val deadband = maxOf(20.0, accuracyM.toDouble() * 0.8)
-            if (moved < deadband) return@LaunchedEffect
-        }
-        lastFollowed[0] = target
-        aMap.animateCamera(CameraUpdateFactory.newLatLng(target), MAP_RECENTER_ANIM_MS, null)
     }
 
     // Search route preview fit:
@@ -1778,12 +1957,32 @@ private fun LiveAmapView(
         }
     }
 
-    // Display-only browse/cruise blue-dot smoother (CE-019): glides the marker smoothly across
-    // 1–2 s GPS cadence without feeding interpolated coordinates back into any real data or camera.
-    LaunchedEffect(navActive, preview, paused, hasPosition, latitude, longitude, reducedMotionNow) {
+    // Display-only browse/cruise blue-dot smoother (CE-019) + lockstep camera follower (CE-025):
+    // glides marker and background map together in the same VSync frame without feeding any
+    // interpolated coordinates back into real data judgments (speed/limit/camera/interval/route).
+    LaunchedEffect(
+        navActive,
+        preview,
+        fitRoute,
+        paused,
+        hasPosition,
+        follow,
+        isMoving,
+        accuracyM,
+        latitude,
+        longitude,
+        reducedMotionNow,
+    ) {
         val aMap = mapHolder[0]?.map
-        if (navActive || preview || paused || !hasPosition) {
+        if (navActive || preview || fitRoute || paused || !hasPosition) {
             browseSmoother.reset()
+            if (navActive || preview || fitRoute) {
+                browseCameraFollower.reset()
+            } else {
+                browseCameraFollower.onPaused()
+            }
+            lastSubmittedBrowseTarget[0] = null
+            lastBrowseCameraTarget[0] = null
             browseMarkerInterpolating.set(false)
             browseLoopActive = false
             syncRenderMode(aMap)
@@ -1791,27 +1990,32 @@ private fun LiveAmapView(
         }
         val target = mapTargetGcj02(latitude, longitude) ?: run {
             browseSmoother.reset()
+            browseCameraFollower.onPaused()
+            lastSubmittedBrowseTarget[0] = null
+            lastBrowseCameraTarget[0] = null
             browseMarkerInterpolating.set(false)
             browseLoopActive = false
             syncRenderMode(aMap)
             return@LaunchedEffect
         }
-        val shouldAnimate = browseSmoother.submit(
-            lat = target.latitude,
-            lng = target.longitude,
-            nowMs = SystemClock.elapsedRealtime(),
-            allowSmooth = !reducedMotionNow,
-        )
-        if (shouldAnimate) {
-            if (browseMarkerInterpolating.compareAndSet(false, true)) {
-                syncRenderMode(aMap)
-            }
-            if (!browseLoopActive) {
-                browseLoopActive = true
-            }
+        val nowMs = SystemClock.elapsedRealtime()
+        val rawPt = BrowseMarkerPoint(target.latitude, target.longitude)
+        val allowSmooth = !reducedMotionNow
+        val coordChanged = lastSubmittedBrowseTarget[0] != rawPt || browseSmoother.current == null
+        val shouldAnimateMarker = if (coordChanged || !allowSmooth) {
+            lastSubmittedBrowseTarget[0] = rawPt
+            browseSmoother.submit(
+                lat = rawPt.lat,
+                lng = rawPt.lng,
+                nowMs = nowMs,
+                allowSmooth = allowSmooth,
+            )
         } else {
-            browseMarkerInterpolating.set(false)
-            browseLoopActive = false
+            browseSmoother.isAnimating
+        }
+        val markerPt = if (shouldAnimateMarker) {
+            browseSmoother.sampleAt(nowMs) ?: rawPt
+        } else {
             markerHolder[0]?.let { marker ->
                 if (!navActiveNow && lastMarkerTarget[0] != target) {
                     marker.position = target
@@ -1819,14 +2023,27 @@ private fun LiveAmapView(
                     runCatching { aMap?.runOnDrawFrame() }
                 }
             }
-            syncRenderMode(aMap)
+            rawPt
         }
+
+        val cameraAction = browseCameraFollower.onSample(
+            rawTarget = rawPt,
+            markerPos = markerPt,
+            actualCamera = currentCameraTarget(aMap),
+            follow = follow,
+            isMoving = isMoving,
+            accuracyM = accuracyM,
+            nowMs = nowMs,
+            allowSmooth = allowSmooth,
+        )
+        handleBrowseCameraAction(aMap, cameraAction)
     }
 
-    // VSync frame loop for the display-only browse blue dot; stops and returns to WHEN_DIRTY
-    // immediately once the dot reaches the latest GPS sample.
-    LaunchedEffect(navActive, preview, paused, browseLoopActive) {
-        if (navActive || preview || paused || !browseLoopActive) return@LaunchedEffect
+    // Single shared VSync frame loop for the display-only browse blue dot (CE-019) and lockstep
+    // browse camera follow/convergence (CE-025). Stops immediately once both settle and returns
+    // to RENDERMODE_WHEN_DIRTY + runOnDrawFrame() while restoring home MapEdgeBlur cleanly.
+    LaunchedEffect(navActive, preview, fitRoute, paused, browseLoopActive) {
+        if (navActive || preview || fitRoute || paused || !browseLoopActive) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: run {
             browseMarkerInterpolating.set(false)
             browseLoopActive = false
@@ -1835,7 +2052,8 @@ private fun LiveAmapView(
         try {
             while (currentCoroutineContext().isActive && !navActiveNow && !previewNow && !pausedNow && browseLoopActive) {
                 withFrameNanos { }
-                val pt = browseSmoother.sampleAt(SystemClock.elapsedRealtime())
+                val nowMs = SystemClock.elapsedRealtime()
+                val pt = browseSmoother.sampleAt(nowMs) ?: currentBrowseDisplayPoint()
                 if (pt != null) {
                     val pos = LatLng(pt.lat, pt.lng)
                     markerHolder[0]?.let { marker ->
@@ -1844,11 +2062,20 @@ private fun LiveAmapView(
                             lastMarkerTarget[0] = pos
                         }
                     }
+                    val camPt = browseCameraFollower.sampleAt(nowMs, pt)
+                    if (camPt != null) {
+                        applyBrowseCameraCenter(aMap, camPt, kickDrawFrame = false)
+                    }
                 }
-                if (!browseSmoother.isAnimating) {
+                if (!browseSmoother.isAnimating && !browseCameraFollower.isConverging) {
                     browseMarkerInterpolating.set(false)
                     browseLoopActive = false
                     syncRenderMode(aMap)
+                    mapHolder[0]?.let { view ->
+                        if (!snapshotValidNow) {
+                            scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
+                        }
+                    }
                     break
                 }
             }
@@ -1887,17 +2114,28 @@ private fun LiveAmapView(
         }
     }
 
-    // User-initiated browse recenter.
+    // User-initiated browse recenter: reattaches follow and yields during explicit animation.
     LaunchedEffect(recenterKey) {
-        if (recenterKey == 0) return@LaunchedEffect
+        if (recenterKey == 0 || navActiveNow || previewNow) return@LaunchedEffect
         val aMap = mapHolder[0]?.map ?: return@LaunchedEffect
         val target = mapTargetGcj02(latitude, longitude) ?: return@LaunchedEffect
+        browseSettleGen.incrementAndGet()
+        browseCameraFollower.onExternalAnimationStarted(reattachFollow = true)
+        lastBrowseCameraTarget[0] = null
         val update = if (recenterZoomReset) {
             CameraUpdateFactory.newCameraPosition(CameraPosition(target, MAP_DEFAULT_ZOOM, 0f, 0f))
         } else {
             CameraUpdateFactory.newLatLng(target)
         }
-        animateCameraSmooth(aMap, update, MAP_RECENTER_ANIM_MS)
+        animateCameraSmooth(aMap, update, MAP_RECENTER_ANIM_MS, stopFirst = true) {
+            val action = browseCameraFollower.onExternalAnimationFinished(
+                actualCamera = currentCameraTarget(aMap),
+                markerPos = currentBrowseDisplayPoint(),
+                nowMs = SystemClock.elapsedRealtime(),
+                allowSmooth = !reducedMotionNow,
+            )
+            handleBrowseCameraAction(aMap, action)
+        }
     }
 
     // Sync day/night, browse/navi, and user-selected base-map style (offline custom or built-in).
@@ -1971,7 +2209,8 @@ private fun LiveAmapView(
         if (resetKey == 0 || navActiveNow) return@LaunchedEffect
         val view = mapHolder[0] ?: return@LaunchedEffect
         val aMap = view.map ?: return@LaunchedEffect
-        lastFollowed[0] = null
+        browseSettleGen.incrementAndGet()
+        lastBrowseCameraTarget[0] = null
         navCameraTransitioning.set(false)
         setNavDetached(false)
         runCatching {
@@ -1981,6 +2220,7 @@ private fun LiveAmapView(
         }
         val target = mapTargetGcj02(latitude, longitude) ?: runCatching { aMap.cameraPosition?.target }.getOrNull()
         if (target != null) {
+            browseCameraFollower.onExternalAnimationStarted(reattachFollow = true)
             val flatPose = AmapNavRouteVisuals.CameraPose(
                 lat = target.latitude,
                 lng = target.longitude,
@@ -1988,13 +2228,31 @@ private fun LiveAmapView(
                 tilt = 0f,
                 bearing = 0f,
             )
-            glideCameraTo(
-                aMap = aMap,
-                endPoseProvider = { flatPose },
-                durationMs = 380,
-                entering3d = false,
-                shouldContinue = { !navActiveNow && !touchActive.get() },
+            try {
+                glideCameraTo(
+                    aMap = aMap,
+                    endPoseProvider = { flatPose },
+                    durationMs = 380,
+                    entering3d = false,
+                    shouldContinue = { !navActiveNow && !touchActive.get() },
+                )
+            } finally {
+                val action = browseCameraFollower.onExternalAnimationFinished(
+                    actualCamera = currentCameraTarget(aMap),
+                    markerPos = currentBrowseDisplayPoint(),
+                    nowMs = SystemClock.elapsedRealtime(),
+                    allowSmooth = !reducedMotionNow,
+                )
+                handleBrowseCameraAction(aMap, action)
+            }
+        } else {
+            val action = browseCameraFollower.reattach(
+                actualCamera = currentCameraTarget(aMap),
+                markerPos = currentBrowseDisplayPoint(),
+                nowMs = SystemClock.elapsedRealtime(),
+                allowSmooth = !reducedMotionNow,
             )
+            handleBrowseCameraAction(aMap, action)
         }
     }
 
@@ -2050,6 +2308,10 @@ private fun LiveAmapView(
                 }
                 setInteractive(uiSettings, interactive)
                 if (initialTarget != null && !previewNow) {
+                    browseCameraFollower.syncCameraCenter(
+                        BrowseMarkerPoint(initialTarget.latitude, initialTarget.longitude),
+                    )
+                    lastBrowseCameraTarget[0] = initialTarget
                     initialCameraSet = true
                 }
                 setOnMapLoadedListener {
@@ -2072,7 +2334,9 @@ private fun LiveAmapView(
                         // Invalidate once on motion start instead of spamming main-thread
                         // snapshot cancellations on every frame of a camera animation.
                         if (cameraMoving.compareAndSet(false, true)) {
-                            invalidateSnapshot(view)
+                            if (snapshotValidNow || pendingSnapshot[0] != null) {
+                                invalidateSnapshot(view)
+                            }
                             syncRenderMode(this@apply)
                         }
                     }
@@ -2086,7 +2350,31 @@ private fun LiveAmapView(
                         }
                         cameraMoving.set(false)
                         syncRenderMode(this@apply)
-                        if (firstFrameNow.get() && homeSettledNow && !detailNow && !navActiveNow && !previewNow) {
+                        if (!navActiveNow && !previewNow && !touchActive.get() && browseCameraFollower.isWaitingForGestureSettle) {
+                            browseSettleGen.incrementAndGet()
+                            val settleAction = browseCameraFollower.onUserGestureSettled(
+                                actualCamera = position?.target?.let { BrowseMarkerPoint(it.latitude, it.longitude) }
+                                    ?: currentCameraTarget(this@apply),
+                                markerPos = currentBrowseDisplayPoint(),
+                                nowMs = SystemClock.elapsedRealtime(),
+                                allowSmooth = !reducedMotionNow,
+                            )
+                            handleBrowseCameraAction(this@apply, settleAction)
+                        }
+                        if (shouldScheduleHomeEdgeSnapshot(
+                                active = active[0],
+                                detail = detailNow,
+                                homeSettled = homeSettledNow,
+                                navActive = navActiveNow,
+                                preview = previewNow,
+                                paused = pausedNow,
+                                cameraMoving = false,
+                                cameraAnimating = cameraAnimating.get(),
+                                browseCameraFollowing = browseMarkerInterpolating.get() && browseCameraFollower.canDriveCamera,
+                                firstFrame = firstFrameNow.get(),
+                                hasPositionOrRevealed = hasPositionNow.get() || revealStarted,
+                            )
+                        ) {
                             scheduleSnapshot(view, HOME_SNAPSHOT_DELAY_MS)
                         }
                     }
@@ -2108,6 +2396,67 @@ private fun LiveAmapView(
                                         syncRenderMode(this)
                                     }
                                 }, TOUCH_BOOST_IDLE_MS)
+                            }
+                        }
+                    }
+                    // Expanded browse map gesture arbitration (CE-025): single-finger pan detaches
+                    // auto-follow; two-finger pinch/rotate pauses and preserves zoom & rotation.
+                    if (interactiveNow && !navActiveNow && !previewNow) {
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                browseSettleGen.incrementAndGet()
+                                browseTouchDownX[0] = ev.x
+                                browseTouchDownY[0] = ev.y
+                                browseTouchMultiPointer[0] = false
+                                browseTouchPanned[0] = false
+                                lastBrowseCameraTarget[0] = null
+                                browseCameraFollower.onUserTouchDown()
+                            }
+                            MotionEvent.ACTION_POINTER_DOWN -> {
+                                browseTouchMultiPointer[0] = true
+                                lastBrowseCameraTarget[0] = null
+                                browseCameraFollower.onUserTouchDown()
+                            }
+                            MotionEvent.ACTION_MOVE -> {
+                                if (ev.pointerCount >= 2) {
+                                    browseTouchMultiPointer[0] = true
+                                } else if (!browseTouchMultiPointer[0] && !browseTouchPanned[0]) {
+                                    val dx = ev.x - browseTouchDownX[0]
+                                    val dy = ev.y - browseTouchDownY[0]
+                                    if (dx * dx + dy * dy >= browseTouchSlopPx * browseTouchSlopPx) {
+                                        browseTouchPanned[0] = true
+                                        browseCameraFollower.onUserPanDetected()
+                                    }
+                                }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                val wasMulti = browseTouchMultiPointer[0]
+                                val wasPan = browseTouchPanned[0]
+                                browseTouchMultiPointer[0] = false
+                                browseTouchPanned[0] = false
+                                val waitForSettle = !wasPan && (wasMulti || cameraMoving.get())
+                                val action = browseCameraFollower.onUserTouchUp(
+                                    waitForSettle = waitForSettle,
+                                    actualCamera = currentCameraTarget(this),
+                                    markerPos = currentBrowseDisplayPoint(),
+                                    nowMs = SystemClock.elapsedRealtime(),
+                                    allowSmooth = !reducedMotionNow,
+                                )
+                                handleBrowseCameraAction(this, action)
+                                if (waitForSettle) {
+                                    val settleGen = browseSettleGen.incrementAndGet()
+                                    mainHandler.postDelayed({
+                                        if (active[0] && settleGen == browseSettleGen.get() && !navActiveNow && !previewNow) {
+                                            val settleAction = browseCameraFollower.onUserGestureSettled(
+                                                actualCamera = currentCameraTarget(this),
+                                                markerPos = currentBrowseDisplayPoint(),
+                                                nowMs = SystemClock.elapsedRealtime(),
+                                                allowSmooth = !reducedMotionNow,
+                                            )
+                                            handleBrowseCameraAction(this, settleAction)
+                                        }
+                                    }, BROWSE_GESTURE_SETTLE_FALLBACK_MS)
+                                }
                             }
                         }
                     }
